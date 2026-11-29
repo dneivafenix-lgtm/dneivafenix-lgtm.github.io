@@ -74,6 +74,7 @@
       since: DATE.test(s.since) ? s.since : '', inviteAt: Math.max(0, +s.inviteAt || 0),
       backupAt: Math.max(0, +s.backupAt || 0), backupAsk: Math.max(0, +s.backupAsk || 0), shopHide: Math.max(0, +s.shopHide || 0),
       dots: { today: DATE.test(s.dots?.today) ? s.dots.today : '', meals: (Array.isArray(s.dots?.meals) ? s.dots.meals : []).filter(m => MEALS.includes(m)), progress: DATE.test(s.dots?.progress) ? s.dots.progress : '', settings: DATE.test(s.dots?.settings) ? s.dots.settings : '', stage: typeof s.dots?.stage === 'string' ? s.dots.stage.slice(0, 40) : '' },
+      nuvemVoice: !!s.nuvemVoice,
       favFoods: [...new Set(Array.isArray(s.favFoods) ? s.favFoods : [])].filter(id => F.byId.has(id)),
       favRecipes: [...new Set(Array.isArray(s.favRecipes) ? s.favRecipes : [])].filter(n => Number.isInteger(n) && R && R.list[n]),
       babies, current: seen.has(s.current) ? s.current : babies[0].id
@@ -188,7 +189,8 @@
     check: '<path d="M5 12l4 4 10-10"/>',
     edit: '<path d="M4 20h4l11-11-4-4L4 16z"/><path d="M13 7l4 4"/>',
     heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
-    recipes: '<path d="M4 13h16a8 8 0 0 1-16 0z"/><path d="M15 9l5-5"/>'
+    recipes: '<path d="M4 13h16a8 8 0 0 1-16 0z"/><path d="M15 9l5-5"/>',
+    sound: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>'
   };
   const icon = (name, size = 22) => {
     const n = el('span', { class: 'ico', 'aria-hidden': 'true' });
@@ -1357,6 +1359,131 @@
     el('button', { class: 'linkish', onclick: () => openLegal(k) }, t()[label]))) : null;
 
   // ---------- views ----------
+  // ---------- Fala com a nuvem (protótipo, só em português; frases e regras em nuvem.js) ----------
+  // A mãe diz ou escreve como correu a refeição; a nuvem mostra o que percebeu e só guarda depois de a mãe confirmar.
+  const NV = window.DiaryNuvem;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Escondida enquanto config.js > nuvem.enabled for false; ?nuvem=1 liga-a só neste telemóvel, para testar.
+  let nuvemTest = (() => {
+    try {
+      const q = new URLSearchParams(location.search).get('nuvem');
+      if (q === '1') localStorage.setItem('pn-nuvem', '1'); else if (q === '0') localStorage.removeItem('pn-nuvem');
+      return localStorage.getItem('pn-nuvem') === '1';
+    } catch { return false; }
+  })();
+  const nuvemOn = () => !!NV && state.lang === 'pt' && (!!(CFG.nuvem && CFG.nuvem.enabled) || nuvemTest);
+  // Na app instalada no iPhone o endereço não leva ?nuvem=1: 5 toques no título «Sobre o conteúdo» (Definições) ligam ou desligam o teste.
+  let nuvemTaps = 0, nuvemTapAt = 0;
+  const nuvemTap = () => {
+    const now = Date.now(); nuvemTaps = now - nuvemTapAt < 800 ? nuvemTaps + 1 : 1; nuvemTapAt = now;
+    if (nuvemTaps < 5 || !NV || state.lang !== 'pt') return;
+    nuvemTaps = 0; nuvemTest = !nuvemTest;
+    try { if (nuvemTest) localStorage.setItem('pn-nuvem', '1'); else localStorage.removeItem('pn-nuvem'); } catch { /* sem armazenamento */ }
+    toast(nuvemTest ? 'Fala com a nuvem: ligada (teste)' : 'Fala com a nuvem: desligada');
+  };
+  const nuvemSay = text => {
+    if (!state.nuvemVoice || !window.speechSynthesis) return;
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices().find(x => /^pt[-_]PT/i.test(x.lang));
+      u.lang = 'pt-PT'; if (v) u.voice = v; speechSynthesis.speak(u);
+    } catch { /* sem voz: fica só o texto */ }
+  };
+  const nuvemCard = seed => nuvemOn() && day === todayIso() ? el('button', { class: 'card nuvemcard', onclick: () => openNuvem() },
+    el('img', { src: 'img/diario.jpg', alt: '', width: 960, height: 640, loading: 'lazy' }),
+    el('span', { class: 'nvtxt' }, el('span', { class: 'eyebrow' }, t().nvEyebrow), el('span', { class: 'nvquote' }, '«' + NV.pick(NV.PHRASES.daily, seed) + '»'),
+      el('span', { class: 'nvgo' }, icon('mic', 18), t().nvTalk))) : null;
+  const openNuvem = () => {
+    let rec = null, listening = false;
+    const bubble = (text, who) => el('div', { class: 'nvbubble ' + (who || 'nv') },
+      who === 'me' ? null : el('img', { src: 'img/diario.jpg', alt: '', width: 960, height: 640 }), el('p', {}, text));
+    const talk = el('div', { class: 'nvtalk', 'aria-live': 'polite' }, bubble(NV.pick(NV.PHRASES.hello)));
+    const area = el('textarea', { rows: 3, maxLength: 400, placeholder: t().nvPlaceholder });
+    const result = el('div', { class: 'nvresult' }), status = el('p', { class: 'fine nvstatus' });
+    const say = (text, who) => { const b = bubble(text, who); talk.append(b); if (who !== 'me') nuvemSay(text); b.scrollIntoView({ block: 'nearest' }); };
+    const dateFor = n => { const d = parse(todayIso()); d.setDate(d.getDate() - n); return iso(d); };
+    // Caixa para confirmar: dia, refeição, alimentos (cada um com «gostou») e suspeita de reação. Tudo se pode corrigir.
+    const confirmBox = r => {
+      const date = dateFor(r.daysAgo), items = r.items.map(x => ({ ...x }));
+      let meal = r.meal || mealNow(), reaction = r.reaction;
+      const box = el('div', { class: 'card nvconfirm' });
+      const saveIt = () => {
+        const before = new Set(state.log.map(e => e.food)), stamp = Date.now().toString(36);
+        items.forEach((x, i) => {
+          const have = state.log.find(e => e.date === date && e.meal === meal && e.food === x.id);
+          if (have) { if (x.like !== null) have.like = x.like; if (reaction) { have.reaction = true; have.checked = true; } }
+          else state.log.push({ id: stamp + i + Math.random().toString(36).slice(2, 6), food: x.id, date, like: x.like, reaction, checked: reaction, note: '', meal, recipe: null });
+        });
+        save(); render(); box.remove();
+        const fresh = items.filter(x => !before.has(x.id)).length, total = new Set(state.log.map(e => e.food)).size;
+        say(NV.pick(NV.PHRASES.saved) + ' ' + (reaction ? NV.PHRASES.reaction : fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)));
+        if (reaction) result.append(el('p', { class: 'info' }, t().algEmergency));
+      };
+      const draw = () => box.replaceChildren(...[
+        el('p', { class: 'eyebrow' }, t().nvCheck),
+        el('p', { class: 'muted' }, fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })),
+        el('div', { class: 'chips nvmeals' }, MEALS.map(m => el('button', { class: 'chip', 'aria-pressed': String(m === meal), onclick: () => { meal = m; draw(); } }, t().meals[m]))),
+        el('ul', { class: 'nvitems' }, items.map((x, i) => el('li', {},
+          el('div', { class: 'nvitemhead' }, el('b', {}, fname(F.byId.get(x.id))),
+            el('button', { class: 'x', 'aria-label': t().nvRemove(fname(F.byId.get(x.id))), onclick: () => { items.splice(i, 1); if (items.length) draw(); else box.remove(); } }, '✕')),
+          el('div', { class: 'chips' }, [[1, t().liked], [0, t().neutral], [-1, t().disliked]].map(([v, label]) =>
+            el('button', { class: 'chip', 'aria-pressed': String(x.like === v), onclick: () => { x.like = x.like === v ? null : v; draw(); } }, label)))))),
+        el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: reaction, onchange: e => { reaction = e.target.checked; draw(); } }), t().suspectReaction),
+        reaction && el('p', { class: 'info' }, t().algEmergency),
+        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvSave(items.length)))].filter(Boolean));
+      draw();
+      return box;
+    };
+    const understand = () => {
+      const text = area.value.trim();
+      if (!text) { area.focus(); return; }
+      area.value = ''; status.textContent = ''; result.replaceChildren();
+      say(text, 'me');
+      const r = NV.parse(text, F.foods);
+      if (r.mood === 'help') {
+        say(NV.PHRASES.help, 'help');
+        result.append(el('div', { class: 'btnrow' }, el('a', { class: 'ghost nvcall', href: 'tel:808242424' }, t().nvCallSns), el('a', { class: 'danger nvcall', href: 'tel:112' }, t().nvCall112)));
+      } else if (r.mood === 'tired') say(NV.pick(NV.PHRASES.tired));
+      else if (r.mood === 'refusal') {
+        say(NV.pick(NV.PHRASES.refusal));
+        const g = ((window.DiaryGuides || {}).pt || []).find(x => x.id === 'refusal');
+        if (g) result.append(el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))));
+      } else if (r.mood === 'proud') say(NV.pick(NV.PHRASES.proud));
+      if (r.items.length) result.append(confirmBox(r));
+      else if (!r.mood) say(NV.PHRASES.notUnderstood);
+    };
+    // Voz para texto: usa o serviço do próprio telemóvel (Apple ou Google). A app não grava nem guarda o áudio.
+    const micLabel = el('span', {}, t().nvListen);
+    const micBtn = SR ? el('button', { class: 'primary nvmic', onclick: () => listening ? stop() : listen() }, icon('mic', 20), micLabel) : null;
+    const stop = () => { try { if (rec) rec.stop(); } catch { /* já parou */ } };
+    const listen = () => {
+      let failed = false;
+      const base = area.value.trim();
+      try {
+        rec = new SR();
+        rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+        rec.onresult = e => { let txt = ''; for (const res of e.results) txt += res[0].transcript; area.value = (base ? base + ' ' : '') + txt.trim(); };
+        rec.onerror = e => { failed = true; status.textContent = /not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail; };
+        rec.onend = () => {
+          listening = false; micBtn.classList.remove('on'); micLabel.textContent = t().nvListen;
+          if (!failed) status.textContent = '';
+          if (area.value.trim() && area.value.trim() !== base) understand();
+        };
+        rec.start();
+        listening = true; micBtn.classList.add('on'); micLabel.textContent = t().nvStop; status.textContent = t().nvListening;
+      } catch { status.textContent = t().nvMicFail; }
+    };
+    const voiceBox = window.speechSynthesis ? el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!state.nuvemVoice, onchange: e => {
+      state.nuvemVoice = e.target.checked; save(); if (!state.nuvemVoice) speechSynthesis.cancel();
+    } }), icon('sound', 18), t().nvVoice) : null;
+    sheet.addEventListener('close', () => { stop(); if (window.speechSynthesis) speechSynthesis.cancel(); }, { once: true });
+    openSheet(sheetHead('', t().nvTitle), talk,
+      el('label', { class: 'field' }, el('span', { hidden: true }, t().nvTitle), area),
+      el('div', { class: 'btnrow' }, micBtn, el('button', { class: SR ? 'ghost' : 'primary', onclick: understand }, t().nvSend)),
+      status, result, voiceBox,
+      el('p', { class: 'fine nvfine' }, SR ? t().nvPrivacy : t().nvNoMic));
+  };
+
   const viewToday = () => {
     const today = todayIso();
     const entries = state.log.filter(e => e.date === day);
@@ -1432,6 +1559,7 @@
         el('p', { class: 'muted' }, state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
           : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint)),
         el('h1', {}, day === today ? t().today : long(day))),
+      nuvemCard(dayNum),
       startCard(),
       el('div', { class: 'card cal' },
         el('div', { class: 'calhead' },
@@ -1626,7 +1754,7 @@
             el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
             el('button', { class: 'danger', onclick: () => { state.babies.forEach(b => b.journal.forEach(dropMedia)); state = clean({ lang: state.lang, onboarded: true }); save(); closeSheet(); render(); } }, t().clearData))
         ) }, t().clearData))),
-      el('div', { class: 'card' }, el('h2', {}, t().aboutTitle),
+      el('div', { class: 'card' }, el('h2', { onclick: nuvemTap }, t().aboutTitle),
         el('p', { class: 'muted' }, t().aboutText),
         el('p', { class: 'muted', style: 'margin-top:6px' }, CFG.content && CFG.content.reviewedBy ? t().aboutReviewed(CFG.content.reviewedBy, CFG.content.reviewedOn ? fmtDate(CFG.content.reviewedOn, { day: 'numeric', month: 'long', year: 'numeric' }) : '') : t().aboutNotReviewed),
         el('p', { class: 'muted', style: 'margin-top:6px' }, t().aboutSources(sourcesText()))),

@@ -650,3 +650,33 @@ dialog .points{margin-top:8px}
 .trialsub.strong{font-weight:700;color:var(--tint-ink)}
 .renew{font-size:13px;line-height:1.45;color:var(--body);text-align:center;margin-top:10px}
 .lastcopy{font-size:14px;font-weight:600;color:var(--body);margin-top:10px}
+
+/* Fala com a nuvem */
+.nuvemcard{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:0;color:inherit;font:inherit;background:var(--blushbg,color-mix(in srgb,var(--note-bg) 70%,var(--card)))}
+.nuvemcard img{width:84px;height:84px;flex:none;border-radius:50%;object-fit:cover;object-position:50% 40%}
+.nvtxt{display:flex;flex-direction:column;gap:6px;min-width:0}
+.nvquote{font-family:Caveat,cursive;font-size:22px;line-height:1.2;color:var(--ink)}
+.nvgo{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:14px;color:var(--brand)}
+.nvtalk{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.nvbubble{display:flex;gap:10px;align-items:flex-end;max-width:92%}
+.nvbubble img{width:36px;height:36px;flex:none;border-radius:50%;object-fit:cover;object-position:50% 40%}
+.nvbubble p{margin:0;padding:10px 14px;border-radius:18px 18px 18px 6px;background:var(--note-bg);color:var(--body);font-size:15px;line-height:1.45}
+.nvbubble.me{align-self:flex-end}
+.nvbubble.me p{border-radius:18px 18px 6px 18px;background:var(--brand);color:var(--on-brand)}
+.nvbubble.help p{border:1px solid var(--edge)}
+.nvmic{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.nvmic.on{animation:nvpulse 1.2s ease-in-out infinite}
+@keyframes nvpulse{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--brand) 22%,transparent)}}
+@media (prefers-reduced-motion:reduce){.nvmic.on{animation:none;outline:3px solid color-mix(in srgb,var(--brand) 40%,transparent)}}
+.nvstatus{min-height:20px;margin-top:8px}
+.nvconfirm{margin-top:12px;border:1px solid var(--line);box-shadow:none}
+.nvmeals{margin-top:10px}
+.nvitems{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+.nvitems li{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.nvitemhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nvitemhead b{font-size:16px}
+.nvcall{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.nvresult .btnrow{margin-top:10px}
+.nvfine{margin-top:14px}
+.nvfine + *{margin-top:0}
+label.check .ico{color:var(--brand)}
