@@ -28,7 +28,8 @@ window.DiaryConfig = {
   },
   // «Fala com a nuvem» (protótipo, só em português). enabled: false = escondida para toda a gente.
   // Para testar sem a mostrar às mães: abrir a app com ?nuvem=1 no endereço (fica ligada nesse telemóvel; ?nuvem=0 desliga).
-  nuvem: { enabled: false },
+  // model: modelo do Claude usado no modo IA de teste (a chave é colada no telemóvel de quem testa, nunca aqui).
+  nuvem: { enabled: false, model: 'claude-opus-5-5' },
   // Subscrição.
   // enforce: false = modo de teste, tudo desbloqueado. Só passar a true quando os pagamentos e as contas estiverem a funcionar,
   // porque sem servidor a app não tem como saber quem pagou.

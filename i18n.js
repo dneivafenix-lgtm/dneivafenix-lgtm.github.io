@@ -953,5 +953,12 @@ Object.assign(window.DiaryI18n.pt, {
   nvMicDenied: 'O microfone está bloqueado. Podes permitir nas definições do telemóvel, ou escrever.',
   nvNoSpeech: 'Não ouvi nada. Toca em mim e tenta outra vez.', nvMicFail: 'Não consegui usar o microfone. Podes escrever, ou usar o microfone do teclado.',
   nvPrivacy: 'Para passar a voz a texto, o telemóvel usa o serviço da Apple ou da Google. A app não grava nem guarda o áudio. A nuvem não dá conselhos de saúde.',
-  nvNoMic: 'Escreve como correu, ou usa o microfone do teclado. A nuvem não dá conselhos de saúde.'
+  nvNoMic: 'Escreve como correu, ou usa o microfone do teclado. A nuvem não dá conselhos de saúde.',
+  // Modo IA (só em teste).
+  nvAiTitle: 'Nuvem com IA (teste)', nvAiKey: 'Chave da API do Claude', nvAiSave: 'Guardar chave', nvAiRemove: 'Desligar a IA e apagar a chave', nvAiForget: 'Apagar a memória da nuvem',
+  nvAiOn: 'A IA está ligada neste telemóvel: a nuvem responde com o Claude.', nvAiOff: 'A IA está desligada: a nuvem responde com as frases feitas. Cola uma chave da API do Claude para a ligar.',
+  nvAiKeyBad: 'Essa chave não parece certa. Começa por sk-ant-.', nvAiSaved: 'IA ligada', nvAiRemoved: 'IA desligada', nvAiForgot: 'Memória apagada',
+  nvAiPrivacy: 'Só para teste. A chave fica guardada apenas neste telemóvel. Com a IA ligada, o que dizes à nuvem e o resumo do dia do bebé são enviados à Anthropic (Claude) para ela responder, e cada resposta gasta crédito da tua conta da API.',
+  nvAiFail: m => `Respondi sem IA: ${m}`, nvAiBadKey: 'a chave não é válida.', nvAiLimit: 'limite de pedidos ou conta sem crédito.', nvAiBusy: 'o Claude está ocupado, tenta daqui a pouco.',
+  nvAiRefused: 'o pedido não foi aceite.', nvAiOffline: 'sem ligação à IA.'
 });
