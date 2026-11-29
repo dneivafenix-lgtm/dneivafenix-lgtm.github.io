@@ -1,6 +1,6 @@
 # Fotos de «como servir» em falta
 
-Atualizado a 28/11/2026. Necessárias: 298 (100 alimentos × 6, 9 e 12 meses; o mel só aos 12 meses). Feitas: 280. Em falta: 18.
+Atualizado a 29/11/2026. Necessárias: 298 (100 alimentos × 6, 9 e 12 meses; o mel só aos 12 meses). Feitas: 279. Em falta: 19.
 
 Em falta por segurança: nestas a IA não pôs a comida como a app manda (uvas, cerejas, mirtilos e grão inteiros ou ao meio, pele no kiwi, etc.). A ficha mostra só o texto até haver foto certa.
 
@@ -8,7 +8,7 @@ Como gerar: Artlist (Nano Banana 2 Lite, modo ilimitado) ou Nano Banana (Google)
 
 | Alimento | Idades em falta |
 |---|---|
-| peas | 12 |
+| peas | 9 (tirada a 29/11: tinha ervilhas inteiras), 12 |
 | blueberry | 9, 12 |
 | kiwi | 6 |
 | grapes | 9, 12 |
