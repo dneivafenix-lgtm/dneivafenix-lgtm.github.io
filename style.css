@@ -653,7 +653,17 @@ dialog .points{margin-top:8px}
 
 /* A nuvem: personagem (imagem de peluche; movimentos e efeitos em CSS) */
 .nvchar{position:relative;display:block;width:100%;height:100%}
-.nvimg{position:relative;z-index:1;display:block;width:100%;height:auto;transform-origin:50% 85%;animation:nvfloat 4.2s ease-in-out infinite;pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.nvbody{position:relative;z-index:1;display:block;transform-origin:50% 85%;animation:nvfloat 4.2s ease-in-out infinite}
+.nvimg,.nvface{pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.nvimg{display:block;width:100%;height:auto}
+.nvface{position:absolute;left:15.99%;top:29.09%;width:63.5%;height:auto;opacity:0;transition:opacity .12s ease}
+/* caras por estado: sem cara por cima = olhos fechados (a dormir) */
+.nvchar:not([data-mood]) .f-open,.nvchar[data-mood=idle] .f-open{opacity:1;animation:nvblink 4.6s infinite}
+.nvchar[data-mood=happy] .f-happy,.nvchar[data-mood=listen] .f-listen,.nvchar[data-mood=think] .f-listen,.nvchar[data-mood=care] .f-care{opacity:1}
+.nvchar[data-mood=talk] .f-open{opacity:1}
+.nvchar[data-mood=talk] .f-talk{opacity:1;transition:none;animation:nvmouth .34s steps(1) infinite}
+@keyframes nvblink{0%,94%,100%{opacity:1}95.5%,98%{opacity:0}}
+@keyframes nvmouth{0%{opacity:1}55%{opacity:0}}
 .nvshadow{position:absolute;left:22%;right:22%;bottom:-6%;height:7%;border-radius:50%;background:radial-gradient(closest-side,rgba(60,40,30,.18),transparent);animation:nvshadow 4.2s ease-in-out infinite}
 .nvfxs{position:absolute;inset:0;z-index:2;pointer-events:none}
 .nvfxs svg{width:100%;height:100%;overflow:visible;display:block}
@@ -664,18 +674,18 @@ dialog .points{margin-top:8px}
 .nvchar .heart path{fill:#f2a5a5}
 .nvchar .rings circle{fill:none;stroke:#9dbbe2;stroke-width:2.2;opacity:0}
 /* estados */
-.nvchar[data-mood=happy] .nvimg{animation:nvjoy 1.1s ease-in-out infinite}
+.nvchar[data-mood=happy] .nvbody{animation:nvjoy 1.1s ease-in-out infinite}
 .nvchar[data-mood=happy] .sparkles{display:inline}.nvchar[data-mood=happy] .sparkles path{animation:nvtwinkle 1.2s ease-in-out infinite}
 .nvchar[data-mood=happy] .sparkles path:nth-child(2){animation-delay:.3s}.nvchar[data-mood=happy] .sparkles path:nth-child(3){animation-delay:.6s}
-.nvchar[data-mood=sleep] .nvimg{animation:nvfloat 6.5s ease-in-out infinite;filter:saturate(.85) brightness(.97)}
+.nvchar[data-mood=sleep] .nvbody{animation:nvfloat 6.5s ease-in-out infinite;filter:saturate(.85) brightness(.97)}
 .nvchar[data-mood=sleep] .zzz{display:inline}.nvchar[data-mood=sleep] .zzz text{animation:nvzzz 2.4s ease-in-out infinite}
 .nvchar[data-mood=sleep] .zzz text:nth-child(2){animation-delay:.5s}.nvchar[data-mood=sleep] .zzz text:nth-child(3){animation-delay:1s}
-.nvchar[data-mood=listen] .nvimg{animation:nvlean 1.6s ease-in-out infinite}
+.nvchar[data-mood=listen] .nvbody{animation:nvlean 1.6s ease-in-out infinite}
 .nvchar[data-mood=listen] .rings{display:inline}.nvchar[data-mood=listen] .rings circle{animation:nvring 1.6s ease-out infinite}
 .nvchar[data-mood=listen] .rings circle:nth-child(2){animation-delay:.5s}
-.nvchar[data-mood=talk] .nvimg{animation:nvtalk .42s ease-in-out infinite alternate}
-.nvchar[data-mood=think] .nvimg{animation:nvthink 2s ease-in-out infinite}
-.nvchar[data-mood=care] .nvimg{animation:nvtilt 3.2s ease-in-out infinite}
+.nvchar[data-mood=talk] .nvbody{animation:nvtalk .42s ease-in-out infinite alternate}
+.nvchar[data-mood=think] .nvbody{animation:nvthink 2s ease-in-out infinite}
+.nvchar[data-mood=care] .nvbody{animation:nvtilt 3.2s ease-in-out infinite}
 .nvchar[data-mood=care] .heart{display:inline}.nvchar[data-mood=care] .heart path{animation:nvheart 1.8s ease-in-out infinite}
 @keyframes nvfloat{0%,100%{transform:translateY(0) rotate(-1.5deg)}25%{transform:translateY(-4px) rotate(0)}50%{transform:translateY(-7px) rotate(1.5deg)}75%{transform:translateY(-3px) rotate(0)}}
 @keyframes nvshadow{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.86);opacity:.7}}

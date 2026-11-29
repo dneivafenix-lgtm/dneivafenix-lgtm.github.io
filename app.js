@@ -1384,8 +1384,9 @@
     nuvemSync();
   };
 
-  // O boneco: a nuvem de peluche (img/nuvem.webp, recortada do vídeo do Grok). Os movimentos e os efeitos à volta
-  // (estrelinhas, coração, «zzz», ondas de ouvir) vêm do CSS, conforme o estado atual (data-mood).
+  // O boneco: a nuvem de peluche feita no Grok (img/nuvem.webp) e as caras de cada estado (img/nuvem-<cara>.webp, recortadas
+  // da grelha de expressões e alinhadas com o corpo). Os movimentos e os efeitos à volta (estrelinhas, coração, «zzz»,
+  // ondas de ouvir) vêm do CSS, conforme o estado atual (data-mood).
   const NUVEM_FX = `<svg viewBox="0 0 200 190" aria-hidden="true" focusable="false">
     <g class="nvfx sparkles"><path d="M22 40l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M176 30l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/><path d="M186 96l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>
     <g class="nvfx zzz"><text x="160" y="30">z</text><text x="174" y="14">z</text><text x="188" y="-2">z</text></g>
@@ -1394,8 +1395,11 @@
   </svg>`;
   const nuvemArt = cls => {
     const fx = el('span', { class: 'nvfxs' }); fx.innerHTML = NUVEM_FX;
+    // Corpo com os olhos fechados (serve de «a dormir» e de pestanejo) e, por cima, só a cara de cada estado.
+    const face = n => el('img', { class: 'nvface f-' + n, src: `img/nuvem-${n}.webp`, alt: '', width: 421, height: 195, draggable: false });
     return el('span', { class: 'nvchar ' + (cls || '') }, el('span', { class: 'nvshadow' }),
-      el('img', { class: 'nvimg', src: 'img/nuvem.webp', alt: '', width: 663, height: 629, draggable: false }), fx);
+      el('span', { class: 'nvbody' }, el('img', { class: 'nvimg', src: 'img/nuvem.webp', alt: '', width: 663, height: 629, draggable: false }),
+        ['open', 'happy', 'listen', 'talk', 'care'].map(face)), fx);
   };
   const nightNow = () => { const h = new Date().getHours(); return h >= 22 || h < 6; };
   // Cada mudança de cara cancela as anteriores (temporizadores e fim de fala), para não voltar a uma cara antiga.
