@@ -1384,31 +1384,19 @@
     nuvemSync();
   };
 
-  // O boneco: desenho em vetor (conteúdo fixo), com todas as caras; o CSS mostra a cara do estado atual (data-mood).
-  const NUVEM_SVG = `<svg viewBox="0 0 200 190" aria-hidden="true" focusable="false">
-    <defs><radialGradient id="nvg" gradientUnits="userSpaceOnUse" cx="86" cy="62" r="128"><stop offset="0" stop-color="#ffffff"/><stop offset=".72" stop-color="#f3f6fc"/><stop offset="1" stop-color="#dfe7f5"/></radialGradient></defs>
-    <ellipse class="nvshadow" cx="100" cy="178" rx="54" ry="7"/>
-    <g class="nvbody">
-      <g class="nvarm l"><ellipse cx="24" cy="128" rx="14" ry="11"/></g>
-      <g class="nvarm r"><ellipse cx="176" cy="128" rx="14" ry="11"/></g>
-      <g fill="url(#nvg)"><circle cx="62" cy="100" r="40"/><circle cx="100" cy="74" r="50"/><circle cx="140" cy="100" r="40"/><circle cx="80" cy="124" r="36"/><circle cx="122" cy="124" r="36"/><circle cx="101" cy="108" r="44"/></g>
-      <g class="nvscarf"><path d="M58 134c26 13 58 13 84 0l3 13c-28 14-62 14-90 0z"/><path class="tail" d="M124 142l9 26 13-5-8-24z"/></g>
-      <g class="nvcheeks"><ellipse cx="70" cy="110" rx="10" ry="6"/><ellipse cx="130" cy="110" rx="10" ry="6"/></g>
-      <g class="nvface">
-        <g class="eyes open"><g class="blink"><ellipse cx="83" cy="94" rx="6" ry="7.5"/><ellipse cx="117" cy="94" rx="6" ry="7.5"/><circle class="hl" cx="85" cy="91" r="2"/><circle class="hl" cx="119" cy="91" r="2"/></g></g>
-        <g class="eyes happy"><path d="M75 96q8-10 16 0"/><path d="M109 96q8-10 16 0"/></g>
-        <g class="eyes sleep"><path d="M75 95q8 5 16 0"/><path d="M109 95q8 5 16 0"/></g>
-        <path class="mouth smile" d="M92 110q8 8 16 0"/>
-        <ellipse class="mouth open" cx="100" cy="113" rx="6" ry="5"/>
-        <path class="mouth soft" d="M94 113q6 3 12 0"/>
-      </g>
-    </g>
-    <g class="nvfx sparkles"><path d="M30 46l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M168 40l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/><path d="M176 92l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>
-    <g class="nvfx zzz"><text x="150" y="44">z</text><text x="164" y="28">z</text><text x="178" y="14">z</text></g>
-    <g class="nvfx heart"><path d="M100 30s-12-7.6-12-17a7 7 0 0 1 12-4.4A7 7 0 0 1 112 13c0 9.4-12 17-12 17z"/></g>
-    <g class="nvfx rings"><circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="92"/></g>
+  // O boneco: a nuvem de peluche (img/nuvem.webp, recortada do vídeo do Grok). Os movimentos e os efeitos à volta
+  // (estrelinhas, coração, «zzz», ondas de ouvir) vêm do CSS, conforme o estado atual (data-mood).
+  const NUVEM_FX = `<svg viewBox="0 0 200 190" aria-hidden="true" focusable="false">
+    <g class="nvfx sparkles"><path d="M22 40l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M176 30l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/><path d="M186 96l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>
+    <g class="nvfx zzz"><text x="160" y="30">z</text><text x="174" y="14">z</text><text x="188" y="-2">z</text></g>
+    <g class="nvfx heart"><path d="M100 4s-12-7.6-12-17a7 7 0 0 1 12-4.4A7 7 0 0 1 112-13c0 9.4-12 17-12 17z"/></g>
+    <g class="nvfx rings"><circle cx="100" cy="98" r="86"/><circle cx="100" cy="98" r="100"/></g>
   </svg>`;
-  const nuvemArt = cls => { const n = el('span', { class: 'nvchar ' + (cls || '') }); n.innerHTML = NUVEM_SVG; return n; };
+  const nuvemArt = cls => {
+    const fx = el('span', { class: 'nvfxs' }); fx.innerHTML = NUVEM_FX;
+    return el('span', { class: 'nvchar ' + (cls || '') }, el('span', { class: 'nvshadow' }),
+      el('img', { class: 'nvimg', src: 'img/nuvem.webp', alt: '', width: 663, height: 629, draggable: false }), fx);
+  };
   const nightNow = () => { const h = new Date().getHours(); return h >= 22 || h < 6; };
   // Cada mudança de cara cancela as anteriores (temporizadores e fim de fala), para não voltar a uma cara antiga.
   const setMood = (node, mood, ms) => {
@@ -1487,7 +1475,7 @@
     if (!on) { if (dock) { dock.remove(); dock = null; } hidePeek(); return; }
     if (!dock) makeDock();
     const n = state.log.length;
-    if (lastLogCount >= 0 && n > lastLogCount) { setMood(dock.firstChild, 'happy', 2200); dock.classList.remove('hop'); void dock.offsetWidth; dock.classList.add('hop'); }
+    if (lastLogCount >= 0 && n > lastLogCount) { setMood(dock.firstChild, 'happy', 2200); }
     else if (dock.firstChild.dataset.mood !== 'happy') setMood(dock.firstChild, nightNow() ? 'sleep' : 'idle');
     lastLogCount = n;
     maybePeek();
@@ -1524,7 +1512,7 @@
         save(); render(); close();
         const fresh = items.filter(x => !before.has(x.id)).length, total = new Set(state.log.map(e => e.food)).size;
         if (reaction) say(NV.pick(NV.PHRASES.saved) + ' ' + NV.PHRASES.reaction, 'care', [el('p', { class: 'info' }, t().algEmergency)]);
-        else { say(NV.pick(NV.PHRASES.saved) + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy'); char.classList.remove('hop'); void char.offsetWidth; char.classList.add('hop'); }
+        else { say(NV.pick(NV.PHRASES.saved) + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy'); }
       };
       const draw = () => panel.replaceChildren(...[
         el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvCheck), el('button', { class: 'x', 'aria-label': t().close, onclick: close }, '✕')),

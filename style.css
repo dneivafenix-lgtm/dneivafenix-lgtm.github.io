@@ -651,60 +651,43 @@ dialog .points{margin-top:8px}
 .renew{font-size:13px;line-height:1.45;color:var(--body);text-align:center;margin-top:10px}
 .lastcopy{font-size:14px;font-weight:600;color:var(--body);margin-top:10px}
 
-/* A nuvem: personagem */
-.nvchar{display:block;width:100%;height:100%}
-.nvchar svg{width:100%;height:100%;overflow:visible;display:block}
-.nvchar .nvbody{transform-origin:100px 170px;animation:nvbreathe 3.6s ease-in-out infinite}
-.nvchar .nvshadow{fill:rgba(60,40,30,.12);transform-origin:100px 178px;animation:nvshadow 3.6s ease-in-out infinite}
-.nvchar .nvarm ellipse{fill:#e6ecf7}
-.nvchar .nvarm{transform-box:fill-box;transform-origin:50% 50%}
-.nvchar .nvscarf path{fill:#8fb0dc}
-.nvchar .nvscarf .tail{fill:#7d9fd0}
-.nvchar .nvcheeks ellipse{fill:#f2a5a5;opacity:.55}
-.nvchar .eyes ellipse,.nvchar .mouth.open{fill:#4a3b33}
-.nvchar .eyes .hl{fill:#fff}
-.nvchar .eyes path,.nvchar .mouth.smile,.nvchar .mouth.soft{fill:none;stroke:#4a3b33;stroke-width:3.6;stroke-linecap:round}
-.nvchar .mouth.open{fill:#b9636a}
-.nvchar .blink{transform-box:fill-box;transform-origin:50% 50%;animation:nvblink 5s infinite}
-.nvchar .eyes,.nvchar .mouth,.nvchar .nvfx{display:none}
-.nvchar .eyes.open,.nvchar .mouth.smile{display:inline}
+/* A nuvem: personagem (imagem de peluche; movimentos e efeitos em CSS) */
+.nvchar{position:relative;display:block;width:100%;height:100%}
+.nvimg{position:relative;z-index:1;display:block;width:100%;height:auto;transform-origin:50% 85%;animation:nvfloat 4.2s ease-in-out infinite;pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.nvshadow{position:absolute;left:22%;right:22%;bottom:-6%;height:7%;border-radius:50%;background:radial-gradient(closest-side,rgba(60,40,30,.18),transparent);animation:nvshadow 4.2s ease-in-out infinite}
+.nvfxs{position:absolute;inset:0;z-index:2;pointer-events:none}
+.nvfxs svg{width:100%;height:100%;overflow:visible;display:block}
+.nvchar .nvfx{display:none}
 .nvchar .nvfx *{transform-box:fill-box;transform-origin:50% 50%}
 .nvchar .sparkles path{fill:#f2c46d}
-.nvchar .zzz text{font:700 16px Manrope,sans-serif;fill:#8fb0dc}
+.nvchar .zzz text{font:700 18px Manrope,sans-serif;fill:#8fb0dc}
 .nvchar .heart path{fill:#f2a5a5}
-.nvchar .rings circle{fill:none;stroke:#8fb0dc;stroke-width:2;opacity:0}
+.nvchar .rings circle{fill:none;stroke:#9dbbe2;stroke-width:2.2;opacity:0}
 /* estados */
-.nvchar[data-mood=happy] .eyes.open{display:none}.nvchar[data-mood=happy] .eyes.happy{display:inline}
+.nvchar[data-mood=happy] .nvimg{animation:nvjoy 1.1s ease-in-out infinite}
 .nvchar[data-mood=happy] .sparkles{display:inline}.nvchar[data-mood=happy] .sparkles path{animation:nvtwinkle 1.2s ease-in-out infinite}
 .nvchar[data-mood=happy] .sparkles path:nth-child(2){animation-delay:.3s}.nvchar[data-mood=happy] .sparkles path:nth-child(3){animation-delay:.6s}
-.nvchar[data-mood=happy] .nvarm.l{animation:nvwave .5s ease-in-out 3}
-.nvchar[data-mood=sleep] .eyes.open{display:none}.nvchar[data-mood=sleep] .eyes.sleep{display:inline}
-.nvchar[data-mood=sleep] .mouth.smile{display:none}.nvchar[data-mood=sleep] .mouth.soft{display:inline}
+.nvchar[data-mood=sleep] .nvimg{animation:nvfloat 6.5s ease-in-out infinite;filter:saturate(.85) brightness(.97)}
 .nvchar[data-mood=sleep] .zzz{display:inline}.nvchar[data-mood=sleep] .zzz text{animation:nvzzz 2.4s ease-in-out infinite}
 .nvchar[data-mood=sleep] .zzz text:nth-child(2){animation-delay:.5s}.nvchar[data-mood=sleep] .zzz text:nth-child(3){animation-delay:1s}
-.nvchar[data-mood=sleep] .nvbody{animation-duration:5.5s}
-.nvchar[data-mood=listen] .mouth.smile{display:none}.nvchar[data-mood=listen] .mouth.open{display:inline;transform:scale(.6);transform-box:fill-box;transform-origin:50% 50%}
+.nvchar[data-mood=listen] .nvimg{animation:nvlean 1.6s ease-in-out infinite}
 .nvchar[data-mood=listen] .rings{display:inline}.nvchar[data-mood=listen] .rings circle{animation:nvring 1.6s ease-out infinite}
 .nvchar[data-mood=listen] .rings circle:nth-child(2){animation-delay:.5s}
-.nvchar[data-mood=listen] .nvbody{animation:nvlean 1.6s ease-in-out infinite}
-.nvchar[data-mood=talk] .mouth.smile{display:none}.nvchar[data-mood=talk] .mouth.open{display:inline;transform-box:fill-box;transform-origin:50% 50%;animation:nvtalk .32s ease-in-out infinite alternate}
-.nvchar[data-mood=think] .blink{animation:none;transform:translate(-3px,-3px)}
-.nvchar[data-mood=care] .mouth.smile{display:none}.nvchar[data-mood=care] .mouth.soft{display:inline}
+.nvchar[data-mood=talk] .nvimg{animation:nvtalk .42s ease-in-out infinite alternate}
+.nvchar[data-mood=think] .nvimg{animation:nvthink 2s ease-in-out infinite}
+.nvchar[data-mood=care] .nvimg{animation:nvtilt 3.2s ease-in-out infinite}
 .nvchar[data-mood=care] .heart{display:inline}.nvchar[data-mood=care] .heart path{animation:nvheart 1.8s ease-in-out infinite}
-.nvchar[data-mood=care] .nvbody{animation:nvtilt 3s ease-in-out infinite}
-@keyframes nvbreathe{0%,100%{transform:translateY(0) scale(1,1)}50%{transform:translateY(-5px) scale(1.015,.99)}}
-@keyframes nvshadow{50%{transform:scale(.88);opacity:.7}}
-@keyframes nvblink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes nvfloat{0%,100%{transform:translateY(0) rotate(-1.5deg)}25%{transform:translateY(-4px) rotate(0)}50%{transform:translateY(-7px) rotate(1.5deg)}75%{transform:translateY(-3px) rotate(0)}}
+@keyframes nvshadow{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.86);opacity:.7}}
+@keyframes nvjoy{0%,100%{transform:translateY(0) scale(1)}30%{transform:translateY(-12px) scale(1.03,.97) rotate(-3deg)}60%{transform:translateY(0) scale(1.04,.95)}80%{transform:translateY(-4px) rotate(2deg)}}
 @keyframes nvtwinkle{0%,100%{transform:scale(.4);opacity:.2}50%{transform:scale(1.1);opacity:1}}
-@keyframes nvwave{50%{transform:translate(-4px,-14px) rotate(-20deg)}}
 @keyframes nvzzz{0%{opacity:0;transform:translateY(6px)}40%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
-@keyframes nvring{0%{opacity:.7;transform:scale(.8)}100%{opacity:0;transform:scale(1.15)}}
-@keyframes nvlean{0%,100%{transform:rotate(0)}50%{transform:rotate(-3deg) translateY(-3px)}}
-@keyframes nvtalk{from{transform:scaleY(.35)}to{transform:scaleY(1.05)}}
+@keyframes nvring{0%{opacity:.75;transform:scale(.82)}100%{opacity:0;transform:scale(1.12)}}
+@keyframes nvlean{0%,100%{transform:rotate(-2deg) scale(1.02)}50%{transform:rotate(-5deg) translateY(-4px) scale(1.04)}}
+@keyframes nvtalk{from{transform:scale(1,1)}to{transform:scale(1.025,.975) translateY(1px)}}
+@keyframes nvthink{0%,100%{transform:rotate(3deg)}50%{transform:rotate(4deg) translateY(-3px)}}
+@keyframes nvtilt{0%,100%{transform:rotate(0)}50%{transform:rotate(5deg) translateY(-2px)}}
 @keyframes nvheart{0%,100%{transform:translateY(0) scale(.9);opacity:.6}50%{transform:translateY(-6px) scale(1.05);opacity:1}}
-@keyframes nvtilt{0%,100%{transform:rotate(0)}50%{transform:rotate(4deg)}}
-@keyframes nvhop{0%,100%{transform:translateY(0)}30%{transform:translateY(-22px) scale(1.04,.96)}55%{transform:translateY(0) scale(1.06,.92)}75%{transform:translateY(-6px)}}
-.hop{animation:nvhop .8s ease}
 /* a nuvem solta */
 .nvdock{position:fixed;z-index:30;bottom:calc(76px + env(safe-area-inset-bottom) + var(--nvy,0px));width:84px;height:80px;padding:0;border:0;background:none;touch-action:none;filter:drop-shadow(0 6px 10px rgba(60,40,30,.14));cursor:grab;-webkit-tap-highlight-color:transparent}
 .nvdock.drag{cursor:grabbing;filter:drop-shadow(0 12px 18px rgba(60,40,30,.22));transition:none}
@@ -750,4 +733,4 @@ body.bare .nvdock{display:none}
 .nvitemhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .nvitemhead b{font-size:16px}
 .nvcall{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
-@media (prefers-reduced-motion:reduce){.nvchar *,.hop,.nvsky,.nvsay.in,.nvpeek{animation:none!important}.nvpanel{transition:none}}
+@media (prefers-reduced-motion:reduce){.nvchar *,.nvsky,.nvsay.in,.nvpeek{animation:none!important}.nvpanel{transition:none}}
