@@ -1412,6 +1412,7 @@
   const nuvemVoiceOk = () => !!window.speechSynthesis;
   const speak = (node, text, after) => {
     setMood(node, 'talk');
+    node.dataset.tone = after === 'care' ? 'care' : ''; // a consolar fala com a cara meiga, sem o sorriso aberto
     const gen = node.gen, done = () => { if (node.gen === gen) setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); };
     if (state.nuvemVoice && nuvemVoiceOk()) {
       try {
@@ -1607,9 +1608,28 @@
     const helpBtns = () => el('div', { class: 'btnrow' },
       el('a', { class: 'ghost nvcall', href: 'tel:808242424' }, t().nvCallSns), el('a', { class: 'danger nvcall', href: 'tel:112' }, t().nvCall112));
     // Resposta sem IA: frases escritas à mão, conforme o que a frase tem.
+    // Um minuto a respirar com a nuvem: ela cresce ao inspirar (4 s) e encolhe ao expirar (6 s), quatro vezes.
+    let breathT = [];
+    const stopBreath = () => { breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); };
+    const breathe = () => {
+      stopBreath(); stop(); panel.classList.remove('up');
+      say(NV.PHRASES.breath.intro, 'care');
+      const at = (ms, fn) => breathT.push(setTimeout(fn, ms));
+      at(2600, () => {
+        if (window.speechSynthesis) speechSynthesis.cancel();
+        setMood(char, 'care'); char.classList.add('breath'); sayActions.replaceChildren();
+        for (let i = 0; i < 4; i++) {
+          at(i * 10000, () => { sayP.textContent = NV.PHRASES.breath.inn; });
+          at(i * 10000 + 4000, () => { sayP.textContent = NV.PHRASES.breath.out; });
+        }
+        at(40000, () => { stopBreath(); say(NV.PHRASES.breath.done, 'care'); });
+      });
+    };
+    const breathBtn = () => el('button', { class: 'ghost small', onclick: breathe }, t().nvBreath);
+    // Resposta sem IA: frases escritas à mão, conforme o que a frase tem. Primeiro a mãe, depois a refeição.
     const localReply = r => {
       if (r.mood === 'help') say(NV.PHRASES.help, 'care', [helpBtns()]);
-      else if (r.mood === 'tired') say(NV.pick(NV.PHRASES.tired), 'care');
+      else if (NV.CARE.includes(r.mood)) say(NV.pick(NV.PHRASES[r.mood]), 'care', [breathBtn()]);
       else if (r.mood === 'refusal') {
         const g = ((window.DiaryGuides || {}).pt || []).find(x => x.id === 'refusal');
         say(NV.pick(NV.PHRASES.refusal), 'care', g ? [el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))] : []);
@@ -1624,14 +1644,16 @@
       const log = out.log && Array.isArray(out.log.items) ? out.log : null;
       const items = log ? log.items.filter(x => x && F.byId.has(x.food)).map(x => ({ id: x.food, like: { liked: 1, neutral: 0, disliked: -1 }[x.like] ?? null })) : [];
       const reaction = r.reaction || !!(log && log.reaction);
-      const acts = [r.mood === 'help' && helpBtns(), reaction && !items.length && el('p', { class: 'info' }, t().algEmergency)].filter(Boolean);
-      say(out.say.trim().slice(0, 600), r.mood === 'help' ? 'care' : ['happy', 'care'].includes(out.mood) ? out.mood : 'idle', acts);
+      const mood = r.mood === 'help' ? 'care' : ['happy', 'care'].includes(out.mood) ? out.mood : 'idle';
+      const acts = [r.mood === 'help' && helpBtns(), reaction && !items.length && el('p', { class: 'info' }, t().algEmergency),
+        mood === 'care' && r.mood !== 'help' && !reaction && !items.length && breathBtn()].filter(Boolean);
+      say(out.say.trim().slice(0, 600), mood, acts);
       if (items.length) confirmCard({ items, meal: MEALS.includes(log.meal) ? log.meal : null, daysAgo: [0, 1, 2].includes(log.days_ago) ? log.days_ago : 0, reaction });
     };
     const understand = text => {
       text = String(text || '').trim();
       if (!text) return;
-      heard.textContent = '«' + text + '»'; aiNote.textContent = '';
+      stopBreath(); heard.textContent = '«' + text + '»'; aiNote.textContent = '';
       const r = NV.parse(text, F.foods);
       setMood(char, 'think');
       if (!aiOn()) { setTimeout(() => localReply(r), 450); return; }
@@ -1649,6 +1671,7 @@
     const listen = () => {
       if (!SR) { typeForm.hidden = false; typeInput.focus(); return; }
       if (listening) return stop();
+      stopBreath();
       let failed = false, text = '';
       try {
         if (window.speechSynthesis) speechSynthesis.cancel();
@@ -1693,7 +1716,7 @@
     };
     const aiBtn = el('button', { class: 'nvround nvai', 'aria-pressed': String(aiOn()), 'aria-label': t().nvAiTitle, onclick: aiPanel }, 'IA');
     const closeStage = () => { stop(); if (window.speechSynthesis) speechSynthesis.cancel(); stage.close(); };
-    stage.addEventListener('close', () => { stop(); stage.remove(); nuvemSync(); });
+    stage.addEventListener('close', () => { stop(); stopBreath(); stage.remove(); nuvemSync(); });
     stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
     const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
     stage.append(el('div', { class: 'nvsky' },
@@ -1704,10 +1727,11 @@
         el('p', { class: 'fine' }, SR ? t().nvPrivacy : t().nvNoMic)),
       panel));
     document.body.append(stage); stage.showModal();
-    // Cumprimento: à noite meio a dormir; de dia pergunta pela refeição da hora (ou pela mãe, se já está registada).
-    const m = mealNow(), label = t().meals[m].toLowerCase(), done = state.log.some(e => e.date === todayIso() && e.meal === m);
+    // Cumprimento: pergunta primeiro pela mãe, conforme a hora; à noite, meio a dormir. Por baixo fica a dica do que pode dizer.
+    const hour = new Date().getHours(), G = NV.PHRASES.greet;
+    heard.textContent = t().nvHint;
     if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => say(NV.PHRASES.greetNight, 'idle'), 700); }
-    else say(done ? NV.PHRASES.greetDone(label) : NV.PHRASES.greetMeal(label), 'idle');
+    else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
     if (!SR) typeForm.hidden = false;
   };
 
