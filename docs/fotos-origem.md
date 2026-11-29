@@ -8,9 +8,9 @@ Atualizado a 12 de novembro de 2026. Este registo junta o que se sabe sobre cada
 |---|---|---|---|---|
 | Fotos dos alimentos | `img/alimentos/` (99) | Banco de imagens Pexels, descarregadas pelo Diogo e cortadas em quadrado (640 × 640 px) | Licença Pexels: uso comercial permitido, sem obrigação de atribuição | Autor e endereço de cada foto por registar |
 | Fotos das receitas | `img/receitas/` (39) | Geradas por inteligência artificial pelo Diogo, com os pedidos de `docs/fotos-receitas.md` | Termos da ferramenta usada | Ferramenta usada e respetivos termos por confirmar |
-| Ilustrações da nuvem | `img/diario.jpg`, `img/diario-fundo.jpg` | Entregues pelo Diogo a 11/11/2026 | Por confirmar | Origem (autor ou ferramenta) por confirmar |
+| A nuvem (personagem) | `img/nuvem.webp`, `img/nuvem-*.webp`, `img/diario.jpg`, `img/diario-fundo.jpg` | Nuvem de peluche gerada pelo Diogo no Grok Imagine (imagem, vídeo e grelha de expressões, 29/11/2026); recortes e composições feitos para a app | Termos do Grok (xAI) | Confirmar nos termos que o uso comercial é permitido |
 | Ilustrações dos guias | desenhadas no código (`app.js`, `GUIDE_ART`) | Feitas para a app | Próprias | Completo |
-| Ícones e imagem de partilha | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `og.jpg` | `icon.svg` feito para a app; os restantes entraram na auditoria de 12/11 (pedido n.º 34) | Próprias | Origem do `og.jpg` por confirmar |
+| Ícones e imagem de partilha | `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `og.jpg` (e `icon.svg`, feito para a app) | Compostos a 29/11/2026 com a nuvem de peluche (ver linha acima) e os tipos de letra da app | Os da nuvem | Completo, salvo a confirmação dos termos do Grok |
 | Logótipo | carregado de `cdn.shopify.com` (ver `config.js > brand.logo`) | Marca Petit Nuvem | Própria | Falta guardar o ficheiro dentro da app |
 | Tipos de letra | `fonts/` | DM Sans, Manrope e Caveat | SIL Open Font License (ficheiros de licença em `fonts/`) | Completo |
 
@@ -18,8 +18,8 @@ Atualizado a 12 de novembro de 2026. Este registo junta o que se sabe sobre cada
 
 1. **Fotos Pexels**: guardar, para cada foto de `img/alimentos/`, o endereço da página no Pexels e o nome do autor. A licença Pexels não obriga a atribuição, mas este registo é a prova de origem se alguém a pedir. A licença não cobre marcas nem pessoas identificáveis: nenhuma das fotos deve mostrar logótipos ou caras.
 2. **Fotos das receitas**: escrever aqui o nome da ferramenta de IA usada e confirmar nos termos dela que o uso comercial é permitido.
-3. **Ilustrações da nuvem**: indicar quem as fez ou com que ferramenta, e confirmar o direito de uso comercial.
-4. **Imagem de partilha (`og.jpg`)**: confirmar como foi feita.
+3. **A nuvem**: confirmar nos termos do Grok (xAI) que as imagens geradas podem ser usadas comercialmente, incluindo como ícone e em publicidade.
+4. **Voz da nuvem** (`audio/nuvem/`): gravada no Artlist (voz «Zara», Eleven v3). Confirmar nos termos do Artlist o uso comercial dentro de uma app.
 
 ## Imagens em falta
 
