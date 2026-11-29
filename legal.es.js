@@ -30,6 +30,14 @@ window.DiaryLegal.es = {
     ]
    },
    {
+    "h": "La nube y la voz",
+    "p": [
+     "La nube es una asistente dentro de la aplicación, disponible solo en portugués. Está en una fase inicial. Responde con frases preparadas por nosotros: no usa inteligencia artificial y lo que le dices o escribes no se envía a ningún servidor nuestro.",
+     "Si usas el botón «Falar» (hablar), tu voz se convierte en texto mediante el servicio de reconocimiento de voz de tu teléfono o navegador (por ejemplo, de Apple o de Google), según las condiciones de ese servicio. La aplicación no graba ni guarda el audio; solo conserva el texto, en tu dispositivo, para rellenar el registro que confirmes.",
+     "La nube hace compañía y ayuda a registrar. No da consejos de salud y no sustituye al pediatra ni al apoyo psicológico."
+    ]
+   },
+   {
     "h": "Lo que no hacemos",
     "p": [
      "No usamos publicidad ni cookies de rastreo, ni analítica que identifique a las personas, aparte del recuento anónimo de visitas de GoatCounter descrito abajo.",

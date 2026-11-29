@@ -30,6 +30,14 @@ window.DiaryLegal.en = {
     ]
    },
    {
+    "h": "The cloud and voice",
+    "p": [
+     "The cloud is an assistant inside the app, available in Portuguese only. It is at an early stage. It answers with phrases prepared by us: it does not use artificial intelligence, and what you say or type to it is not sent to any server of ours.",
+     "If you use the «Falar» (speak) button, your voice is turned into text by the speech recognition service of your phone or browser (for example, Apple's or Google's), under that service's terms. The app does not record or keep the audio; it only keeps the text, on your device, to fill in the entry you confirm.",
+     "The cloud keeps you company and helps you log. It does not give health advice and does not replace your paediatrician or psychological support."
+    ]
+   },
+   {
     "h": "What we do not do",
     "p": [
      "We do not use advertising or tracking cookies, or analytics that identify people, apart from the anonymous GoatCounter visit count described below.",
