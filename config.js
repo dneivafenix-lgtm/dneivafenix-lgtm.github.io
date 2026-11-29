@@ -26,10 +26,10 @@ window.DiaryConfig = {
     // (nada no futuro), no máximo newPerDay alimentos novos por dia, e depois de minDays dias desde o primeiro registo que conta.
     rules: { newPerDay: 3, lateDays: 2, minDays: { 10: 10, 25: 21, 50: 35, 100: 60 } }
   },
-  // «Fala com a nuvem» (protótipo, só em português). enabled: false = escondida para toda a gente.
+  // «Fala com a nuvem» (protótipo, só em português). enabled: true = ligada para toda a gente (em português); false = escondida.
   // Para testar sem a mostrar às mães: abrir a app com ?nuvem=1 no endereço (fica ligada nesse telemóvel; ?nuvem=0 desliga).
   // model: modelo do Claude usado no modo IA de teste (a chave é colada no telemóvel de quem testa, nunca aqui).
-  nuvem: { enabled: false, model: 'claude-opus-5-5' },
+  nuvem: { enabled: true, model: 'claude-opus-5-5' },
   // Subscrição.
   // enforce: false = modo de teste, tudo desbloqueado. Só passar a true quando os pagamentos e as contas estiverem a funcionar,
   // porque sem servidor a app não tem como saber quem pagou.

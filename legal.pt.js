@@ -30,6 +30,14 @@ window.DiaryLegal.pt = {
     ]
    },
    {
+    "h": "A nuvem e a voz",
+    "p": [
+     "A nuvem é uma assistente dentro da aplicação, disponível em português. Está numa fase inicial. Responde com frases preparadas por nós: não usa inteligência artificial e o que lhe dizes ou escreves não é enviado para nenhum servidor nosso.",
+     "Se usares o botão «Falar», a tua voz é passada a texto pelo serviço de reconhecimento de voz do teu telemóvel ou navegador (por exemplo, da Apple ou da Google), nos termos desse serviço. A aplicação não grava nem guarda o áudio; fica apenas com o texto, no teu dispositivo, para preencher o registo que confirmares.",
+     "A nuvem faz companhia e ajuda a registar. Não dá conselhos de saúde e não substitui o pediatra nem apoio psicológico."
+    ]
+   },
+   {
     "h": "O que não fazemos",
     "p": [
      "Não usamos publicidade nem cookies de rastreio, nem ferramentas de análise que identifiquem pessoas, para além da contagem anónima de visitas do GoatCounter descrita abaixo.",

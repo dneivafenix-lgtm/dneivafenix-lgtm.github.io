@@ -1599,11 +1599,17 @@
     if (lastLogCount >= 0 && n > lastLogCount) { setMood(dock.firstChild, 'happy', 2200); }
     else if (dock.firstChild.dataset.mood !== 'happy') setMood(dock.firstChild, nightNow() ? 'sleep' : 'idle');
     lastLogCount = n;
+    // Primeira vez: a nuvem apresenta-se sozinha (uma vez por telemóvel), no ecrã Hoje.
+    if (!lsGet('pn-nuvem-intro') && tab === 'today' && !document.querySelector('.nvstage') && !$('sheet').open) {
+      lsSet('pn-nuvem-intro', '1'); setTimeout(() => { if (dock && !document.querySelector('.nvstage') && !$('sheet').open) openStage({ intro: true }); }, 900);
+      return;
+    }
     maybePeek();
   };
 
   // O palco: a nuvem em grande, com um balão por cima. Toca-se nela (ou no botão) para falar.
-  const openStage = () => {
+  const openStage = opts => {
+    const intro = !!(opts && opts.intro);
     hidePeek();
     let rec = null, listening = false;
     const stage = el('dialog', { class: 'nvstage', 'aria-label': 'A nuvem' });
@@ -1823,11 +1829,25 @@
         el('p', { class: 'fine' }, SR ? t().nvPrivacy : t().nvNoMic)),
       panel));
     document.body.append(stage); stage.showModal();
-    // Cumprimento: pergunta primeiro pela mãe, conforme a hora; à noite, meio a dormir. Por baixo fica a dica do que pode dizer.
-    const hour = new Date().getHours(), G = NV.PHRASES.greet;
-    heard.textContent = t().nvHint;
-    if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => say(NV.PHRASES.greetNight, 'idle'), 700); }
-    else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
+    sayP.tabIndex = -1; sayP.focus(); // o foco vai para o que a nuvem diz, não para o primeiro botão
+    // Apresentação (primeira vez): a nuvem explica em quatro passos o que faz e que está numa fase inicial.
+    const greet = () => {
+      // Cumprimento: pergunta primeiro pela mãe, conforme a hora; à noite, meio a dormir. Por baixo fica a dica do que pode dizer.
+      const hour = new Date().getHours(), G = NV.PHRASES.greet;
+      heard.textContent = t().nvHint;
+      if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => say(NV.PHRASES.greetNight, 'idle'), 700); }
+      else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
+    };
+    if (intro) {
+      stage.classList.add('intro');
+      const steps = NV.PHRASES.intro, moods = ['happy', 'idle', 'idle', 'care'];
+      const end = () => { lsSet('pn-nuvem-intro', '1'); stage.classList.remove('intro'); hush(); greet(); };
+      const step = i => say(steps[i], moods[i], [el('div', { class: 'btnrow nvintro' },
+        i < steps.length - 1 ? el('button', { class: 'ghost', onclick: end }, t().nvSkip) : null,
+        el('button', { class: 'primary', onclick: () => i < steps.length - 1 ? step(i + 1) : end() }, i < steps.length - 1 ? t().nvNext : t().nvStart),
+        el('p', { class: 'fine nvsteps' }, `${i + 1} / ${steps.length}`))]);
+      heard.textContent = ''; step(0);
+    } else greet();
     if (!SR) typeForm.hidden = false;
   };
 

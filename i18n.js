@@ -948,7 +948,7 @@ Object.assign(window.DiaryI18n.fr, { backupTitle: 'Gardez une copie du journal',
 // A nuvem (protótipo, só em português). As respostas da nuvem estão em nuvem.js.
 Object.assign(window.DiaryI18n.pt, {
   nvPlaceholder: 'Escreve o que me queres dizer', nvSend: 'Enviar', nvListen: 'Falar', nvStop: 'Parar', nvWrite: 'Prefiro escrever',
-  nvCheck: 'Percebi isto. Está certo?', nvSayYes: 'Diz «sim» para guardar, ou toca no botão.', nvTapAgain: 'Toca em mim quando quiseres falar.', nvJournalCheck: 'Escrevo isto no diário?', nvJournalSave: 'Guardar no diário', nvSave: n => n === 1 ? 'Guardar 1 alimento' : `Guardar ${n} alimentos`, nvRemove: f => `Tirar ${f}`,
+  nvCheck: 'Percebi isto. Está certo?', nvNext: 'Seguinte', nvSkip: 'Saltar', nvStart: 'Começar', nvSayYes: 'Diz «sim» para guardar, ou toca no botão.', nvTapAgain: 'Toca em mim quando quiseres falar.', nvJournalCheck: 'Escrevo isto no diário?', nvJournalSave: 'Guardar no diário', nvSave: n => n === 1 ? 'Guardar 1 alimento' : `Guardar ${n} alimentos`, nvRemove: f => `Tirar ${f}`,
   nvVoice: 'A nuvem responde em voz alta', nvVoiceSample: 'Olá, sou a nuvem. Estou aqui contigo.', nvVoicePick: n => `Voz: ${n} · experimentar outra`, nvBreath: 'Respirar um minuto com a nuvem', nvHint: 'Fala-me de ti, conta-me o que o bebé comeu, ou diz «escreve no diário…».', nvReadGuide: g => `Ler «${g}»`, nvCallSns: 'Ligar SNS 24', nvCall112: 'Ligar 112',
   nvMicDenied: 'O microfone está bloqueado. Podes permitir nas definições do telemóvel, ou escrever.',
   nvNoSpeech: 'Não ouvi nada. Toca em mim e tenta outra vez.', nvMicFail: 'Não consegui usar o microfone. Podes escrever, ou usar o microfone do teclado.',

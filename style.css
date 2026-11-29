@@ -731,6 +731,10 @@ body.bare .nvdock{display:none}
 .nvsay p{margin:0;position:relative;z-index:1}
 .nvsay.in{animation:nvpop .3s ease}
 .nvsayacts:empty{display:none}
+.nvstage.intro .nvcontrols,.nvstage.intro .nvheard{display:none}
+.nvsay > p:focus{outline:none}
+.nvintro{align-items:center}
+.nvintro .nvsteps{flex:1 1 100%;text-align:center;margin:0}
 .nvsayacts{position:relative;z-index:1;margin-top:10px}
 .nvsayacts .btnrow{margin-top:0}
 .nvbig{width:min(250px,62vw);aspect-ratio:200/190;padding:0;border:0;background:none;margin-top:14px;-webkit-tap-highlight-color:transparent}

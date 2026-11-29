@@ -211,6 +211,13 @@
     help: 'Obrigada por me contares. Não estás sozinha, e o que sentes importa. Fala com alguém em quem confies e, se precisares de apoio, liga para o SNS 24: 808 24 24 24. Se sentires que estás em perigo, liga 112.',
     reaction: 'Registei a suspeita de reação. Fala com o pediatra sobre o que viste.',
     heard: (meal, day, foods) => `Percebi: ${meal}${day ? ' de ' + day : ''}, ${foods}. Guardo?`,
+    // Apresentação, na primeira vez que a nuvem aparece.
+    intro: [
+      'Olá! Sou a nuvem. Vivo aqui na app para te fazer companhia nesta fase.',
+      'Toca em mim e fala comigo. Conta-me como estás, ou o que o bebé comeu, e eu aponto por ti.',
+      'Também escrevo no diário. Basta dizeres: escreve no diário.',
+      'Ainda estou numa fase inicial e vou melhorar com o tempo. Não dou conselhos de saúde: para isso, fala com o pediatra.'
+    ],
     journalAsk: 'Escrevo isto no diário de hoje?', journalSaved: 'Já está no diário.',
     notSaved: 'Está bem, não guardei.',
     notUnderstood: 'Estou a ouvir, mas não percebi bem. Podes contar-me como te sentes, ou o que o bebé comeu, por exemplo: «Ao almoço comeu cenoura e gostou.»',
@@ -286,6 +293,7 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
   CLIPS.set(PHRASES.greetNight, 'greet-night').set(PHRASES.help, 'help').set(PHRASES.reaction, 'reaction').set(PHRASES.notUnderstood, 'not-understood')
     .set(PHRASES.listening, 'listening').set(PHRASES.newFoods(1), 'new-foods-1');
   for (const k of ['intro', 'inn', 'out', 'done']) CLIPS.set(PHRASES.breath[k], 'breath-' + k);
+  PHRASES.intro.forEach((t, i) => CLIPS.set(t, 'intro-' + (i + 1)));
   const clip = text => CLIPS.get(text) || null;
 
   window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip };
