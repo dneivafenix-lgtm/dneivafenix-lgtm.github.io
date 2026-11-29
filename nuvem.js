@@ -263,5 +263,15 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     })
   };
 
-  window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE };
+  // Gravações: cada frase fixa tem um ficheiro em audio/nuvem/<id>.mp3 (voz gravada no Artlist). A app toca a gravação
+  // quando existe e usa a voz do telemóvel no resto. Se uma frase mudar aqui, a gravação tem de ser refeita.
+  const CLIPS = new Map();
+  for (const k of ['daily', 'tired', 'work', 'sad', 'lonely', 'guilt', 'anxious', 'refusal', 'proud', 'ok', 'saved']) PHRASES[k].forEach((t, i) => CLIPS.set(t, `${k}-${i + 1}`));
+  for (const k of ['morning', 'day', 'evening']) PHRASES.greet[k].forEach((t, i) => CLIPS.set(t, `greet-${k}-${i + 1}`));
+  CLIPS.set(PHRASES.greetNight, 'greet-night').set(PHRASES.help, 'help').set(PHRASES.reaction, 'reaction').set(PHRASES.notUnderstood, 'not-understood')
+    .set(PHRASES.listening, 'listening').set(PHRASES.newFoods(1), 'new-foods-1');
+  for (const k of ['intro', 'inn', 'out', 'done']) CLIPS.set(PHRASES.breath[k], 'breath-' + k);
+  const clip = text => CLIPS.get(text) || null;
+
+  window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip };
 })();

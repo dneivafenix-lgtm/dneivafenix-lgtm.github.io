@@ -1437,14 +1437,35 @@
       speechSynthesis.speak(u);
     });
   };
-  const speak = (node, text, after) => {
+  // Gravações (audio/nuvem/<id>.mp3): as frases fixas têm voz gravada, mais natural do que a do telemóvel.
+  // Um só elemento de áudio para tudo: no iPhone, depois de tocar uma vez num toque da pessoa, pode tocar sozinho.
+  let nvAudio = null;
+  const hush = () => { if (nvAudio) { nvAudio.onended = nvAudio.onerror = null; nvAudio.pause(); } if (nuvemVoiceOk()) speechSynthesis.cancel(); };
+  // Toca as gravações pela ordem dada; se alguma falhar (ficheiro em falta, sem rede), chama fail.
+  const playClips = (ids, done, fail) => {
+    if (!nvAudio) nvAudio = new Audio();
+    let i = 0;
+    const next = () => {
+      if (i >= ids.length) { done(); return; }
+      nvAudio.onended = () => { i++; next(); };
+      nvAudio.onerror = () => { nvAudio.onended = nvAudio.onerror = null; fail(); };
+      nvAudio.src = `audio/nuvem/${ids[i]}.mp3`;
+      const pr = nvAudio.play(); if (pr && pr.catch) pr.catch(() => { if (nvAudio.onerror) nvAudio.onerror(); });
+    };
+    next();
+  };
+  // clips: gravações a tocar em vez de ler o texto (quando o texto junta frases fixas). Sem isso, procura a gravação da frase.
+  const speak = (node, text, after, clips) => {
     setMood(node, 'talk');
     node.dataset.tone = after === 'care' ? 'care' : ''; // a consolar fala com a cara meiga, sem o sorriso aberto
     const gen = node.gen, done = () => { if (node.gen === gen) setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); };
-    if (state.nuvemVoice && nuvemVoiceOk()) {
-      try { sayAloud(text, after === 'care', done); return; } catch { /* sem voz: segue em baixo */ }
-    }
-    node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35));
+    const quiet = () => { node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35)); };
+    if (!state.nuvemVoice) { quiet(); return; }
+    const tts = () => { try { if (nuvemVoiceOk()) { sayAloud(text, after === 'care', done); return; } } catch { /* sem voz */ } quiet(); };
+    hush();
+    const ids = clips || (NV.clip(text) ? [NV.clip(text)] : null);
+    if (ids && ids.length) { try { playClips(ids, done, () => { if (node.gen === gen) tts(); }); return; } catch { /* segue para a voz do telemóvel */ } }
+    tts();
   };
 
   // ---------- Modo IA da nuvem (só em teste) ----------
@@ -1591,10 +1612,10 @@
     const bubble = el('div', { class: 'nvsay', 'aria-live': 'polite' }, sayP, sayActions);
     const heard = el('p', { class: 'nvheard' });
     const panel = el('div', { class: 'nvpanel' });
-    const say = (text, after, acts) => {
+    const say = (text, after, acts, clips) => {
       bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
       sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
-      speak(char, text, after);
+      speak(char, text, after, clips);
     };
     const dateFor = n => { const d = parse(todayIso()); d.setDate(d.getDate() - n); return iso(d); };
     // Cartão para confirmar: sobe do fundo. Dia, refeição, alimentos (cada um com «gostou») e suspeita de reação.
@@ -1611,8 +1632,10 @@
         });
         save(); render(); close();
         const fresh = items.filter(x => !before.has(x.id)).length, total = new Set(state.log.map(e => e.food)).size;
-        if (reaction) say(NV.pick(NV.PHRASES.saved) + ' ' + NV.PHRASES.reaction, 'care', [el('p', { class: 'info' }, t().algEmergency)]);
-        else { say(NV.pick(NV.PHRASES.saved) + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy'); }
+        // Em voz alta diz só as partes que têm gravação (a contagem de alimentos fica no balão).
+        const ok = NV.pick(NV.PHRASES.saved), okClip = NV.clip(ok);
+        if (reaction) say(ok + ' ' + NV.PHRASES.reaction, 'care', [el('p', { class: 'info' }, t().algEmergency)], [okClip, 'reaction']);
+        else say(ok + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy', null, fresh === 1 ? [okClip, 'new-foods-1'] : [okClip]);
       };
       const draw = () => panel.replaceChildren(...[
         el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvCheck), el('button', { class: 'x', 'aria-label': t().close, onclick: close }, '✕')),
@@ -1633,17 +1656,18 @@
     // Resposta sem IA: frases escritas à mão, conforme o que a frase tem.
     // Um minuto a respirar com a nuvem: ela cresce ao inspirar (4 s) e encolhe ao expirar (6 s), quatro vezes.
     let breathT = [];
-    const stopBreath = () => { breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); };
+    const stopBreath = () => { if (breathT.length) hush(); breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); };
     const breathe = () => {
       stopBreath(); stop(); panel.classList.remove('up');
       say(NV.PHRASES.breath.intro, 'care');
       const at = (ms, fn) => breathT.push(setTimeout(fn, ms));
       at(2600, () => {
-        if (window.speechSynthesis) speechSynthesis.cancel();
+        hush();
         setMood(char, 'care'); char.classList.add('breath'); sayActions.replaceChildren();
         for (let i = 0; i < 4; i++) {
-          at(i * 10000, () => { sayP.textContent = NV.PHRASES.breath.inn; });
-          at(i * 10000 + 4000, () => { sayP.textContent = NV.PHRASES.breath.out; });
+          const cue = (txt, id) => { sayP.textContent = txt; if (state.nuvemVoice) { try { playClips([id], () => {}, () => {}); } catch { /* fica só o texto */ } } };
+          at(i * 10000, () => cue(NV.PHRASES.breath.inn, 'breath-inn'));
+          at(i * 10000 + 4000, () => cue(NV.PHRASES.breath.out, 'breath-out'));
         }
         at(40000, () => { stopBreath(); say(NV.PHRASES.breath.done, 'care'); });
       });
@@ -1697,7 +1721,7 @@
       stopBreath();
       let failed = false, text = '';
       try {
-        if (window.speechSynthesis) speechSynthesis.cancel();
+        hush();
         rec = new SR();
         rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
         rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; };
@@ -1728,7 +1752,7 @@
     };
     const voiceBtn = nuvemVoiceOk() ? el('button', { class: 'nvround', 'aria-pressed': String(!!state.nuvemVoice), 'aria-label': t().nvVoice, onclick: e => {
       state.nuvemVoice = !state.nuvemVoice; save(); e.currentTarget.setAttribute('aria-pressed', String(state.nuvemVoice));
-      if (state.nuvemVoice) say(t().nvVoiceSample, 'idle'); else speechSynthesis.cancel();
+      if (state.nuvemVoice) say(t().nvVoiceSample, 'idle', null, ['voice-sample']); else hush();
       syncVoice();
     } }, icon('sound', 20)) : el('span', {});
     if (nuvemVoiceOk()) { syncVoice(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', syncVoice); }
@@ -1752,7 +1776,7 @@
       panel.classList.add('up');
     };
     const aiBtn = el('button', { class: 'nvround nvai', 'aria-pressed': String(aiOn()), 'aria-label': t().nvAiTitle, onclick: aiPanel }, 'IA');
-    const closeStage = () => { stop(); if (window.speechSynthesis) speechSynthesis.cancel(); stage.close(); };
+    const closeStage = () => { stop(); hush(); stage.close(); };
     stage.addEventListener('close', () => { stop(); stopBreath(); if (nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice); stage.remove(); nuvemSync(); });
     stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
     const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
