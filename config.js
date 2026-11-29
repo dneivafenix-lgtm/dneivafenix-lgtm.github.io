@@ -42,6 +42,9 @@ window.DiaryConfig = {
     monthly: 0, yearly: 39.99,
     launch: { yearly: 29.99, until: '' },
     autoRenew: false,
+    // showPrice: false esconde os preços no ecrã do Premium (regra de 29/11: não mostrar preços enquanto a venda não abrir).
+    // Passar a true quando o artigo for publicado na loja.
+    showPrice: false,
     // Quando o artigo for publicado na loja: yearly: 'https://petitnuvem.com/products/petit-nuvem-premium-anual'
     checkout: { monthly: '', yearly: '' },
     freeStage: 6, // receitas até esta fase (meses) são gratuitas
