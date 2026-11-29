@@ -945,14 +945,13 @@ Object.assign(window.DiaryI18n.fr, { backupTitle: 'Gardez une copie du journal',
   backupNow: 'Enregistrer maintenant', backupLater: 'Plus tard', backupLast: d => `Dernière copie : ${d}.`, backupNever: "Vous n'avez pas encore enregistré de copie.", backupDone: 'Copie enregistrée.',
   backupReady: 'La copie est prête. Choisissez où l\'enregistrer.', backupShare: "Choisir où l'enregistrer" });
 
-// Fala com a nuvem (protótipo, só em português). As respostas da nuvem estão em nuvem.js.
+// A nuvem (protótipo, só em português). As respostas da nuvem estão em nuvem.js.
 Object.assign(window.DiaryI18n.pt, {
-  nvEyebrow: 'A nuvem diz', nvTalk: 'Falar com a nuvem', nvTitle: 'Fala com a nuvem',
-  nvPlaceholder: 'Ex.: Ao almoço comeu cenoura e frango e gostou.', nvSend: 'Enviar', nvListen: 'Falar', nvStop: 'Parar', nvListening: 'A ouvir…',
+  nvPlaceholder: 'Ex.: Ao almoço comeu cenoura e gostou.', nvSend: 'Enviar', nvListen: 'Falar', nvStop: 'Parar', nvWrite: 'Prefiro escrever',
   nvCheck: 'Percebi isto. Está certo?', nvSave: n => n === 1 ? 'Guardar 1 alimento' : `Guardar ${n} alimentos`, nvRemove: f => `Tirar ${f}`,
   nvVoice: 'A nuvem responde em voz alta', nvReadGuide: g => `Ler «${g}»`, nvCallSns: 'Ligar SNS 24', nvCall112: 'Ligar 112',
-  nvMicDenied: 'O microfone está bloqueado. Podes permitir nas definições do telemóvel, ou escrever aqui em baixo.',
-  nvNoSpeech: 'Não ouvi nada. Tenta outra vez, ou escreve.', nvMicFail: 'Não foi possível usar o microfone. Podes escrever, ou usar o microfone do teclado.',
+  nvMicDenied: 'O microfone está bloqueado. Podes permitir nas definições do telemóvel, ou escrever.',
+  nvNoSpeech: 'Não ouvi nada. Toca em mim e tenta outra vez.', nvMicFail: 'Não consegui usar o microfone. Podes escrever, ou usar o microfone do teclado.',
   nvPrivacy: 'Para passar a voz a texto, o telemóvel usa o serviço da Apple ou da Google. A app não grava nem guarda o áudio. A nuvem não dá conselhos de saúde.',
   nvNoMic: 'Escreve como correu, ou usa o microfone do teclado. A nuvem não dá conselhos de saúde.'
 });

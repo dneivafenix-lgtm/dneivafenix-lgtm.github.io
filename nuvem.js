@@ -66,7 +66,8 @@
     ['help', /nao aguento|ja nao consigo|nao consigo mais|desesper|sinto me sozinha|tao sozinha|deprimid|depressao|sem forcas|desistir|ansiedade|ansiosa|pessima mae|ma mae|nao sou boa mae|so me apetece chorar|estou a chorar|chorei|magoar me|nao quero viver|acabar com tudo|estou triste|muito triste/],
     ['tired', /cansad|exaust|estafad|esgotad|nao dormi|dormi mal|mal dormid|noite dificil|dia dificil|dia complicado|rebentad|sem paciencia|frustrad|stress|farta|dificil/],
     ['refusal', /recusou tudo|nao comeu nada|nao quis nada|nao quer comer|nao come nada|cuspiu tudo|so quer leite|so quer mama|so quer o biberao/],
-    ['proud', /orgulhos|feliz|correu bem|correu otimo|conseguimos|primeira vez|que alegria|estou contente/]
+    ['proud', /orgulhos|feliz|correu bem|correu otimo|conseguimos|primeira vez|que alegria|estou contente/],
+    ['ok', /estou bem|tudo bem|estamos bem|bem obrigad|vou andando|mais ou menos bem/]
   ];
 
   // Percebe uma frase. Devolve alimentos, refeição, dia, se gostou, suspeita de reação e o estado da mãe.
@@ -149,6 +150,12 @@
       'Adoro ouvir isto. Estão os dois a crescer.',
       'Isso é motivo para sorrir. Boa!'
     ],
+    ok: ['Fico contente. Estou aqui sempre que precisares.', 'Ainda bem! Quando quiseres, conta-me como correm as refeições.'],
+    greetMeal: m => `Olá! Como correu o ${m}? Toca em mim e conta-me.`,
+    greetDone: m => `Olá! Já vi o ${m} registado. E tu, como estás?`,
+    greetNight: 'Olá… estava a dormitar. Noite longa? Estou aqui, se precisares.',
+    listening: 'Estou a ouvir…',
+    tapToTalk: 'Toca em mim para falar',
     help: 'Obrigada por me contares. Não estás sozinha, e o que sentes importa. Fala com alguém em quem confies e, se precisares de apoio, liga para o SNS 24: 808 24 24 24. Se sentires que estás em perigo, liga 112.',
     reaction: 'Registei a suspeita de reação. Fala com o pediatra sobre o que viste.',
     notUnderstood: 'Não percebi que alimentos foram. Podes dizer, por exemplo: «Ao almoço comeu cenoura e frango e gostou.»',

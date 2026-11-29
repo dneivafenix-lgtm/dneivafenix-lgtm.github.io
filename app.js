@@ -1359,8 +1359,9 @@
     el('button', { class: 'linkish', onclick: () => openLegal(k) }, t()[label]))) : null;
 
   // ---------- views ----------
-  // ---------- Fala com a nuvem (protótipo, só em português; frases e regras em nuvem.js) ----------
-  // A mãe diz ou escreve como correu a refeição; a nuvem mostra o que percebeu e só guarda depois de a mãe confirmar.
+  // ---------- A nuvem (protótipo, só em português; frases e regras em nuvem.js) ----------
+  // Uma personagem que vive na app: flutua num canto, reage ao que acontece e, quando a mãe lhe toca, abre-se em grande
+  // para ouvir. A mãe diz como correu a refeição; a nuvem mostra o que percebeu e só guarda depois de a mãe confirmar.
   const NV = window.DiaryNuvem;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   // Escondida enquanto config.js > nuvem.enabled for false; ?nuvem=1 liga-a só neste telemóvel, para testar.
@@ -1379,34 +1380,140 @@
     if (nuvemTaps < 5 || !NV || state.lang !== 'pt') return;
     nuvemTaps = 0; nuvemTest = !nuvemTest;
     try { if (nuvemTest) localStorage.setItem('pn-nuvem', '1'); else localStorage.removeItem('pn-nuvem'); } catch { /* sem armazenamento */ }
-    toast(nuvemTest ? 'Fala com a nuvem: ligada (teste)' : 'Fala com a nuvem: desligada');
+    toast(nuvemTest ? 'A nuvem: ligada (teste)' : 'A nuvem: desligada');
+    nuvemSync();
   };
-  const nuvemSay = text => {
-    if (!state.nuvemVoice || !window.speechSynthesis) return;
-    try {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices().find(x => /^pt[-_]PT/i.test(x.lang));
-      u.lang = 'pt-PT'; if (v) u.voice = v; speechSynthesis.speak(u);
-    } catch { /* sem voz: fica só o texto */ }
+
+  // O boneco: desenho em vetor (conteúdo fixo), com todas as caras; o CSS mostra a cara do estado atual (data-mood).
+  const NUVEM_SVG = `<svg viewBox="0 0 200 190" aria-hidden="true" focusable="false">
+    <defs><radialGradient id="nvg" gradientUnits="userSpaceOnUse" cx="86" cy="62" r="128"><stop offset="0" stop-color="#ffffff"/><stop offset=".72" stop-color="#f3f6fc"/><stop offset="1" stop-color="#dfe7f5"/></radialGradient></defs>
+    <ellipse class="nvshadow" cx="100" cy="178" rx="54" ry="7"/>
+    <g class="nvbody">
+      <g class="nvarm l"><ellipse cx="24" cy="128" rx="14" ry="11"/></g>
+      <g class="nvarm r"><ellipse cx="176" cy="128" rx="14" ry="11"/></g>
+      <g fill="url(#nvg)"><circle cx="62" cy="100" r="40"/><circle cx="100" cy="74" r="50"/><circle cx="140" cy="100" r="40"/><circle cx="80" cy="124" r="36"/><circle cx="122" cy="124" r="36"/><circle cx="101" cy="108" r="44"/></g>
+      <g class="nvscarf"><path d="M58 134c26 13 58 13 84 0l3 13c-28 14-62 14-90 0z"/><path class="tail" d="M124 142l9 26 13-5-8-24z"/></g>
+      <g class="nvcheeks"><ellipse cx="70" cy="110" rx="10" ry="6"/><ellipse cx="130" cy="110" rx="10" ry="6"/></g>
+      <g class="nvface">
+        <g class="eyes open"><g class="blink"><ellipse cx="83" cy="94" rx="6" ry="7.5"/><ellipse cx="117" cy="94" rx="6" ry="7.5"/><circle class="hl" cx="85" cy="91" r="2"/><circle class="hl" cx="119" cy="91" r="2"/></g></g>
+        <g class="eyes happy"><path d="M75 96q8-10 16 0"/><path d="M109 96q8-10 16 0"/></g>
+        <g class="eyes sleep"><path d="M75 95q8 5 16 0"/><path d="M109 95q8 5 16 0"/></g>
+        <path class="mouth smile" d="M92 110q8 8 16 0"/>
+        <ellipse class="mouth open" cx="100" cy="113" rx="6" ry="5"/>
+        <path class="mouth soft" d="M94 113q6 3 12 0"/>
+      </g>
+    </g>
+    <g class="nvfx sparkles"><path d="M30 46l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path d="M168 40l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/><path d="M176 92l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></g>
+    <g class="nvfx zzz"><text x="150" y="44">z</text><text x="164" y="28">z</text><text x="178" y="14">z</text></g>
+    <g class="nvfx heart"><path d="M100 30s-12-7.6-12-17a7 7 0 0 1 12-4.4A7 7 0 0 1 112 13c0 9.4-12 17-12 17z"/></g>
+    <g class="nvfx rings"><circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="92"/></g>
+  </svg>`;
+  const nuvemArt = cls => { const n = el('span', { class: 'nvchar ' + (cls || '') }); n.innerHTML = NUVEM_SVG; return n; };
+  const nightNow = () => { const h = new Date().getHours(); return h >= 22 || h < 6; };
+  // Cada mudança de cara cancela as anteriores (temporizadores e fim de fala), para não voltar a uma cara antiga.
+  const setMood = (node, mood, ms) => {
+    if (!node) return;
+    node.dataset.mood = mood; clearTimeout(node.moodT); clearTimeout(node.talkT); node.gen = (node.gen || 0) + 1;
+    if (ms) node.moodT = setTimeout(() => { node.dataset.mood = nightNow() ? 'sleep' : 'idle'; }, ms);
   };
-  const nuvemCard = seed => nuvemOn() && day === todayIso() ? el('button', { class: 'card nuvemcard', onclick: () => openNuvem() },
-    el('img', { src: 'img/diario.jpg', alt: '', width: 960, height: 640, loading: 'lazy' }),
-    el('span', { class: 'nvtxt' }, el('span', { class: 'eyebrow' }, t().nvEyebrow), el('span', { class: 'nvquote' }, '«' + NV.pick(NV.PHRASES.daily, seed) + '»'),
-      el('span', { class: 'nvgo' }, icon('mic', 18), t().nvTalk))) : null;
-  const openNuvem = () => {
+  // Fala: põe o boneco a mexer a boca enquanto fala (com voz, até acabar; sem voz, pelo tamanho da frase).
+  const nuvemVoiceOk = () => !!window.speechSynthesis;
+  const speak = (node, text, after) => {
+    setMood(node, 'talk');
+    const gen = node.gen, done = () => { if (node.gen === gen) setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); };
+    if (state.nuvemVoice && nuvemVoiceOk()) {
+      try {
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices().find(x => /^pt[-_]PT/i.test(x.lang));
+        u.lang = 'pt-PT'; if (v) u.voice = v; u.pitch = 1.15; u.onend = done; u.onerror = done; speechSynthesis.speak(u); return;
+      } catch { /* sem voz: segue em baixo */ }
+    }
+    node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35));
+  };
+
+  // A nuvem solta: fica num canto em todos os ecrãs, arrasta-se com o dedo e salta quando se regista uma refeição.
+  let dock = null, peekNode = null, lastLogCount = -1;
+  const dockPos = () => { try { return JSON.parse(localStorage.getItem('pn-nuvem-pos')) || {}; } catch { return {}; } };
+  const placeDock = () => {
+    const p = dockPos(), side = p.side === 'r' ? 'r' : 'l', y = Math.max(0, +p.y || 0);
+    dock.style.left = side === 'l' ? '12px' : ''; dock.style.right = side === 'r' ? '12px' : '';
+    dock.style.setProperty('--nvy', y + 'px'); dock.dataset.side = side;
+  };
+  const makeDock = () => {
+    dock = el('button', { class: 'nvdock', 'aria-label': 'Falar com a nuvem' }, nuvemArt());
+    let sx = 0, sy = 0, moved = false, start = null;
+    dock.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; moved = false; start = dock.getBoundingClientRect(); dock.setPointerCapture(e.pointerId); });
+    dock.addEventListener('pointermove', e => {
+      if (!start) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 8) return;
+      moved = true; dock.classList.add('drag'); hidePeek();
+      dock.style.right = ''; dock.style.left = Math.min(innerWidth - start.width, Math.max(0, start.left + dx)) + 'px';
+      dock.style.top = Math.min(innerHeight - start.height, Math.max(60, start.top + dy)) + 'px'; dock.style.bottom = 'auto';
+    });
+    const end = e => {
+      if (!start) return;
+      const r = dock.getBoundingClientRect(); start = null; dock.classList.remove('drag');
+      dock.style.top = ''; dock.style.bottom = '';
+      if (moved) {
+        const tabsH = ($('tabs').getBoundingClientRect().height || 0);
+        const y = Math.max(0, innerHeight - r.bottom - tabsH - 12);
+        try { localStorage.setItem('pn-nuvem-pos', JSON.stringify({ side: r.left + r.width / 2 < innerWidth / 2 ? 'l' : 'r', y: Math.round(y) })); } catch { /* fica onde estava */ }
+        placeDock();
+      } else if (e.type === 'pointerup') openStage();
+    };
+    dock.addEventListener('pointerup', end); dock.addEventListener('pointercancel', end);
+    dock.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStage(); } });
+    document.body.append(dock); placeDock();
+  };
+  const hidePeek = () => { if (peekNode) { peekNode.remove(); peekNode = null; } };
+  // Uma vez por dia, a nuvem aparece com uma frase de incentivo.
+  const maybePeek = () => {
+    const today = todayIso();
+    let seen = ''; try { seen = localStorage.getItem('pn-nuvem-peek') || ''; } catch { /* sem armazenamento */ }
+    if (seen === today || tab !== 'today' || nightNow()) return;
+    try { localStorage.setItem('pn-nuvem-peek', today); } catch { /* só não fica lembrado */ }
+    const dayNum = Math.floor(parse(today).getTime() / 864e5);
+    setTimeout(() => {
+      if (!dock || !dock.isConnected) return;
+      peekNode = el('button', { class: 'nvpeek', 'data-side': dock.dataset.side, onclick: () => { hidePeek(); openStage(); } }, NV.pick(NV.PHRASES.daily, dayNum));
+      peekNode.style.setProperty('--nvy', dock.style.getPropertyValue('--nvy'));
+      document.body.append(peekNode); setMood(dock.firstChild, 'happy', 2400);
+      setTimeout(hidePeek, 9000);
+    }, 1200);
+  };
+  const nuvemSync = () => {
+    const on = nuvemOn() && state.onboarded;
+    if (!on) { if (dock) { dock.remove(); dock = null; } hidePeek(); return; }
+    if (!dock) makeDock();
+    const n = state.log.length;
+    if (lastLogCount >= 0 && n > lastLogCount) { setMood(dock.firstChild, 'happy', 2200); dock.classList.remove('hop'); void dock.offsetWidth; dock.classList.add('hop'); }
+    else if (dock.firstChild.dataset.mood !== 'happy') setMood(dock.firstChild, nightNow() ? 'sleep' : 'idle');
+    lastLogCount = n;
+    maybePeek();
+  };
+
+  // O palco: a nuvem em grande, com um balão por cima. Toca-se nela (ou no botão) para falar.
+  const openStage = () => {
+    hidePeek();
     let rec = null, listening = false;
-    const bubble = (text, who) => el('div', { class: 'nvbubble ' + (who || 'nv') },
-      who === 'me' ? null : el('img', { src: 'img/diario.jpg', alt: '', width: 960, height: 640 }), el('p', {}, text));
-    const talk = el('div', { class: 'nvtalk', 'aria-live': 'polite' }, bubble(NV.pick(NV.PHRASES.hello)));
-    const area = el('textarea', { rows: 3, maxLength: 400, placeholder: t().nvPlaceholder });
-    const result = el('div', { class: 'nvresult' }), status = el('p', { class: 'fine nvstatus' });
-    const say = (text, who) => { const b = bubble(text, who); talk.append(b); if (who !== 'me') nuvemSay(text); b.scrollIntoView({ block: 'nearest' }); };
+    const stage = el('dialog', { class: 'nvstage', 'aria-label': 'A nuvem' });
+    const char = nuvemArt('big');
+    const sayP = el('p', {}), sayActions = el('div', { class: 'nvsayacts' });
+    const bubble = el('div', { class: 'nvsay', 'aria-live': 'polite' }, sayP, sayActions);
+    const heard = el('p', { class: 'nvheard' });
+    const panel = el('div', { class: 'nvpanel' });
+    const say = (text, after, acts) => {
+      bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
+      sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
+      speak(char, text, after);
+    };
     const dateFor = n => { const d = parse(todayIso()); d.setDate(d.getDate() - n); return iso(d); };
-    // Caixa para confirmar: dia, refeição, alimentos (cada um com «gostou») e suspeita de reação. Tudo se pode corrigir.
-    const confirmBox = r => {
+    // Cartão para confirmar: sobe do fundo. Dia, refeição, alimentos (cada um com «gostou») e suspeita de reação.
+    const confirmCard = r => {
       const date = dateFor(r.daysAgo), items = r.items.map(x => ({ ...x }));
       let meal = r.meal || mealNow(), reaction = r.reaction;
-      const box = el('div', { class: 'card nvconfirm' });
+      const close = () => panel.classList.remove('up');
       const saveIt = () => {
         const before = new Set(state.log.map(e => e.food)), stamp = Date.now().toString(36);
         items.forEach((x, i) => {
@@ -1414,74 +1521,91 @@
           if (have) { if (x.like !== null) have.like = x.like; if (reaction) { have.reaction = true; have.checked = true; } }
           else state.log.push({ id: stamp + i + Math.random().toString(36).slice(2, 6), food: x.id, date, like: x.like, reaction, checked: reaction, note: '', meal, recipe: null });
         });
-        save(); render(); box.remove();
+        save(); render(); close();
         const fresh = items.filter(x => !before.has(x.id)).length, total = new Set(state.log.map(e => e.food)).size;
-        say(NV.pick(NV.PHRASES.saved) + ' ' + (reaction ? NV.PHRASES.reaction : fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)));
-        if (reaction) result.append(el('p', { class: 'info' }, t().algEmergency));
+        if (reaction) say(NV.pick(NV.PHRASES.saved) + ' ' + NV.PHRASES.reaction, 'care', [el('p', { class: 'info' }, t().algEmergency)]);
+        else { say(NV.pick(NV.PHRASES.saved) + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy'); char.classList.remove('hop'); void char.offsetWidth; char.classList.add('hop'); }
       };
-      const draw = () => box.replaceChildren(...[
-        el('p', { class: 'eyebrow' }, t().nvCheck),
+      const draw = () => panel.replaceChildren(...[
+        el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvCheck), el('button', { class: 'x', 'aria-label': t().close, onclick: close }, '✕')),
         el('p', { class: 'muted' }, fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })),
         el('div', { class: 'chips nvmeals' }, MEALS.map(m => el('button', { class: 'chip', 'aria-pressed': String(m === meal), onclick: () => { meal = m; draw(); } }, t().meals[m]))),
         el('ul', { class: 'nvitems' }, items.map((x, i) => el('li', {},
           el('div', { class: 'nvitemhead' }, el('b', {}, fname(F.byId.get(x.id))),
-            el('button', { class: 'x', 'aria-label': t().nvRemove(fname(F.byId.get(x.id))), onclick: () => { items.splice(i, 1); if (items.length) draw(); else box.remove(); } }, '✕')),
+            el('button', { class: 'x', 'aria-label': t().nvRemove(fname(F.byId.get(x.id))), onclick: () => { items.splice(i, 1); if (items.length) draw(); else close(); } }, '✕')),
           el('div', { class: 'chips' }, [[1, t().liked], [0, t().neutral], [-1, t().disliked]].map(([v, label]) =>
             el('button', { class: 'chip', 'aria-pressed': String(x.like === v), onclick: () => { x.like = x.like === v ? null : v; draw(); } }, label)))))),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: reaction, onchange: e => { reaction = e.target.checked; draw(); } }), t().suspectReaction),
         reaction && el('p', { class: 'info' }, t().algEmergency),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvSave(items.length)))].filter(Boolean));
-      draw();
-      return box;
+      draw(); panel.classList.add('up');
     };
-    const understand = () => {
-      const text = area.value.trim();
-      if (!text) { area.focus(); return; }
-      area.value = ''; status.textContent = ''; result.replaceChildren();
-      say(text, 'me');
+    const understand = text => {
+      text = String(text || '').trim();
+      if (!text) return;
+      heard.textContent = '«' + text + '»';
       const r = NV.parse(text, F.foods);
-      if (r.mood === 'help') {
-        say(NV.PHRASES.help, 'help');
-        result.append(el('div', { class: 'btnrow' }, el('a', { class: 'ghost nvcall', href: 'tel:808242424' }, t().nvCallSns), el('a', { class: 'danger nvcall', href: 'tel:112' }, t().nvCall112)));
-      } else if (r.mood === 'tired') say(NV.pick(NV.PHRASES.tired));
-      else if (r.mood === 'refusal') {
-        say(NV.pick(NV.PHRASES.refusal));
-        const g = ((window.DiaryGuides || {}).pt || []).find(x => x.id === 'refusal');
-        if (g) result.append(el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))));
-      } else if (r.mood === 'proud') say(NV.pick(NV.PHRASES.proud));
-      if (r.items.length) result.append(confirmBox(r));
-      else if (!r.mood) say(NV.PHRASES.notUnderstood);
+      setMood(char, 'think');
+      setTimeout(() => {
+        if (r.mood === 'help') say(NV.PHRASES.help, 'care', [el('div', { class: 'btnrow' },
+          el('a', { class: 'ghost nvcall', href: 'tel:808242424' }, t().nvCallSns), el('a', { class: 'danger nvcall', href: 'tel:112' }, t().nvCall112))]);
+        else if (r.mood === 'tired') say(NV.pick(NV.PHRASES.tired), 'care');
+        else if (r.mood === 'refusal') {
+          const g = ((window.DiaryGuides || {}).pt || []).find(x => x.id === 'refusal');
+          say(NV.pick(NV.PHRASES.refusal), 'care', g ? [el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))] : []);
+        } else if (r.mood === 'proud') say(NV.pick(NV.PHRASES.proud), 'happy');
+        else if (r.mood === 'ok' && !r.items.length) say(NV.pick(NV.PHRASES.ok), 'happy');
+        else if (!r.items.length) say(NV.PHRASES.notUnderstood, 'idle');
+        if (r.items.length) { if (!r.mood || r.mood === 'ok') setMood(char, 'happy', 1600); confirmCard(r); }
+      }, 450);
     };
     // Voz para texto: usa o serviço do próprio telemóvel (Apple ou Google). A app não grava nem guarda o áudio.
     const micLabel = el('span', {}, t().nvListen);
-    const micBtn = SR ? el('button', { class: 'primary nvmic', onclick: () => listening ? stop() : listen() }, icon('mic', 20), micLabel) : null;
+    const micBtn = el('button', { class: 'primary nvmic' }, icon('mic', 20), micLabel);
     const stop = () => { try { if (rec) rec.stop(); } catch { /* já parou */ } };
     const listen = () => {
-      let failed = false;
-      const base = area.value.trim();
+      if (!SR) { typeForm.hidden = false; typeInput.focus(); return; }
+      if (listening) return stop();
+      let failed = false, text = '';
       try {
+        if (window.speechSynthesis) speechSynthesis.cancel();
         rec = new SR();
         rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-        rec.onresult = e => { let txt = ''; for (const res of e.results) txt += res[0].transcript; area.value = (base ? base + ' ' : '') + txt.trim(); };
-        rec.onerror = e => { failed = true; status.textContent = /not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail; };
+        rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; };
+        rec.onerror = e => { failed = true; say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
         rec.onend = () => {
           listening = false; micBtn.classList.remove('on'); micLabel.textContent = t().nvListen;
-          if (!failed) status.textContent = '';
-          if (area.value.trim() && area.value.trim() !== base) understand();
+          if (text.trim()) understand(text); else if (!failed) setMood(char, 'idle');
         };
         rec.start();
-        listening = true; micBtn.classList.add('on'); micLabel.textContent = t().nvStop; status.textContent = t().nvListening;
-      } catch { status.textContent = t().nvMicFail; }
+        listening = true; micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
+        heard.textContent = ''; setMood(char, 'listen'); sayP.textContent = NV.PHRASES.listening; sayActions.replaceChildren();
+      } catch { say(t().nvMicFail, 'idle'); }
     };
-    const voiceBox = window.speechSynthesis ? el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!state.nuvemVoice, onchange: e => {
-      state.nuvemVoice = e.target.checked; save(); if (!state.nuvemVoice) speechSynthesis.cancel();
-    } }), icon('sound', 18), t().nvVoice) : null;
-    sheet.addEventListener('close', () => { stop(); if (window.speechSynthesis) speechSynthesis.cancel(); }, { once: true });
-    openSheet(sheetHead('', t().nvTitle), talk,
-      el('label', { class: 'field' }, el('span', { hidden: true }, t().nvTitle), area),
-      el('div', { class: 'btnrow' }, micBtn, el('button', { class: SR ? 'ghost' : 'primary', onclick: understand }, t().nvSend)),
-      status, result, voiceBox,
-      el('p', { class: 'fine nvfine' }, SR ? t().nvPrivacy : t().nvNoMic));
+    micBtn.addEventListener('click', listen);
+    const typeInput = el('input', { type: 'text', maxLength: 400, placeholder: t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite });
+    const typeForm = el('form', { class: 'nvtype', hidden: true, onsubmit: e => { e.preventDefault(); const v = typeInput.value; typeInput.value = ''; understand(v); } },
+      typeInput, el('button', { class: 'primary small', type: 'submit' }, t().nvSend));
+    const voiceBtn = nuvemVoiceOk() ? el('button', { class: 'nvround', 'aria-pressed': String(!!state.nuvemVoice), 'aria-label': t().nvVoice, onclick: e => {
+      state.nuvemVoice = !state.nuvemVoice; save(); e.currentTarget.setAttribute('aria-pressed', String(state.nuvemVoice)); if (!state.nuvemVoice) speechSynthesis.cancel();
+    } }, icon('sound', 20)) : el('span', {});
+    const closeStage = () => { stop(); if (window.speechSynthesis) speechSynthesis.cancel(); stage.close(); };
+    stage.addEventListener('close', () => { stop(); stage.remove(); nuvemSync(); });
+    stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
+    const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
+    stage.append(el('div', { class: 'nvsky' },
+      el('div', { class: 'nvtop' }, voiceBtn, el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
+      el('div', { class: 'nvscene' }, bubble, bigBtn, heard),
+      el('div', { class: 'nvcontrols' }, SR ? micBtn : null, typeForm,
+        el('button', { class: 'linkish nvwrite', onclick: () => { typeForm.hidden = !typeForm.hidden; if (!typeForm.hidden) typeInput.focus(); } }, t().nvWrite),
+        el('p', { class: 'fine' }, SR ? t().nvPrivacy : t().nvNoMic)),
+      panel));
+    document.body.append(stage); stage.showModal();
+    // Cumprimento: à noite meio a dormir; de dia pergunta pela refeição da hora (ou pela mãe, se já está registada).
+    const m = mealNow(), label = t().meals[m].toLowerCase(), done = state.log.some(e => e.date === todayIso() && e.meal === m);
+    if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => say(NV.PHRASES.greetNight, 'idle'), 700); }
+    else say(done ? NV.PHRASES.greetDone(label) : NV.PHRASES.greetMeal(label), 'idle');
+    if (!SR) typeForm.hidden = false;
   };
 
   const viewToday = () => {
@@ -1559,7 +1683,6 @@
         el('p', { class: 'muted' }, state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
           : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint)),
         el('h1', {}, day === today ? t().today : long(day))),
-      nuvemCard(dayNum),
       startCard(),
       el('div', { class: 'card cal' },
         el('div', { class: 'calhead' },
@@ -2093,6 +2216,7 @@
       shown = key; main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter');
     }
     if (!welcome) checkMarcos();
+    nuvemSync();
   };
   // Marca: tenta a imagem do logótipo; se falhar fica a nuvem com o nome.
   $('brandName').textContent = CFG.brand.name;
