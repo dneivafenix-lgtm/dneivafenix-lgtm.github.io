@@ -17,8 +17,8 @@ Notas para o Claude Code. Responder em português de Portugal, curto e direto. O
 - Fotos de comida: confirmar que o corte bate com o texto de `serve.*.js` (uvas e cerejas em quartos, grão e mirtilos esmagados, nada inteiro que possa engasgar). Na dúvida, fica sem foto.
 
 ## Estado a 29/11/2026
-- Publicado: novo arranque (dúvida → perguntas → «a criar o plano» → plano da 1.ª semana → conta opcional → aviso), marcos com códigos MARCO10/25/50/100, sugestões por fase, pontos de lembrete, registo rápido, e 280 de 298 fotos «como servir». Cache `pn-diary-v57`.
-- Faltam 18 fotos «como servir» (lista em `docs/fotos-servir.md`), 17 fotos de receitas (39–55) e a do alimento «Coelho».
+- Publicado: novo arranque (dúvida → perguntas → «a criar o plano» → plano da 1.ª semana → conta opcional → aviso), marcos com códigos MARCO10/25/50/100, sugestões por fase, pontos de lembrete, registo rápido, e 279 de 298 fotos «como servir». Cache `pn-diary-v57`.
+- Faltam 19 fotos «como servir» (lista em `docs/fotos-servir.md`), 17 fotos de receitas (39–55) e a do alimento «Coelho».
 - Por fazer: ícone da app (192, 512, apple-touch, maskable) quando o Diogo escolher; ideias de fidelização 3 (Premium no momento certo / Premium com kits — à espera de respostas do Grok), 4 («A semana do bebé») e 5 («Convidar uma amiga»); decidir a pergunta das alergias na família no arranque; tirar do ecrã da conta a frase «ativas o Premium neste dispositivo».
 - Fotos de graça: Artlist no browser, Nano Banana 2 Lite com «Unlimited» ligado, 1:1, estilo das outras (taça ou prato creme, colher/garfo de madeira, linho bege, vista de cima e perto). Pelo conector do Artlist custa créditos: só com OK do Diogo.
 

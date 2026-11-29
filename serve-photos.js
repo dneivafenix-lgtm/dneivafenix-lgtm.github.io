@@ -185,7 +185,6 @@ window.DiaryServePhotos = {
   'pear-9': 'img/servir/pear-9.jpg',
   'pear-12': 'img/servir/pear-12.jpg',
   'peas-6': 'img/servir/peas-6.jpg',
-  'peas-9': 'img/servir/peas-9.jpg',
   'pepper-6': 'img/servir/pepper-6.jpg',
   'pepper-9': 'img/servir/pepper-9.jpg',
   'pepper-12': 'img/servir/pepper-12.jpg',
