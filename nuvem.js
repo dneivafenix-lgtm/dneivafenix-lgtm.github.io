@@ -78,6 +78,7 @@
   // Estados em que a nuvem responde com carinho (e oferece respirar um minuto com ela).
   const CARE = ['tired', 'work', 'sad', 'lonely', 'guilt', 'anxious'];
 
+  const JOURNAL = /(?:escreve|escrever|aponta|anota|regista|p[õo]e|guarda|adiciona|acrescenta)\s+(?:isto\s+|a[íi]\s+)?(?:no|ao|para\s+o)\s+(?:meu\s+)?di[áa]rio(?:\s+d[oa]\s+beb[ée])?\s*[:,.]?\s+(.+)|^\s*(?:para\s+o\s+|no\s+)?di[áa]rio\s*[:,]\s*(.+)/is;
   // Percebe uma frase. Devolve alimentos, refeição, dia, se gostou, suspeita de reação e o estado da mãe.
   const parse = (text, foods, now) => {
     const s = norm(text), lex = lexicon(foods);
@@ -119,7 +120,11 @@
     const mealHit = MEAL_RES.find(([, re]) => re.test(s)), meal = mealHit ? mealHit[0] : null;
     const daysAgo = has(s, /anteontem/) ? 2 : has(s, /ontem/) ? 1 : 0;
     const moodHit = MOOD.find(([, re]) => re.test(s));
-    return { items, meal, daysAgo, reaction: has(s, REACTION), mood: moodHit ? moodHit[0] : null, empty: !s };
+    // «Escreve no diário: …» → o texto a guardar no Diário (com as palavras da pessoa, sem o pedido).
+    const jm = String(text || '').match(JOURNAL), journal = jm ? (jm[1] || jm[2] || '').trim().replace(/^que\s+/i, '') : '';
+    return { items, meal, daysAgo, reaction: has(s, REACTION), mood: moodHit ? moodHit[0] : null, empty: !s,
+      journal: journal ? journal.charAt(0).toUpperCase() + journal.slice(1) : null,
+      yes: /^(sim|guarda|pode|podes|confirmo|certo|isso|esta certo|exato|ok|claro|esta bem)\b/.test(s), no: /^(nao|cancela|errado|espera|deixa|apaga)\b/.test(s) };
   };
 
   // Frases escritas à mão. {n} = nome do bebé (ou «o bebé»).
@@ -205,6 +210,9 @@
     tapToTalk: 'Toca em mim para falar',
     help: 'Obrigada por me contares. Não estás sozinha, e o que sentes importa. Fala com alguém em quem confies e, se precisares de apoio, liga para o SNS 24: 808 24 24 24. Se sentires que estás em perigo, liga 112.',
     reaction: 'Registei a suspeita de reação. Fala com o pediatra sobre o que viste.',
+    heard: (meal, day, foods) => `Percebi: ${meal}${day ? ' de ' + day : ''}, ${foods}. Guardo?`,
+    journalAsk: 'Escrevo isto no diário de hoje?', journalSaved: 'Já está no diário.',
+    notSaved: 'Está bem, não guardei.',
     notUnderstood: 'Estou a ouvir, mas não percebi bem. Podes contar-me como te sentes, ou o que o bebé comeu, por exemplo: «Ao almoço comeu cenoura e gostou.»',
     refusalGuide: 'Quando o bebé recusa a comida'
   };
@@ -228,6 +236,12 @@ Se a pessoa mostrar sofrimento a sério (não aguenta mais, sente que não conse
 Registar refeições
 Quando a pessoa te conta o que o bebé comeu, preenche o campo "log" com a refeição, o dia, os alimentos e se gostou de cada um. A app mostra então um cartão para a pessoa confirmar, e só guarda depois disso. Por isso nunca digas que já registaste: diz algo como «Vê se percebi bem» e, se fizer sentido, comenta com carinho. Usa só alimentos da lista em baixo, pelo identificador. Se disserem um alimento que não está na lista, diz que esse ainda não existe na app e regista os outros. Se a pessoa só estiver a conversar ou a fazer perguntas, deixa "log" a null.
 
+Escrever no Diário
+A app tem também um Diário do bebé, um caderno de memórias. Quando a pessoa te pede para escrever, apontar ou guardar algo no diário, põe no campo "journal" o texto a guardar, com as palavras dela, na primeira pessoa e sem o pedido em si (de «escreve no diário que hoje comeu sozinha» fica «Hoje comeu sozinha.»). Tal como nas refeições, a app pede confirmação antes de guardar, por isso não digas que já escreveste. Fora disso, "journal" fica a null.
+
+Mãos livres
+Muitas vezes a pessoa está a falar contigo com o bebé ao colo, sem tocar no telemóvel. Depois de ti a app pergunta «Guardo?» e ouve a resposta, por isso não precisas de pedir para carregar em botões.
+
 Limites de saúde
 Não és profissional de saúde, e os textos desta app ainda não foram revistos por um. Um conselho errado sobre um bebé ou sobre a saúde da mãe pode fazer mal, por isso não dás conselhos médicos nem de nutrição por tua conta: não dizes quantidades, não dizes se um sintoma é normal ou grave, não fazes diagnósticos (nem de depressão ou ansiedade) e não dizes quando introduzir alergénios. Quando a pessoa pergunta como oferecer um alimento, podes dizer o que vem no bloco «Da app» da mensagem, com as tuas palavras e deixando claro que é o que a app indica e que o pediatra é quem decide. Se a pergunta não tiver resposta nesse bloco, diz que não sabes responder a isso e sugere a ficha do alimento, os guias da app ou o pediatra.
 Se a pessoa falar de uma possível reação (manchas, vómitos, inchaço, comichão), põe "reaction" a true no registo, não avalies a gravidade e diz para falar com o pediatra. Se houver dificuldade em respirar ou inchaço da cara ou dos lábios, diz para ligar já para o 112.
@@ -244,7 +258,7 @@ Alimentos da app (identificador = nome):
 ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     // Formato da resposta (saída estruturada): o que a nuvem diz, a cara, o registo a confirmar e o que lembrar.
     schema: foods => ({
-      type: 'object', additionalProperties: false, required: ['say', 'mood', 'log', 'remember'],
+      type: 'object', additionalProperties: false, required: ['say', 'mood', 'log', 'journal', 'remember'],
       properties: {
         say: { type: 'string', description: 'O que a nuvem diz: uma a três frases curtas, sem emojis.' },
         mood: { type: 'string', enum: ['idle', 'happy', 'care'] },
@@ -258,6 +272,7 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
               type: 'object', additionalProperties: false, required: ['food', 'like'],
               properties: { food: { type: 'string', enum: foods.map(f => f.id) }, like: { type: 'string', enum: ['liked', 'neutral', 'disliked', 'unknown'] } } } }
           } }] },
+        journal: { anyOf: [{ type: 'null' }, { type: 'string' }], description: 'Texto a escrever no Diário do bebé, quando a pessoa pede. Senão, null.' },
         remember: { type: 'array', items: { type: 'string' }, description: 'Frases curtas a lembrar noutras conversas. Normalmente vazio.' }
       }
     })

@@ -1455,10 +1455,10 @@
     next();
   };
   // clips: gravações a tocar em vez de ler o texto (quando o texto junta frases fixas). Sem isso, procura a gravação da frase.
-  const speak = (node, text, after, clips) => {
+  const speak = (node, text, after, clips, then) => {
     setMood(node, 'talk');
     node.dataset.tone = after === 'care' ? 'care' : ''; // a consolar fala com a cara meiga, sem o sorriso aberto
-    const gen = node.gen, done = () => { if (node.gen === gen) setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); };
+    const gen = node.gen, done = () => { if (node.gen === gen) { setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); if (then) then(); } };
     const quiet = () => { node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35)); };
     if (!state.nuvemVoice) { quiet(); return; }
     const tts = () => { try { if (nuvemVoiceOk()) { sayAloud(text, after === 'care', done); return; } } catch { /* sem voz */ } quiet(); };
@@ -1612,17 +1612,38 @@
     const bubble = el('div', { class: 'nvsay', 'aria-live': 'polite' }, sayP, sayActions);
     const heard = el('p', { class: 'nvheard' });
     const panel = el('div', { class: 'nvpanel' });
+    // Mãos livres: se a pessoa falou por voz, a nuvem volta a ouvir sozinha quando acaba de falar (pára ao primeiro silêncio).
+    // pending = o que está à espera de confirmação («Guardo?»): a pessoa responde «sim» ou «não», ou carrega no botão.
+    let byVoice = false, quiet = false, pending = null;
     const say = (text, after, acts, clips) => {
       bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
       sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
-      speak(char, text, after, clips);
+      speak(char, text, after, clips, () => { if (byVoice && !quiet && stage.open) listen(true); });
     };
     const dateFor = n => { const d = parse(todayIso()); d.setDate(d.getDate() - n); return iso(d); };
     // Cartão para confirmar: sobe do fundo. Dia, refeição, alimentos (cada um com «gostou») e suspeita de reação.
-    const confirmCard = r => {
+    const closePanel = () => { panel.classList.remove('up'); pending = null; };
+    // Cartão para escrever no Diário do bebé: mostra o texto (pode corrigir-se) e guarda com «sim» ou com o botão.
+    const journalCard = (text, announce) => {
+      const area = el('textarea', { rows: 4, maxLength: 4000, value: text, 'aria-label': t().journalText });
+      const saveIt = () => {
+        const v = area.value.trim(); if (!v) return closePanel();
+        state.baby.journal.push({ book: 'baby', id: 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: todayIso(), title: '', text: v.slice(0, 4000), audio: false, secs: 0, mood: '', photo: false, at: nowHM() });
+        save(); render(); closePanel(); say(NV.PHRASES.journalSaved, 'happy', null, ['saved-2']);
+      };
+      panel.replaceChildren(
+        el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvJournalCheck), el('button', { class: 'x', 'aria-label': t().close, onclick: closePanel }, '✕')),
+        el('p', { class: 'muted' }, fmtDate(todayIso(), { weekday: 'long', day: 'numeric', month: 'long' })),
+        el('label', { class: 'field' }, el('span', { hidden: true }, t().journalText), area),
+        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvJournalSave)),
+        el('p', { class: 'fine' }, t().nvSayYes));
+      panel.classList.add('up'); pending = { save: saveIt };
+      if (announce) say(NV.PHRASES.journalAsk, 'idle');
+    };
+    const confirmCard = (r, announce) => {
       const date = dateFor(r.daysAgo), items = r.items.map(x => ({ ...x }));
       let meal = r.meal || mealNow(), reaction = r.reaction;
-      const close = () => panel.classList.remove('up');
+      const close = closePanel;
       const saveIt = () => {
         const before = new Set(state.log.map(e => e.food)), stamp = Date.now().toString(36);
         items.forEach((x, i) => {
@@ -1633,7 +1654,7 @@
         save(); render(); close();
         const fresh = items.filter(x => !before.has(x.id)).length, total = new Set(state.log.map(e => e.food)).size;
         // Em voz alta diz só as partes que têm gravação (a contagem de alimentos fica no balão).
-        const ok = NV.pick(NV.PHRASES.saved), okClip = NV.clip(ok);
+        const ok = NV.pick(NV.PHRASES.saved.filter(x => x !== NV.PHRASES.journalSaved)), okClip = NV.clip(ok); // «Já está no diário» fica para o Diário
         if (reaction) say(ok + ' ' + NV.PHRASES.reaction, 'care', [el('p', { class: 'info' }, t().algEmergency)], [okClip, 'reaction']);
         else say(ok + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy', null, fresh === 1 ? [okClip, 'new-foods-1'] : [okClip]);
       };
@@ -1648,17 +1669,20 @@
             el('button', { class: 'chip', 'aria-pressed': String(x.like === v), onclick: () => { x.like = x.like === v ? null : v; draw(); } }, label)))))),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: reaction, onchange: e => { reaction = e.target.checked; draw(); } }), t().suspectReaction),
         reaction && el('p', { class: 'info' }, t().algEmergency),
-        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvSave(items.length)))].filter(Boolean));
-      draw(); panel.classList.add('up');
+        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvSave(items.length))),
+        el('p', { class: 'fine' }, t().nvSayYes)].filter(Boolean));
+      draw(); panel.classList.add('up'); pending = { save: saveIt };
+      // Diz em voz alta o que percebeu, para se poder confirmar sem olhar para o ecrã.
+      if (announce) say(NV.PHRASES.heard(t().meals[meal].toLowerCase(), r.daysAgo === 1 ? 'ontem' : r.daysAgo === 2 ? 'anteontem' : '', items.map(x => fname(F.byId.get(x.id)).toLowerCase()).join(', ')), 'happy');
     };
     const helpBtns = () => el('div', { class: 'btnrow' },
       el('a', { class: 'ghost nvcall', href: 'tel:808242424' }, t().nvCallSns), el('a', { class: 'danger nvcall', href: 'tel:112' }, t().nvCall112));
     // Resposta sem IA: frases escritas à mão, conforme o que a frase tem.
     // Um minuto a respirar com a nuvem: ela cresce ao inspirar (4 s) e encolhe ao expirar (6 s), quatro vezes.
     let breathT = [];
-    const stopBreath = () => { if (breathT.length) hush(); breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); };
+    const stopBreath = () => { quiet = false; if (breathT.length) hush(); breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); };
     const breathe = () => {
-      stopBreath(); stop(); panel.classList.remove('up');
+      stopBreath(); stop(); closePanel(); quiet = true;
       say(NV.PHRASES.breath.intro, 'care');
       const at = (ms, fn) => breathT.push(setTimeout(fn, ms));
       at(2600, () => {
@@ -1669,12 +1693,13 @@
           at(i * 10000, () => cue(NV.PHRASES.breath.inn, 'breath-inn'));
           at(i * 10000 + 4000, () => cue(NV.PHRASES.breath.out, 'breath-out'));
         }
-        at(40000, () => { stopBreath(); say(NV.PHRASES.breath.done, 'care'); });
+        at(40000, () => { stopBreath(); quiet = false; say(NV.PHRASES.breath.done, 'care'); });
       });
     };
     const breathBtn = () => el('button', { class: 'ghost small', onclick: breathe }, t().nvBreath);
     // Resposta sem IA: frases escritas à mão, conforme o que a frase tem. Primeiro a mãe, depois a refeição.
     const localReply = r => {
+      if (r.journal && r.mood !== 'help') { journalCard(r.journal, true); return; }
       if (r.mood === 'help') say(NV.PHRASES.help, 'care', [helpBtns()]);
       else if (NV.CARE.includes(r.mood)) say(NV.pick(NV.PHRASES[r.mood]), 'care', [breathBtn()]);
       else if (r.mood === 'refusal') {
@@ -1683,7 +1708,7 @@
       } else if (r.mood === 'proud') say(NV.pick(NV.PHRASES.proud), 'happy');
       else if (r.mood === 'ok' && !r.items.length) say(NV.pick(NV.PHRASES.ok), 'happy');
       else if (!r.items.length) say(NV.PHRASES.notUnderstood, 'idle');
-      if (r.items.length) { if (!r.mood || r.mood === 'ok') setMood(char, 'happy', 1600); confirmCard(r); }
+      if (r.items.length) confirmCard(r, !r.mood);
     };
     // Resposta com IA. As redes de segurança não dependem do que o Claude disser: os botões de ajuda e o aviso do 112
     // aparecem sempre que a frase da pessoa os pede, e nada se guarda sem o cartão de confirmação.
@@ -1695,13 +1720,19 @@
       const acts = [r.mood === 'help' && helpBtns(), reaction && !items.length && el('p', { class: 'info' }, t().algEmergency),
         mood === 'care' && r.mood !== 'help' && !reaction && !items.length && breathBtn()].filter(Boolean);
       say(out.say.trim().slice(0, 600), mood, acts);
-      if (items.length) confirmCard({ items, meal: MEALS.includes(log.meal) ? log.meal : null, daysAgo: [0, 1, 2].includes(log.days_ago) ? log.days_ago : 0, reaction });
+      if (items.length) confirmCard({ items, meal: MEALS.includes(log.meal) ? log.meal : null, daysAgo: [0, 1, 2].includes(log.days_ago) ? log.days_ago : 0, reaction }, false);
+      else if (typeof out.journal === 'string' && out.journal.trim()) journalCard(out.journal.trim(), false);
     };
     const understand = text => {
       text = String(text || '').trim();
       if (!text) return;
       stopBreath(); heard.textContent = '«' + text + '»'; aiNote.textContent = '';
       const r = NV.parse(text, F.foods);
+      if (pending && !r.journal && !r.items.length && (r.yes || r.no)) {
+        if (r.yes) pending.save(); else { closePanel(); say(NV.PHRASES.notSaved, 'idle'); }
+        return;
+      }
+      closePanel();
       setMood(char, 'think');
       if (!aiOn()) { setTimeout(() => localReply(r), 450); return; }
       sayP.textContent = '…'; sayActions.replaceChildren();
@@ -1715,9 +1746,11 @@
     const micLabel = el('span', {}, t().nvListen);
     const micBtn = el('button', { class: 'primary nvmic' }, icon('mic', 20), micLabel);
     const stop = () => { try { if (rec) rec.stop(); } catch { /* já parou */ } };
-    const listen = () => {
-      if (!SR) { typeForm.hidden = false; typeInput.focus(); return; }
-      if (listening) return stop();
+    // auto = a nuvem voltou a ouvir sozinha depois de falar: se não ouvir nada ou não puder, fica calada.
+    const listen = auto => {
+      auto = auto === true;
+      if (!SR) { if (!auto) { typeForm.hidden = false; typeInput.focus(); } return; }
+      if (listening) { if (!auto) stop(); return; }
       stopBreath();
       let failed = false, text = '';
       try {
@@ -1725,19 +1758,19 @@
         rec = new SR();
         rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
         rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; };
-        rec.onerror = e => { failed = true; say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
+        rec.onerror = e => { failed = true; byVoice = false; if (!auto) say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
         rec.onend = () => {
           listening = false; micBtn.classList.remove('on'); micLabel.textContent = t().nvListen;
-          if (text.trim()) understand(text); else if (!failed) setMood(char, 'idle');
+          if (text.trim()) { byVoice = true; understand(text); } else { byVoice = false; setMood(char, 'idle'); if (auto) heard.textContent = pending ? t().nvSayYes : t().nvTapAgain; }
         };
         rec.start();
         listening = true; micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
-        heard.textContent = ''; setMood(char, 'listen'); sayP.textContent = NV.PHRASES.listening; sayActions.replaceChildren();
-      } catch { say(t().nvMicFail, 'idle'); }
+        setMood(char, 'listen'); if (!auto) { heard.textContent = ''; sayP.textContent = NV.PHRASES.listening; sayActions.replaceChildren(); }
+      } catch { byVoice = false; if (!auto) say(t().nvMicFail, 'idle'); }
     };
     micBtn.addEventListener('click', listen);
     const typeInput = el('input', { type: 'text', maxLength: 400, placeholder: t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite });
-    const typeForm = el('form', { class: 'nvtype', hidden: true, onsubmit: e => { e.preventDefault(); const v = typeInput.value; typeInput.value = ''; understand(v); } },
+    const typeForm = el('form', { class: 'nvtype', hidden: true, onsubmit: e => { e.preventDefault(); const v = typeInput.value; typeInput.value = ''; byVoice = false; understand(v); } },
       typeInput, el('button', { class: 'primary small', type: 'submit' }, t().nvSend));
     // Escolher a voz: percorre as vozes portuguesas do telemóvel e diz uma frase de amostra com cada uma.
     const voicePick = el('button', { class: 'linkish nvwrite', hidden: true, onclick: () => {
@@ -1759,6 +1792,7 @@
     const aiNote = el('p', { class: 'fine nvainote', 'aria-live': 'polite' });
     // Painel de teste: colar a chave da API do Claude, desligar e apagar a memória da nuvem.
     const aiPanel = () => {
+      pending = null;
       const input = el('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, placeholder: 'sk-ant-…', 'aria-label': t().nvAiKey });
       const done = msg => { panel.classList.remove('up'); aiBtn.setAttribute('aria-pressed', String(aiOn())); if (msg) toast(msg); };
       panel.replaceChildren(...[
