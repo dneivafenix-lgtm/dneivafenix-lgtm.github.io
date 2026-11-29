@@ -689,15 +689,15 @@
     } }, el('span', {}, el('b', {}, name), el('span', { class: 'muted' }, price)), badge && el('span', { class: 'ptag' }, badge));
     // Dia seguinte ao fim do lançamento: a partir daí vale o preço normal.
     const after = launch && DATE.test(SUB.launch.until) ? (() => { const d = parse(SUB.launch.until); d.setDate(d.getDate() + 1); return fmtDate(iso(d), { day: 'numeric', month: 'long', year: 'numeric' }); })() : '';
-    const plans = hasMonthly ? el('div', { class: 'plans', role: 'group', 'aria-label': t().subscription },
+    const plans = hasMonthly && SUB.showPrice ? el('div', { class: 'plans', role: 'group', 'aria-label': t().subscription },
       opt('yearly', t().planYearly, launch ? t().launchLine(money(year)) : t().perYear(money(year)), saving > 0 && !launch && t().subSave(saving)),
       opt('monthly', t().planMonthly, t().perMonth(money(SUB.monthly)))) : null;
     const list = items => el('ul', { class: 'points' }, items.map(x => el('li', {}, icon('check', 16), el('span', {}, x))));
     openSheet(sheetHead('', t().subTitle),
       el('div', { class: 'trialhead' },
         // O valor cobrado é o que aparece em grande. Sem preço riscado e sem percentagem de poupança.
-        el('p', { class: 'trialbig' }, launch ? t().launchLine(money(year)) : money(year)),
-        launch && el('p', { class: 'trialsub' }, after ? t().launchFrom(after, money(SUB.yearly)) : t().launchLater(money(SUB.yearly))),
+        SUB.showPrice && el('p', { class: 'trialbig' }, launch ? t().launchLine(money(year)) : money(year)),
+        SUB.showPrice && launch && el('p', { class: 'trialsub' }, after ? t().launchFrom(after, money(SUB.yearly)) : t().launchLater(money(SUB.yearly))),
         el('p', { class: 'trialsub' }, t().oneYear),
         trial && el('p', { class: 'trialsub strong' }, t().trialHead(SUB.trialDays))),
       el('h3', { class: 'sub' }, t().premiumTitle), list(t().subPoints),
