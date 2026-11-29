@@ -650,3 +650,97 @@ dialog .points{margin-top:8px}
 .trialsub.strong{font-weight:700;color:var(--tint-ink)}
 .renew{font-size:13px;line-height:1.45;color:var(--body);text-align:center;margin-top:10px}
 .lastcopy{font-size:14px;font-weight:600;color:var(--body);margin-top:10px}
+
+/* A nuvem: personagem (imagem de peluche; movimentos e efeitos em CSS) */
+.nvchar{position:relative;display:block;width:100%;height:100%}
+.nvbody{position:relative;z-index:1;display:block;transform-origin:50% 85%;animation:nvfloat 4.2s ease-in-out infinite}
+.nvimg,.nvface{pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.nvimg{display:block;width:100%;height:auto}
+.nvface{position:absolute;left:15.99%;top:29.09%;width:63.5%;height:auto;opacity:0;transition:opacity .12s ease}
+/* caras por estado: sem cara por cima = olhos fechados (a dormir) */
+.nvchar:not([data-mood]) .f-open,.nvchar[data-mood=idle] .f-open{opacity:1;animation:nvblink 4.6s infinite}
+.nvchar[data-mood=happy] .f-happy,.nvchar[data-mood=listen] .f-listen,.nvchar[data-mood=think] .f-listen,.nvchar[data-mood=care] .f-care{opacity:1}
+.nvchar[data-mood=talk] .f-open{opacity:1}
+.nvchar[data-mood=talk] .f-talk{opacity:1;transition:none;animation:nvmouth .34s steps(1) infinite}
+@keyframes nvblink{0%,94%,100%{opacity:1}95.5%,98%{opacity:0}}
+@keyframes nvmouth{0%{opacity:1}55%{opacity:0}}
+.nvshadow{position:absolute;left:22%;right:22%;bottom:-6%;height:7%;border-radius:50%;background:radial-gradient(closest-side,rgba(60,40,30,.18),transparent);animation:nvshadow 4.2s ease-in-out infinite}
+.nvfxs{position:absolute;inset:0;z-index:2;pointer-events:none}
+.nvfxs svg{width:100%;height:100%;overflow:visible;display:block}
+.nvchar .nvfx{display:none}
+.nvchar .nvfx *{transform-box:fill-box;transform-origin:50% 50%}
+.nvchar .sparkles path{fill:#f2c46d}
+.nvchar .zzz text{font:700 18px Manrope,sans-serif;fill:#8fb0dc}
+.nvchar .heart path{fill:#f2a5a5}
+.nvchar .rings circle{fill:none;stroke:#9dbbe2;stroke-width:2.2;opacity:0}
+/* estados */
+.nvchar[data-mood=happy] .nvbody{animation:nvjoy 1.1s ease-in-out infinite}
+.nvchar[data-mood=happy] .sparkles{display:inline}.nvchar[data-mood=happy] .sparkles path{animation:nvtwinkle 1.2s ease-in-out infinite}
+.nvchar[data-mood=happy] .sparkles path:nth-child(2){animation-delay:.3s}.nvchar[data-mood=happy] .sparkles path:nth-child(3){animation-delay:.6s}
+.nvchar[data-mood=sleep] .nvbody{animation:nvfloat 6.5s ease-in-out infinite;filter:saturate(.85) brightness(.97)}
+.nvchar[data-mood=sleep] .zzz{display:inline}.nvchar[data-mood=sleep] .zzz text{animation:nvzzz 2.4s ease-in-out infinite}
+.nvchar[data-mood=sleep] .zzz text:nth-child(2){animation-delay:.5s}.nvchar[data-mood=sleep] .zzz text:nth-child(3){animation-delay:1s}
+.nvchar[data-mood=listen] .nvbody{animation:nvlean 1.6s ease-in-out infinite}
+.nvchar[data-mood=listen] .rings{display:inline}.nvchar[data-mood=listen] .rings circle{animation:nvring 1.6s ease-out infinite}
+.nvchar[data-mood=listen] .rings circle:nth-child(2){animation-delay:.5s}
+.nvchar[data-mood=talk] .nvbody{animation:nvtalk .42s ease-in-out infinite alternate}
+.nvchar[data-mood=think] .nvbody{animation:nvthink 2s ease-in-out infinite}
+.nvchar[data-mood=care] .nvbody{animation:nvtilt 3.2s ease-in-out infinite}
+.nvchar[data-mood=care] .heart{display:inline}.nvchar[data-mood=care] .heart path{animation:nvheart 1.8s ease-in-out infinite}
+@keyframes nvfloat{0%,100%{transform:translateY(0) rotate(-1.5deg)}25%{transform:translateY(-4px) rotate(0)}50%{transform:translateY(-7px) rotate(1.5deg)}75%{transform:translateY(-3px) rotate(0)}}
+@keyframes nvshadow{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.86);opacity:.7}}
+@keyframes nvjoy{0%,100%{transform:translateY(0) scale(1)}30%{transform:translateY(-12px) scale(1.03,.97) rotate(-3deg)}60%{transform:translateY(0) scale(1.04,.95)}80%{transform:translateY(-4px) rotate(2deg)}}
+@keyframes nvtwinkle{0%,100%{transform:scale(.4);opacity:.2}50%{transform:scale(1.1);opacity:1}}
+@keyframes nvzzz{0%{opacity:0;transform:translateY(6px)}40%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
+@keyframes nvring{0%{opacity:.75;transform:scale(.82)}100%{opacity:0;transform:scale(1.12)}}
+@keyframes nvlean{0%,100%{transform:rotate(-2deg) scale(1.02)}50%{transform:rotate(-5deg) translateY(-4px) scale(1.04)}}
+@keyframes nvtalk{from{transform:scale(1,1)}to{transform:scale(1.025,.975) translateY(1px)}}
+@keyframes nvthink{0%,100%{transform:rotate(3deg)}50%{transform:rotate(4deg) translateY(-3px)}}
+@keyframes nvtilt{0%,100%{transform:rotate(0)}50%{transform:rotate(5deg) translateY(-2px)}}
+@keyframes nvheart{0%,100%{transform:translateY(0) scale(.9);opacity:.6}50%{transform:translateY(-6px) scale(1.05);opacity:1}}
+/* a nuvem solta */
+.nvdock{position:fixed;z-index:30;bottom:calc(76px + env(safe-area-inset-bottom) + var(--nvy,0px));width:84px;height:80px;padding:0;border:0;background:none;touch-action:none;filter:drop-shadow(0 6px 10px rgba(60,40,30,.14));cursor:grab;-webkit-tap-highlight-color:transparent}
+.nvdock.drag{cursor:grabbing;filter:drop-shadow(0 12px 18px rgba(60,40,30,.22));transition:none}
+.nvdock:focus-visible{outline:2px solid var(--brand);outline-offset:4px;border-radius:24px}
+body.bare .nvdock{display:none}
+.nvpeek{position:fixed;z-index:31;bottom:calc(76px + env(safe-area-inset-bottom) + var(--nvy,0px) + 86px);max-width:min(260px,calc(100vw - 32px));padding:12px 14px;border:0;border-radius:18px;background:var(--card);color:var(--ink);font:500 15px/1.4 inherit;text-align:left;box-shadow:var(--shadow);animation:nvpop .35s ease}
+.nvpeek[data-side=r]{right:16px;border-bottom-right-radius:6px}.nvpeek[data-side=l]{left:16px;border-bottom-left-radius:6px}
+@keyframes nvpop{from{opacity:0;transform:translateY(8px) scale(.96)}}
+/* o palco */
+.nvstage{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;color:var(--ink)}
+.nvstage::backdrop{background:rgba(40,30,25,.35)}
+.nvsky{position:relative;display:flex;flex-direction:column;height:100%;overflow:hidden;background:linear-gradient(to bottom,#e9f0fa 0%,var(--bg) 62%);padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 16px);animation:nvpop .3s ease}
+:root[data-theme=dark] .nvsky{background:linear-gradient(to bottom,#2a3140 0%,var(--bg) 62%)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .nvsky{background:linear-gradient(to bottom,#2a3140 0%,var(--bg) 62%)}}
+.nvtop{display:flex;justify-content:space-between;align-items:center}
+.nvround{width:44px;height:44px;border-radius:50%;border:1px solid var(--edge);background:var(--card);color:var(--brand);font-size:16px;display:grid;place-items:center}
+.nvround[aria-pressed=false]{opacity:.6}
+.nvscene{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:0}
+.nvsay{position:relative;max-width:min(420px,100%);padding:14px 18px;border-radius:22px;background:var(--card);box-shadow:var(--shadow);font-size:17px;line-height:1.45;color:var(--ink)}
+.nvsay::after{content:"";position:absolute;left:50%;bottom:-9px;width:18px;height:18px;background:var(--card);transform:translateX(-50%) rotate(45deg);border-radius:3px}
+.nvsay p{margin:0;position:relative;z-index:1}
+.nvsay.in{animation:nvpop .3s ease}
+.nvsayacts:empty{display:none}
+.nvsayacts{position:relative;z-index:1;margin-top:10px}
+.nvsayacts .btnrow{margin-top:0}
+.nvbig{width:min(250px,62vw);aspect-ratio:200/190;padding:0;border:0;background:none;margin-top:14px;-webkit-tap-highlight-color:transparent}
+.nvbig:focus-visible{outline:2px solid var(--brand);outline-offset:6px;border-radius:40px}
+.nvheard{min-height:22px;margin:0;font-size:15px;font-style:italic;color:var(--muted);text-align:center;max-width:420px}
+.nvcontrols{display:flex;flex-direction:column;gap:8px;align-items:stretch;max-width:420px;width:100%;margin:0 auto}
+.nvmic{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:56px;font-size:17px}
+.nvmic.on{animation:nvpulse 1.2s ease-in-out infinite}
+@keyframes nvpulse{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--brand) 22%,transparent)}}
+.nvwrite{align-self:center;min-height:40px}
+.nvtype{display:flex;gap:8px}
+.nvtype input{flex:1;min-width:0;min-height:48px;border-radius:999px;border:1px solid var(--edge);padding:0 16px;font:inherit;font-size:16px;background:var(--card);color:var(--ink)}
+.nvcontrols .fine{text-align:center;margin:0}
+.nvpanel{position:absolute;left:0;right:0;bottom:0;max-height:78%;overflow:auto;background:var(--card);border-radius:24px 24px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 18px);box-shadow:0 -10px 30px rgba(60,40,30,.15);transform:translateY(105%);transition:transform .3s ease}
+.nvpanel.up{transform:none}
+.nvpanelhead{display:flex;align-items:center;justify-content:space-between}
+.nvmeals{margin-top:10px}
+.nvitems{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+.nvitems li{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.nvitemhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nvitemhead b{font-size:16px}
+.nvcall{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+@media (prefers-reduced-motion:reduce){.nvchar *,.nvsky,.nvsay.in,.nvpeek{animation:none!important}.nvpanel{transition:none}}
