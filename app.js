@@ -1409,18 +1409,135 @@
     if (ms) node.moodT = setTimeout(() => { node.dataset.mood = nightNow() ? 'sleep' : 'idle'; }, ms);
   };
   // Fala: põe o boneco a mexer a boca enquanto fala (com voz, até acabar; sem voz, pelo tamanho da frase).
+  // Voz: a do próprio telemóvel. Para soar calma e não a robô, escolhe a melhor voz portuguesa instalada (as
+  // «melhoradas» ou «naturais» primeiro), fala devagar, num tom suave, e frase a frase, com uma pausa entre elas.
   const nuvemVoiceOk = () => !!window.speechSynthesis;
-  const speak = (node, text, after) => {
+  const VOICE_KEY = 'pn-nuvem-voice';
+  if (nuvemVoiceOk()) { try { speechSynthesis.getVoices(); } catch { /* as vozes carregam quando o browser quiser */ } }
+  const ptVoices = () => {
+    const all = speechSynthesis.getVoices(), pt = all.filter(v => /^pt[-_]PT/i.test(v.lang));
+    const score = v => {
+      const n = (v.name + ' ' + v.voiceURI).toLowerCase();
+      return (/premium|natural|neural/.test(n) ? 40 : 0) + (/enhanced|melhorad|siri/.test(n) ? 30 : 0) + (/compact|espeak/.test(n) ? -20 : 0) +
+        (/joana|catarina|fernanda|raquel|in[eê]s/.test(n) ? 10 : 0) + (/joaquim|duarte/.test(n) ? -5 : 0);
+    };
+    return (pt.length ? pt : all.filter(v => /^pt/i.test(v.lang))).slice().sort((x, y) => score(y) - score(x));
+  };
+  const nuvemVoice = () => { const list = ptVoices(), saved = lsGet(VOICE_KEY); return list.find(v => v.voiceURI === saved) || list[0] || null; };
+  // Diz o texto frase a frase. soft = tom de consolo, ainda mais devagar. Chama done quando acaba (ou se falhar).
+  const sayAloud = (text, soft, done) => {
+    speechSynthesis.cancel();
+    const v = nuvemVoice(), parts = (String(text).match(/[^.!?…]+[.!?…]*/g) || [text]).map(x => x.trim()).filter(Boolean);
+    let ended = false; const end = () => { if (!ended) { ended = true; if (done) done(); } };
+    parts.forEach((part, i) => {
+      const u = new SpeechSynthesisUtterance(part);
+      u.lang = v ? v.lang : 'pt-PT'; if (v) u.voice = v;
+      u.rate = soft ? 0.84 : 0.9; u.pitch = soft ? 0.98 : 1.04; u.volume = 1;
+      u.onerror = end; if (i === parts.length - 1) u.onend = end;
+      speechSynthesis.speak(u);
+    });
+  };
+  // Gravações (audio/nuvem/<id>.mp3): as frases fixas têm voz gravada, mais natural do que a do telemóvel.
+  // Um só elemento de áudio para tudo: no iPhone, depois de tocar uma vez num toque da pessoa, pode tocar sozinho.
+  let nvAudio = null;
+  const hush = () => { if (nvAudio) { nvAudio.onended = nvAudio.onerror = null; nvAudio.pause(); } if (nuvemVoiceOk()) speechSynthesis.cancel(); };
+  // Toca as gravações pela ordem dada; se alguma falhar (ficheiro em falta, sem rede), chama fail.
+  const playClips = (ids, done, fail) => {
+    if (!nvAudio) nvAudio = new Audio();
+    let i = 0;
+    const next = () => {
+      if (i >= ids.length) { done(); return; }
+      nvAudio.onended = () => { i++; next(); };
+      nvAudio.onerror = () => { nvAudio.onended = nvAudio.onerror = null; fail(); };
+      nvAudio.src = `audio/nuvem/${ids[i]}.mp3`;
+      const pr = nvAudio.play(); if (pr && pr.catch) pr.catch(() => { if (nvAudio.onerror) nvAudio.onerror(); });
+    };
+    next();
+  };
+  // clips: gravações a tocar em vez de ler o texto (quando o texto junta frases fixas). Sem isso, procura a gravação da frase.
+  const speak = (node, text, after, clips) => {
     setMood(node, 'talk');
+    node.dataset.tone = after === 'care' ? 'care' : ''; // a consolar fala com a cara meiga, sem o sorriso aberto
     const gen = node.gen, done = () => { if (node.gen === gen) setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); };
-    if (state.nuvemVoice && nuvemVoiceOk()) {
-      try {
-        speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices().find(x => /^pt[-_]PT/i.test(x.lang));
-        u.lang = 'pt-PT'; if (v) u.voice = v; u.pitch = 1.15; u.onend = done; u.onerror = done; speechSynthesis.speak(u); return;
-      } catch { /* sem voz: segue em baixo */ }
-    }
-    node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35));
+    const quiet = () => { node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35)); };
+    if (!state.nuvemVoice) { quiet(); return; }
+    const tts = () => { try { if (nuvemVoiceOk()) { sayAloud(text, after === 'care', done); return; } } catch { /* sem voz */ } quiet(); };
+    hush();
+    const ids = clips || (NV.clip(text) ? [NV.clip(text)] : null);
+    if (ids && ids.length) { try { playClips(ids, done, () => { if (node.gen === gen) tts(); }); return; } catch { /* segue para a voz do telemóvel */ } }
+    tts();
+  };
+
+  // ---------- Modo IA da nuvem (só em teste) ----------
+  // Com uma chave da API do Claude guardada neste telemóvel, a nuvem responde com o Claude (instruções em nuvem.js > AI).
+  // A chave fica só no localStorage de quem a colou: nunca vai para o repositório. Por isso este modo só existe com o
+  // teste ligado; para todas as mães é preciso um servidor que guarde a chave.
+  const AI_KEY = 'pn-nuvem-key', AI_MEM = 'pn-nuvem-mem', AI_CHAT = 'pn-nuvem-chat';
+  const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+  const lsList = k => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* sem armazenamento */ } };
+  const aiOn = () => nuvemTest && !!NV && !!NV.AI && !!lsGet(AI_KEY);
+  const aiForget = () => { lsSet(AI_MEM, null); lsSet(AI_CHAT, null); };
+  // O que a nuvem sabe em cada mensagem: o dia, o bebé, o que já está registado hoje, o que ela guardou de outras
+  // conversas e, para os alimentos de que a pessoa fala, o texto «como servir» da própria app.
+  const nuvemContext = text => {
+    const today = todayIso(), age = ageMonths(), tried = new Set(state.log.map(e => e.food)).size;
+    const meals = MEALS.map(m => `${t().meals[m]}: ${mealLine(today, m) || 'nada registado'}`).join('; ');
+    const mem = lsList(AI_MEM), serve = (window.DiaryServe || {}).pt || {};
+    const band = age === null ? null : age < 9 ? 0 : age < 12 ? 1 : 2, ages = ['6 meses', '9 meses', '12 meses'];
+    const fromApp = NV.parse(text, F.foods).items.slice(0, 4).map(x => {
+      const sv = serve[x.id], f = fname(F.byId.get(x.id));
+      if (!Array.isArray(sv)) return '';
+      return band === null ? `${f}: ${sv.map((v, i) => `aos ${ages[i]}: ${v}`).join(' ')}` : `${f} (aos ${ages[band]}): ${sv[band]}`;
+    }).filter(Boolean);
+    return [
+      `Estado (${fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' })}, ${new Date().toTimeString().slice(0, 5)})`,
+      `Bebé: ${state.baby.name || 'sem nome indicado'}, ${age !== null ? age + ' meses' : 'idade não indicada'}. Já provou ${tried} alimentos diferentes.`,
+      `Hoje: ${meals}.`,
+      mem.length && `O que te lembras de outras conversas: ${mem.join(' · ')}`,
+      fromApp.length && `Da app (como servir):\n${fromApp.join('\n')}`,
+      `\nA pessoa diz: ${text}`
+    ].filter(Boolean).join('\n');
+  };
+  // Pede a resposta ao Claude. Devolve { say, mood, log, remember }; em caso de falha lança um erro com .status e .detail.
+  const nuvemAsk = async text => {
+    const history = lsList(AI_CHAT).filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+    const body = {
+      model: (CFG.nuvem && CFG.nuvem.model) || 'claude-opus-5-5', max_tokens: 8000,
+      system: NV.AI.system(F.foods),
+      // Esforço baixo: respostas curtas e rápidas. A resposta vem sempre no formato de NV.AI.schema.
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: NV.AI.schema(F.foods) } },
+      // Se um filtro de segurança recusar o pedido, a API tenta sozinha noutro modelo.
+      fallbacks: 'default',
+      messages: [...history, { role: 'user', content: nuvemContext(text) }]
+    };
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45000);
+    const send = (b, beta) => fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', signal: ctrl.signal,
+      headers: Object.assign({
+        'content-type': 'application/json', 'x-api-key': lsGet(AI_KEY), 'anthropic-version': '2026-10-21',
+        'anthropic-dangerous-direct-browser-access': 'true' // pedido direto do browser: só aceitável porque a chave é de quem testa
+      }, beta ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}),
+      body: JSON.stringify(b)
+    });
+    try {
+      let res = await send(body, true), data = await res.json().catch(() => null);
+      const msg = () => (data && data.error && data.error.message) || '';
+      if (res.status === 400 && /fallback|beta/i.test(msg())) { // conta sem a opção de recurso: repete sem ela
+        const plain = Object.assign({}, body); delete plain.fallbacks;
+        res = await send(plain, false); data = await res.json().catch(() => null);
+      }
+      if (!res.ok) throw Object.assign(new Error('api'), { status: res.status, detail: msg() });
+      if (!data || data.stop_reason === 'refusal' || data.stop_reason === 'max_tokens') throw Object.assign(new Error('stop'), { status: 0, detail: data ? data.stop_reason : '' });
+      const raw = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+      const out = JSON.parse(raw);
+      if (!out || typeof out.say !== 'string' || !out.say.trim()) throw Object.assign(new Error('shape'), { status: 0, detail: '' });
+      // Guarda as últimas trocas (só as palavras da pessoa e a resposta) e o que a nuvem pediu para lembrar.
+      lsSet(AI_CHAT, [...history, { role: 'user', content: text }, { role: 'assistant', content: raw }].slice(-12));
+      const add = (Array.isArray(out.remember) ? out.remember : []).map(x => String(x).trim().slice(0, 140)).filter(Boolean);
+      if (add.length) lsSet(AI_MEM, [...new Set([...lsList(AI_MEM), ...add])].slice(-20));
+      return out;
+    } finally { clearTimeout(timer); }
   };
 
   // A nuvem solta: fica num canto em todos os ecrãs, arrasta-se com o dedo e salta quando se regista uma refeição.
@@ -1495,10 +1612,10 @@
     const bubble = el('div', { class: 'nvsay', 'aria-live': 'polite' }, sayP, sayActions);
     const heard = el('p', { class: 'nvheard' });
     const panel = el('div', { class: 'nvpanel' });
-    const say = (text, after, acts) => {
+    const say = (text, after, acts, clips) => {
       bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
       sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
-      speak(char, text, after);
+      speak(char, text, after, clips);
     };
     const dateFor = n => { const d = parse(todayIso()); d.setDate(d.getDate() - n); return iso(d); };
     // Cartão para confirmar: sobe do fundo. Dia, refeição, alimentos (cada um com «gostou») e suspeita de reação.
@@ -1515,8 +1632,10 @@
         });
         save(); render(); close();
         const fresh = items.filter(x => !before.has(x.id)).length, total = new Set(state.log.map(e => e.food)).size;
-        if (reaction) say(NV.pick(NV.PHRASES.saved) + ' ' + NV.PHRASES.reaction, 'care', [el('p', { class: 'info' }, t().algEmergency)]);
-        else { say(NV.pick(NV.PHRASES.saved) + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy'); }
+        // Em voz alta diz só as partes que têm gravação (a contagem de alimentos fica no balão).
+        const ok = NV.pick(NV.PHRASES.saved), okClip = NV.clip(ok);
+        if (reaction) say(ok + ' ' + NV.PHRASES.reaction, 'care', [el('p', { class: 'info' }, t().algEmergency)], [okClip, 'reaction']);
+        else say(ok + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy', null, fresh === 1 ? [okClip, 'new-foods-1'] : [okClip]);
       };
       const draw = () => panel.replaceChildren(...[
         el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvCheck), el('button', { class: 'x', 'aria-label': t().close, onclick: close }, '✕')),
@@ -1532,24 +1651,65 @@
         el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvSave(items.length)))].filter(Boolean));
       draw(); panel.classList.add('up');
     };
+    const helpBtns = () => el('div', { class: 'btnrow' },
+      el('a', { class: 'ghost nvcall', href: 'tel:808242424' }, t().nvCallSns), el('a', { class: 'danger nvcall', href: 'tel:112' }, t().nvCall112));
+    // Resposta sem IA: frases escritas à mão, conforme o que a frase tem.
+    // Um minuto a respirar com a nuvem: ela cresce ao inspirar (4 s) e encolhe ao expirar (6 s), quatro vezes.
+    let breathT = [];
+    const stopBreath = () => { if (breathT.length) hush(); breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); };
+    const breathe = () => {
+      stopBreath(); stop(); panel.classList.remove('up');
+      say(NV.PHRASES.breath.intro, 'care');
+      const at = (ms, fn) => breathT.push(setTimeout(fn, ms));
+      at(2600, () => {
+        hush();
+        setMood(char, 'care'); char.classList.add('breath'); sayActions.replaceChildren();
+        for (let i = 0; i < 4; i++) {
+          const cue = (txt, id) => { sayP.textContent = txt; if (state.nuvemVoice) { try { playClips([id], () => {}, () => {}); } catch { /* fica só o texto */ } } };
+          at(i * 10000, () => cue(NV.PHRASES.breath.inn, 'breath-inn'));
+          at(i * 10000 + 4000, () => cue(NV.PHRASES.breath.out, 'breath-out'));
+        }
+        at(40000, () => { stopBreath(); say(NV.PHRASES.breath.done, 'care'); });
+      });
+    };
+    const breathBtn = () => el('button', { class: 'ghost small', onclick: breathe }, t().nvBreath);
+    // Resposta sem IA: frases escritas à mão, conforme o que a frase tem. Primeiro a mãe, depois a refeição.
+    const localReply = r => {
+      if (r.mood === 'help') say(NV.PHRASES.help, 'care', [helpBtns()]);
+      else if (NV.CARE.includes(r.mood)) say(NV.pick(NV.PHRASES[r.mood]), 'care', [breathBtn()]);
+      else if (r.mood === 'refusal') {
+        const g = ((window.DiaryGuides || {}).pt || []).find(x => x.id === 'refusal');
+        say(NV.pick(NV.PHRASES.refusal), 'care', g ? [el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))] : []);
+      } else if (r.mood === 'proud') say(NV.pick(NV.PHRASES.proud), 'happy');
+      else if (r.mood === 'ok' && !r.items.length) say(NV.pick(NV.PHRASES.ok), 'happy');
+      else if (!r.items.length) say(NV.PHRASES.notUnderstood, 'idle');
+      if (r.items.length) { if (!r.mood || r.mood === 'ok') setMood(char, 'happy', 1600); confirmCard(r); }
+    };
+    // Resposta com IA. As redes de segurança não dependem do que o Claude disser: os botões de ajuda e o aviso do 112
+    // aparecem sempre que a frase da pessoa os pede, e nada se guarda sem o cartão de confirmação.
+    const aiReply = (out, r) => {
+      const log = out.log && Array.isArray(out.log.items) ? out.log : null;
+      const items = log ? log.items.filter(x => x && F.byId.has(x.food)).map(x => ({ id: x.food, like: { liked: 1, neutral: 0, disliked: -1 }[x.like] ?? null })) : [];
+      const reaction = r.reaction || !!(log && log.reaction);
+      const mood = r.mood === 'help' ? 'care' : ['happy', 'care'].includes(out.mood) ? out.mood : 'idle';
+      const acts = [r.mood === 'help' && helpBtns(), reaction && !items.length && el('p', { class: 'info' }, t().algEmergency),
+        mood === 'care' && r.mood !== 'help' && !reaction && !items.length && breathBtn()].filter(Boolean);
+      say(out.say.trim().slice(0, 600), mood, acts);
+      if (items.length) confirmCard({ items, meal: MEALS.includes(log.meal) ? log.meal : null, daysAgo: [0, 1, 2].includes(log.days_ago) ? log.days_ago : 0, reaction });
+    };
     const understand = text => {
       text = String(text || '').trim();
       if (!text) return;
-      heard.textContent = '«' + text + '»';
+      stopBreath(); heard.textContent = '«' + text + '»'; aiNote.textContent = '';
       const r = NV.parse(text, F.foods);
       setMood(char, 'think');
-      setTimeout(() => {
-        if (r.mood === 'help') say(NV.PHRASES.help, 'care', [el('div', { class: 'btnrow' },
-          el('a', { class: 'ghost nvcall', href: 'tel:808242424' }, t().nvCallSns), el('a', { class: 'danger nvcall', href: 'tel:112' }, t().nvCall112))]);
-        else if (r.mood === 'tired') say(NV.pick(NV.PHRASES.tired), 'care');
-        else if (r.mood === 'refusal') {
-          const g = ((window.DiaryGuides || {}).pt || []).find(x => x.id === 'refusal');
-          say(NV.pick(NV.PHRASES.refusal), 'care', g ? [el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))] : []);
-        } else if (r.mood === 'proud') say(NV.pick(NV.PHRASES.proud), 'happy');
-        else if (r.mood === 'ok' && !r.items.length) say(NV.pick(NV.PHRASES.ok), 'happy');
-        else if (!r.items.length) say(NV.PHRASES.notUnderstood, 'idle');
-        if (r.items.length) { if (!r.mood || r.mood === 'ok') setMood(char, 'happy', 1600); confirmCard(r); }
-      }, 450);
+      if (!aiOn()) { setTimeout(() => localReply(r), 450); return; }
+      sayP.textContent = '…'; sayActions.replaceChildren();
+      nuvemAsk(text).then(out => aiReply(out, r)).catch(err => {
+        aiNote.textContent = t().nvAiFail(err.status === 401 ? t().nvAiBadKey : err.status === 429 ? t().nvAiLimit : err.status >= 500 ? t().nvAiBusy
+          : err.status === 400 || err.status === 403 || err.status === 404 ? (err.detail || String(err.status)) : err.detail === 'refusal' ? t().nvAiRefused : t().nvAiOffline);
+        localReply(r);
+      });
     };
     // Voz para texto: usa o serviço do próprio telemóvel (Apple ou Google). A app não grava nem guarda o áudio.
     const micLabel = el('span', {}, t().nvListen);
@@ -1558,9 +1718,10 @@
     const listen = () => {
       if (!SR) { typeForm.hidden = false; typeInput.focus(); return; }
       if (listening) return stop();
+      stopBreath();
       let failed = false, text = '';
       try {
-        if (window.speechSynthesis) speechSynthesis.cancel();
+        hush();
         rec = new SR();
         rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
         rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; };
@@ -1578,25 +1739,61 @@
     const typeInput = el('input', { type: 'text', maxLength: 400, placeholder: t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite });
     const typeForm = el('form', { class: 'nvtype', hidden: true, onsubmit: e => { e.preventDefault(); const v = typeInput.value; typeInput.value = ''; understand(v); } },
       typeInput, el('button', { class: 'primary small', type: 'submit' }, t().nvSend));
+    // Escolher a voz: percorre as vozes portuguesas do telemóvel e diz uma frase de amostra com cada uma.
+    const voicePick = el('button', { class: 'linkish nvwrite', hidden: true, onclick: () => {
+      const list = ptVoices(); if (list.length < 2) return;
+      const next = list[(list.indexOf(nuvemVoice()) + 1) % list.length];
+      lsSet(VOICE_KEY, next.voiceURI); syncVoice(); say(t().nvVoiceSample, 'idle');
+    } });
+    const syncVoice = () => {
+      const list = nuvemVoiceOk() ? ptVoices() : [], v = list.length ? nuvemVoice() : null;
+      voicePick.hidden = !state.nuvemVoice || list.length < 2;
+      if (v) voicePick.textContent = t().nvVoicePick(v.name.replace(/\s*\(.*?\)\s*/g, ' ').trim());
+    };
     const voiceBtn = nuvemVoiceOk() ? el('button', { class: 'nvround', 'aria-pressed': String(!!state.nuvemVoice), 'aria-label': t().nvVoice, onclick: e => {
-      state.nuvemVoice = !state.nuvemVoice; save(); e.currentTarget.setAttribute('aria-pressed', String(state.nuvemVoice)); if (!state.nuvemVoice) speechSynthesis.cancel();
+      state.nuvemVoice = !state.nuvemVoice; save(); e.currentTarget.setAttribute('aria-pressed', String(state.nuvemVoice));
+      if (state.nuvemVoice) say(t().nvVoiceSample, 'idle', null, ['voice-sample']); else hush();
+      syncVoice();
     } }, icon('sound', 20)) : el('span', {});
-    const closeStage = () => { stop(); if (window.speechSynthesis) speechSynthesis.cancel(); stage.close(); };
-    stage.addEventListener('close', () => { stop(); stage.remove(); nuvemSync(); });
+    if (nuvemVoiceOk()) { syncVoice(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', syncVoice); }
+    const aiNote = el('p', { class: 'fine nvainote', 'aria-live': 'polite' });
+    // Painel de teste: colar a chave da API do Claude, desligar e apagar a memória da nuvem.
+    const aiPanel = () => {
+      const input = el('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, placeholder: 'sk-ant-…', 'aria-label': t().nvAiKey });
+      const done = msg => { panel.classList.remove('up'); aiBtn.setAttribute('aria-pressed', String(aiOn())); if (msg) toast(msg); };
+      panel.replaceChildren(...[
+        el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvAiTitle), el('button', { class: 'x', 'aria-label': t().close, onclick: () => panel.classList.remove('up') }, '✕')),
+        el('p', { class: 'muted' }, aiOn() ? t().nvAiOn : t().nvAiOff),
+        el('label', { class: 'field' }, el('span', {}, t().nvAiKey), input),
+        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => {
+          const k = input.value.trim();
+          if (!/^sk-ant-\S{20,}$/.test(k)) { toast(t().nvAiKeyBad); return; }
+          lsSet(AI_KEY, k); done(t().nvAiSaved);
+        } }, t().nvAiSave)),
+        aiOn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { lsSet(AI_KEY, null); done(t().nvAiRemoved); } }, t().nvAiRemove)),
+        el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { aiForget(); done(t().nvAiForgot); } }, t().nvAiForget)),
+        el('p', { class: 'fine' }, t().nvAiPrivacy)].filter(Boolean));
+      panel.classList.add('up');
+    };
+    const aiBtn = el('button', { class: 'nvround nvai', 'aria-pressed': String(aiOn()), 'aria-label': t().nvAiTitle, onclick: aiPanel }, 'IA');
+    const closeStage = () => { stop(); hush(); stage.close(); };
+    stage.addEventListener('close', () => { stop(); stopBreath(); if (nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice); stage.remove(); nuvemSync(); });
     stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
     const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
     stage.append(el('div', { class: 'nvsky' },
-      el('div', { class: 'nvtop' }, voiceBtn, el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
-      el('div', { class: 'nvscene' }, bubble, bigBtn, heard),
+      el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, voiceBtn, nuvemTest ? aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
+      el('div', { class: 'nvscene' }, bubble, bigBtn, heard, aiNote),
       el('div', { class: 'nvcontrols' }, SR ? micBtn : null, typeForm,
         el('button', { class: 'linkish nvwrite', onclick: () => { typeForm.hidden = !typeForm.hidden; if (!typeForm.hidden) typeInput.focus(); } }, t().nvWrite),
+        voicePick,
         el('p', { class: 'fine' }, SR ? t().nvPrivacy : t().nvNoMic)),
       panel));
     document.body.append(stage); stage.showModal();
-    // Cumprimento: à noite meio a dormir; de dia pergunta pela refeição da hora (ou pela mãe, se já está registada).
-    const m = mealNow(), label = t().meals[m].toLowerCase(), done = state.log.some(e => e.date === todayIso() && e.meal === m);
+    // Cumprimento: pergunta primeiro pela mãe, conforme a hora; à noite, meio a dormir. Por baixo fica a dica do que pode dizer.
+    const hour = new Date().getHours(), G = NV.PHRASES.greet;
+    heard.textContent = t().nvHint;
     if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => say(NV.PHRASES.greetNight, 'idle'), 700); }
-    else say(done ? NV.PHRASES.greetDone(label) : NV.PHRASES.greetMeal(label), 'idle');
+    else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
     if (!SR) typeForm.hidden = false;
   };
 
@@ -1867,7 +2064,7 @@
           sheetHead('', t().clearData), el('p', { style: 'margin-top:10px' }, t().confirmClear),
           el('div', { class: 'btnrow' },
             el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
-            el('button', { class: 'danger', onclick: () => { state.babies.forEach(b => b.journal.forEach(dropMedia)); state = clean({ lang: state.lang, onboarded: true }); save(); closeSheet(); render(); } }, t().clearData))
+            el('button', { class: 'danger', onclick: () => { state.babies.forEach(b => b.journal.forEach(dropMedia)); state = clean({ lang: state.lang, onboarded: true }); save(); aiForget(); lsSet(AI_KEY, null); closeSheet(); render(); } }, t().clearData))
         ) }, t().clearData))),
       el('div', { class: 'card' }, el('h2', { onclick: nuvemTap }, t().aboutTitle),
         el('p', { class: 'muted' }, t().aboutText),
