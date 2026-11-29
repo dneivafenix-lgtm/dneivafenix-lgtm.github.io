@@ -1409,17 +1409,40 @@
     if (ms) node.moodT = setTimeout(() => { node.dataset.mood = nightNow() ? 'sleep' : 'idle'; }, ms);
   };
   // Fala: põe o boneco a mexer a boca enquanto fala (com voz, até acabar; sem voz, pelo tamanho da frase).
+  // Voz: a do próprio telemóvel. Para soar calma e não a robô, escolhe a melhor voz portuguesa instalada (as
+  // «melhoradas» ou «naturais» primeiro), fala devagar, num tom suave, e frase a frase, com uma pausa entre elas.
   const nuvemVoiceOk = () => !!window.speechSynthesis;
+  const VOICE_KEY = 'pn-nuvem-voice';
+  if (nuvemVoiceOk()) { try { speechSynthesis.getVoices(); } catch { /* as vozes carregam quando o browser quiser */ } }
+  const ptVoices = () => {
+    const all = speechSynthesis.getVoices(), pt = all.filter(v => /^pt[-_]PT/i.test(v.lang));
+    const score = v => {
+      const n = (v.name + ' ' + v.voiceURI).toLowerCase();
+      return (/premium|natural|neural/.test(n) ? 40 : 0) + (/enhanced|melhorad|siri/.test(n) ? 30 : 0) + (/compact|espeak/.test(n) ? -20 : 0) +
+        (/joana|catarina|fernanda|raquel|in[eê]s/.test(n) ? 10 : 0) + (/joaquim|duarte/.test(n) ? -5 : 0);
+    };
+    return (pt.length ? pt : all.filter(v => /^pt/i.test(v.lang))).slice().sort((x, y) => score(y) - score(x));
+  };
+  const nuvemVoice = () => { const list = ptVoices(), saved = lsGet(VOICE_KEY); return list.find(v => v.voiceURI === saved) || list[0] || null; };
+  // Diz o texto frase a frase. soft = tom de consolo, ainda mais devagar. Chama done quando acaba (ou se falhar).
+  const sayAloud = (text, soft, done) => {
+    speechSynthesis.cancel();
+    const v = nuvemVoice(), parts = (String(text).match(/[^.!?…]+[.!?…]*/g) || [text]).map(x => x.trim()).filter(Boolean);
+    let ended = false; const end = () => { if (!ended) { ended = true; if (done) done(); } };
+    parts.forEach((part, i) => {
+      const u = new SpeechSynthesisUtterance(part);
+      u.lang = v ? v.lang : 'pt-PT'; if (v) u.voice = v;
+      u.rate = soft ? 0.84 : 0.9; u.pitch = soft ? 0.98 : 1.04; u.volume = 1;
+      u.onerror = end; if (i === parts.length - 1) u.onend = end;
+      speechSynthesis.speak(u);
+    });
+  };
   const speak = (node, text, after) => {
     setMood(node, 'talk');
     node.dataset.tone = after === 'care' ? 'care' : ''; // a consolar fala com a cara meiga, sem o sorriso aberto
     const gen = node.gen, done = () => { if (node.gen === gen) setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); };
     if (state.nuvemVoice && nuvemVoiceOk()) {
-      try {
-        speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices().find(x => /^pt[-_]PT/i.test(x.lang));
-        u.lang = 'pt-PT'; if (v) u.voice = v; u.pitch = 1.15; u.onend = done; u.onerror = done; speechSynthesis.speak(u); return;
-      } catch { /* sem voz: segue em baixo */ }
+      try { sayAloud(text, after === 'care', done); return; } catch { /* sem voz: segue em baixo */ }
     }
     node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35));
   };
@@ -1692,9 +1715,23 @@
     const typeInput = el('input', { type: 'text', maxLength: 400, placeholder: t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite });
     const typeForm = el('form', { class: 'nvtype', hidden: true, onsubmit: e => { e.preventDefault(); const v = typeInput.value; typeInput.value = ''; understand(v); } },
       typeInput, el('button', { class: 'primary small', type: 'submit' }, t().nvSend));
+    // Escolher a voz: percorre as vozes portuguesas do telemóvel e diz uma frase de amostra com cada uma.
+    const voicePick = el('button', { class: 'linkish nvwrite', hidden: true, onclick: () => {
+      const list = ptVoices(); if (list.length < 2) return;
+      const next = list[(list.indexOf(nuvemVoice()) + 1) % list.length];
+      lsSet(VOICE_KEY, next.voiceURI); syncVoice(); say(t().nvVoiceSample, 'idle');
+    } });
+    const syncVoice = () => {
+      const list = nuvemVoiceOk() ? ptVoices() : [], v = list.length ? nuvemVoice() : null;
+      voicePick.hidden = !state.nuvemVoice || list.length < 2;
+      if (v) voicePick.textContent = t().nvVoicePick(v.name.replace(/\s*\(.*?\)\s*/g, ' ').trim());
+    };
     const voiceBtn = nuvemVoiceOk() ? el('button', { class: 'nvround', 'aria-pressed': String(!!state.nuvemVoice), 'aria-label': t().nvVoice, onclick: e => {
-      state.nuvemVoice = !state.nuvemVoice; save(); e.currentTarget.setAttribute('aria-pressed', String(state.nuvemVoice)); if (!state.nuvemVoice) speechSynthesis.cancel();
+      state.nuvemVoice = !state.nuvemVoice; save(); e.currentTarget.setAttribute('aria-pressed', String(state.nuvemVoice));
+      if (state.nuvemVoice) say(t().nvVoiceSample, 'idle'); else speechSynthesis.cancel();
+      syncVoice();
     } }, icon('sound', 20)) : el('span', {});
+    if (nuvemVoiceOk()) { syncVoice(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', syncVoice); }
     const aiNote = el('p', { class: 'fine nvainote', 'aria-live': 'polite' });
     // Painel de teste: colar a chave da API do Claude, desligar e apagar a memória da nuvem.
     const aiPanel = () => {
@@ -1716,7 +1753,7 @@
     };
     const aiBtn = el('button', { class: 'nvround nvai', 'aria-pressed': String(aiOn()), 'aria-label': t().nvAiTitle, onclick: aiPanel }, 'IA');
     const closeStage = () => { stop(); if (window.speechSynthesis) speechSynthesis.cancel(); stage.close(); };
-    stage.addEventListener('close', () => { stop(); stopBreath(); stage.remove(); nuvemSync(); });
+    stage.addEventListener('close', () => { stop(); stopBreath(); if (nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice); stage.remove(); nuvemSync(); });
     stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
     const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
     stage.append(el('div', { class: 'nvsky' },
@@ -1724,6 +1761,7 @@
       el('div', { class: 'nvscene' }, bubble, bigBtn, heard, aiNote),
       el('div', { class: 'nvcontrols' }, SR ? micBtn : null, typeForm,
         el('button', { class: 'linkish nvwrite', onclick: () => { typeForm.hidden = !typeForm.hidden; if (!typeForm.hidden) typeInput.focus(); } }, t().nvWrite),
+        voicePick,
         el('p', { class: 'fine' }, SR ? t().nvPrivacy : t().nvNoMic)),
       panel));
     document.body.append(stage); stage.showModal();
