@@ -886,19 +886,19 @@ Object.assign(window.DiaryI18n.fr, { launchBadge: 'Prix de lancement', perYearFi
   subBuy: "S'abonner", trialNote: n => `Commence par ${n} jours gratuits.` });
 
 // Conta (conta de cliente da loja).
-Object.assign(window.DiaryI18n.pt, { accTitle: 'Conta', accLead: 'Entra com a tua conta da loja Petit Nuvem para ativares o Premium neste dispositivo. Recebes um código por email, sem palavra-passe.',
+Object.assign(window.DiaryI18n.pt, { accTitle: 'Conta', accLead: 'Entra com a tua conta da loja Petit Nuvem. Recebes um código por email, sem palavra-passe.',
   accSignIn: 'Entrar ou criar conta', accSignOut: 'Sair', accAs: e => `Sessão iniciada: ${e}`, accPremiumUntil: d => `Premium ativo até ${d}.`, accNoPremium: 'Esta conta ainda não tem o Premium.',
   accRefresh: 'Atualizar', accFail: 'Não foi possível iniciar sessão. Tenta de novo.', accChecked: 'Conta atualizada.', accOffline: 'Não foi possível confirmar a conta. Verifica a ligação.',
   accSignedIn: 'Sessão iniciada.', accPremiumOn: 'Sessão iniciada. O Premium está ativo.', accBuyHint: 'O Premium compra-se na loja Petit Nuvem. Depois, entra na app com o mesmo email da compra.', accHave: 'Já comprei: entrar' });
-Object.assign(window.DiaryI18n.en, { accTitle: 'Account', accLead: 'Sign in with your Petit Nuvem shop account to activate Premium on this device. You get a code by email, no password.',
+Object.assign(window.DiaryI18n.en, { accTitle: 'Account', accLead: 'Sign in with your Petit Nuvem shop account. You get a code by email, no password.',
   accSignIn: 'Sign in or create an account', accSignOut: 'Sign out', accAs: e => `Signed in: ${e}`, accPremiumUntil: d => `Premium active until ${d}.`, accNoPremium: 'This account does not have Premium yet.',
   accRefresh: 'Refresh', accFail: 'Could not sign in. Please try again.', accChecked: 'Account updated.', accOffline: 'Could not check the account. Check your connection.',
   accSignedIn: 'Signed in.', accPremiumOn: 'Signed in. Premium is active.', accBuyHint: 'Premium is bought in the Petit Nuvem shop. Then sign in to the app with the same email you used to buy.', accHave: 'Already bought: sign in' });
-Object.assign(window.DiaryI18n.es, { accTitle: 'Cuenta', accLead: 'Entra con tu cuenta de la tienda Petit Nuvem para activar Premium en este dispositivo. Recibes un código por correo, sin contraseña.',
+Object.assign(window.DiaryI18n.es, { accTitle: 'Cuenta', accLead: 'Entra con tu cuenta de la tienda Petit Nuvem. Recibes un código por correo, sin contraseña.',
   accSignIn: 'Entrar o crear cuenta', accSignOut: 'Salir', accAs: e => `Sesión iniciada: ${e}`, accPremiumUntil: d => `Premium activo hasta el ${d}.`, accNoPremium: 'Esta cuenta todavía no tiene Premium.',
   accRefresh: 'Actualizar', accFail: 'No se pudo iniciar sesión. Inténtalo de nuevo.', accChecked: 'Cuenta actualizada.', accOffline: 'No se pudo comprobar la cuenta. Revisa la conexión.',
   accSignedIn: 'Sesión iniciada.', accPremiumOn: 'Sesión iniciada. Premium está activo.', accBuyHint: 'Premium se compra en la tienda Petit Nuvem. Después, entra en la app con el mismo correo de la compra.', accHave: 'Ya lo compré: entrar' });
-Object.assign(window.DiaryI18n.fr, { accTitle: 'Compte', accLead: 'Connectez-vous avec votre compte de la boutique Petit Nuvem pour activer Premium sur cet appareil. Vous recevez un code par e-mail, sans mot de passe.',
+Object.assign(window.DiaryI18n.fr, { accTitle: 'Compte', accLead: 'Connectez-vous avec votre compte de la boutique Petit Nuvem. Vous recevez un code par e-mail, sans mot de passe.',
   accSignIn: 'Se connecter ou créer un compte', accSignOut: 'Se déconnecter', accAs: e => `Connecté : ${e}`, accPremiumUntil: d => `Premium actif jusqu'au ${d}.`, accNoPremium: "Ce compte n'a pas encore Premium.",
   accRefresh: 'Actualiser', accFail: 'Connexion impossible. Veuillez réessayer.', accChecked: 'Compte mis à jour.', accOffline: 'Impossible de vérifier le compte. Vérifiez la connexion.',
   accSignedIn: 'Connecté.', accPremiumOn: 'Connecté. Premium est actif.', accBuyHint: "Premium s'achète dans la boutique Petit Nuvem. Connectez-vous ensuite à l'app avec le même e-mail que pour l'achat.", accHave: "Déjà acheté : se connecter" });
@@ -914,19 +914,19 @@ Object.assign(window.DiaryI18n.fr, { launchLine: p => `${p} (prix de lancement)`
   oneYear: "Un seul paiement pour un an de Premium.", subBuy: 'Acheter Premium', renewNone: "Pas de renouvellement automatique : vous payez une fois et, au bout d'un an, vous décidez de continuer ou non." });
 
 // Passo «Cria a tua conta», dicas por email e lembrete.
-Object.assign(window.DiaryI18n.pt, { accStepTitle: 'Cria a tua conta', accStepLead: 'Com conta, ativas o Premium neste dispositivo e, se quiseres, recebes por email dicas sobre a alimentação do bebé. É a mesma conta da loja Petit Nuvem.',
+Object.assign(window.DiaryI18n.pt, { accStepTitle: 'Cria a tua conta', accStepLead: 'É a mesma conta da loja Petit Nuvem. Se quiseres, recebes por email dicas sobre a alimentação do bebé.',
   accSkip: 'Continuar sem conta', accLater: 'Agora não', newsLabel: 'Quero receber dicas e novidades da Petit Nuvem por email', newsNote: 'Opcional. Podes deixar de receber quando quiseres.',
   newsOn: 'Vais receber as dicas e novidades por email.', newsOff: 'Deixaste de receber os emails.', newsFail: 'Não foi possível guardar a tua escolha. Tenta mais tarde.',
   obPrivacy: 'Sem publicidade. A conta é opcional e os registos ficam apenas neste dispositivo.' });
-Object.assign(window.DiaryI18n.en, { accStepTitle: 'Create your account', accStepLead: "With an account you activate Premium on this device and, if you like, get tips about your baby's food by email. It is the same account as the Petit Nuvem shop.",
+Object.assign(window.DiaryI18n.en, { accStepTitle: 'Create your account', accStepLead: "It is the same account as the Petit Nuvem shop. If you like, you get tips about your baby's food by email.",
   accSkip: 'Continue without an account', accLater: 'Not now', newsLabel: 'I want to receive tips and news from Petit Nuvem by email', newsNote: 'Optional. You can stop receiving them whenever you like.',
   newsOn: 'You will receive tips and news by email.', newsOff: 'You will no longer receive the emails.', newsFail: 'Your choice could not be saved. Please try again later.',
   obPrivacy: 'No ads. The account is optional and your records stay on this device only.' });
-Object.assign(window.DiaryI18n.es, { accStepTitle: 'Crea tu cuenta', accStepLead: 'Con cuenta, activas Premium en este dispositivo y, si quieres, recibes por correo consejos sobre la alimentación del bebé. Es la misma cuenta de la tienda Petit Nuvem.',
+Object.assign(window.DiaryI18n.es, { accStepTitle: 'Crea tu cuenta', accStepLead: 'Es la misma cuenta de la tienda Petit Nuvem. Si quieres, recibes por correo consejos sobre la alimentación del bebé.',
   accSkip: 'Continuar sin cuenta', accLater: 'Ahora no', newsLabel: 'Quiero recibir consejos y novedades de Petit Nuvem por correo', newsNote: 'Opcional. Puedes dejar de recibirlos cuando quieras.',
   newsOn: 'Recibirás los consejos y novedades por correo.', newsOff: 'Has dejado de recibir los correos.', newsFail: 'No se pudo guardar tu elección. Inténtalo más tarde.',
   obPrivacy: 'Sin publicidad. La cuenta es opcional y los registros se quedan solo en este dispositivo.' });
-Object.assign(window.DiaryI18n.fr, { accStepTitle: 'Créez votre compte', accStepLead: "Avec un compte, vous activez Premium sur cet appareil et, si vous le souhaitez, vous recevez par e-mail des conseils sur l'alimentation de bébé. C'est le même compte que celui de la boutique Petit Nuvem.",
+Object.assign(window.DiaryI18n.fr, { accStepTitle: 'Créez votre compte', accStepLead: "C'est le même compte que celui de la boutique Petit Nuvem. Si vous le souhaitez, vous recevez par e-mail des conseils sur l'alimentation de bébé.",
   accSkip: 'Continuer sans compte', accLater: 'Pas maintenant', newsLabel: 'Je souhaite recevoir les conseils et les nouveautés de Petit Nuvem par e-mail', newsNote: 'Facultatif. Vous pouvez vous désinscrire à tout moment.',
   newsOn: 'Vous recevrez les conseils et les nouveautés par e-mail.', newsOff: 'Vous ne recevrez plus les e-mails.', newsFail: "Votre choix n'a pas pu être enregistré. Réessayez plus tard.",
   obPrivacy: 'Sans publicité. Le compte est facultatif et vos notes restent sur cet appareil.' });
