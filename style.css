@@ -65,6 +65,11 @@ main{max-width:680px;margin:auto;padding:16px 20px 28px;outline:none;display:fle
 .obmake{display:flex;flex-direction:column;align-items:center;gap:22px;text-align:center;padding:12vh 0 0}
 .obmake .points{align-self:stretch;text-align:left}
 .obmake .points li{opacity:0;animation:obin .45s ease forwards}
+.obhost{width:84px;height:80px;margin:0 0 4px;flex:none}
+.obhost.big{width:150px;height:142px;margin:0 auto}
+.nvempty{display:flex;align-items:center;gap:12px;padding:10px 0}
+.nvemptyart{width:64px;height:60px;flex:none}
+.nvempty p{margin:0}
 .obspin{width:54px;height:54px;border-radius:50%;border:5px solid var(--track);border-top-color:var(--brand);animation:obspin .9s linear infinite}
 @keyframes obspin{to{transform:rotate(360deg)}}
 @keyframes obin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}

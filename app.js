@@ -242,6 +242,8 @@
     el('h2', {}, title),
     el('button', { class: 'x', 'aria-label': t().close, onclick: closeSheet }, '✕'));
 
+  // Ecrã vazio: a nuvem, pequena, ao lado da mensagem.
+  const emptyNote = text => { const n = nuvemArt(); n.dataset.mood = 'care'; return el('div', { class: 'nvempty' }, el('span', { class: 'nvemptyart', 'aria-hidden': 'true' }, n), el('p', { class: 'muted' }, text)); };
   const likeLabel = v => v === 1 ? t().liked : v === 0 ? t().neutral : v === -1 ? t().disliked : '';
 
   const foodInfo = food => [
@@ -450,7 +452,7 @@
         foodArt(x, 'pthumb'),
         el('span', { class: 'pname' }, fname(x), !fav(x) && el('span', { class: 'pfav', 'aria-hidden': 'true' }, icon('heart', 14)), countFor(x.id) ? null : el('span', { class: 'newtag' }, t().newTag)),
         x.allergen && el('span', { class: 'palg' }, el('i', {}), t().allergenShort),
-        el('span', { class: 'pbox', 'aria-hidden': 'true' }, icon('check', 16)))) : [el('p', { class: 'muted' }, t().noResults)]));
+        el('span', { class: 'pbox', 'aria-hidden': 'true' }, icon('check', 16)))) : [emptyNote(t().noResults)]));
     };
     const input = el('input', { class: 'search', type: 'search', 'aria-label': t().search, oninput: e => { q = e.target.value; fill(); } });
     const recent = recentFoods(date);
@@ -2022,7 +2024,7 @@
         el('div', { class: 'tiles' }, favs.map(foodTile))));
       const found = q && hasRecipes() ? R.list.filter(r => rx(r).t.toLowerCase().includes(q)).slice(0, 12) : [];
       if (found.length) rows.push(el('h3', { class: 'sub' }, t().tabRecipes), el('div', { class: 'rlist' }, found.map(recipeRow)));
-      box.replaceChildren(...(rows.length ? rows : [el('p', { class: 'muted' }, t().noResults)]));
+      box.replaceChildren(...(rows.length ? rows : [emptyNote(t().noResults)]));
     };
     fill();
     return [
@@ -2200,6 +2202,8 @@
     const nav = (nextLabel, onNext, disabled) => el('div', { class: 'obnav' },
       obStep > 0 ? el('button', { class: 'ghost', onclick: () => go(obStep === 6 ? -2 : -1) }, t().back) : null,
       el('button', { class: 'primary', disabled: !!disabled, onclick: onNext || (() => go(1)) }, nextLabel || t().next));
+    // A nuvem acompanha o arranque: pequena ao lado das perguntas, maior enquanto «cria o plano».
+    const host = (mood, cls) => { const n = nuvemArt(); n.dataset.mood = mood || 'idle'; return el('div', { class: 'obhost ' + (cls || ''), 'aria-hidden': 'true' }, n); };
     let body;
     if (obStep === 0) body = [
       el('img', { class: 'obart', src: 'img/diario.jpg', alt: '', width: 960, height: 640 }),
@@ -2207,24 +2211,24 @@
       nav(t().obYes),
       el('ul', { class: 'points' }, t().obPoints.map(x => el('li', {}, icon('check', 16), el('span', {}, x))))];
     else if (obStep === 1) body = [
-      el('h1', {}, t().obQ1), el('p', { class: 'lead' }, t().obQ1Hint),
+      host('idle'), el('h1', {}, t().obQ1), el('p', { class: 'lead' }, t().obQ1Hint),
       el('div', { class: 'obopts' }, GOALS.map(g => el('button', { class: 'obopt', 'aria-pressed': String(state.goals.includes(g)), onclick: ev => {
         state.goals = state.goals.includes(g) ? state.goals.filter(x => x !== g) : [...state.goals, g];
         ev.currentTarget.setAttribute('aria-pressed', String(state.goals.includes(g))); save();
       } }, el('span', {}, el('b', {}, t().goals[g][0]), el('span', { class: 'muted' }, t().goals[g][1])), el('span', { class: 'obtick', 'aria-hidden': 'true' }, icon('check', 16))))),
       nav()];
     else if (obStep === 2) body = [
-      el('h1', {}, t().obQ2), el('p', { class: 'lead' }, t().obQ2Hint),
+      host('listen'), el('h1', {}, t().obQ2), el('p', { class: 'lead' }, t().obQ2Hint),
       el('div', { class: 'obopts' }, [[true, t().yes], [false, t().notYet]].map(([v, label]) => el('button', { class: 'obopt big', 'aria-pressed': String(state.started === v),
         onclick: () => { state.started = v; go(1); } }, el('span', {}, el('b', {}, label)), el('span', { class: 'obtick', 'aria-hidden': 'true' }, icon('check', 16))))),
       nav(t().next, null, state.started === null)];
     else if (obStep === 3) body = [
-      el('h1', {}, t().obQm), el('p', { class: 'lead' }, t().obQmHint),
+      host('idle'), el('h1', {}, t().obQm), el('p', { class: 'lead' }, t().obQmHint),
       el('div', { class: 'obopts' }, METHODS.map(m => el('button', { class: 'obopt', 'aria-pressed': String(state.baby.method === m),
         onclick: () => { state.baby.method = m; go(1); } }, el('span', {}, el('b', {}, t().methods[m][0]), el('span', { class: 'muted' }, t().methods[m][1])), el('span', { class: 'obtick', 'aria-hidden': 'true' }, icon('check', 16))))),
       nav(t().next, null, !state.baby.method)];
     else if (obStep === 4) body = [
-      el('h1', {}, t().obQ3), el('p', { class: 'lead' }, t().obQ3Hint),
+      host('care'), el('h1', {}, t().obQ3), el('p', { class: 'lead' }, t().obQ3Hint),
       el('div', { class: 'card' },
         el('label', { class: 'field' }, t().babyName, el('input', { type: 'text', maxLength: 40, value: state.baby.name, autocomplete: 'off',
           oninput: e => { state.baby.name = e.target.value.trim(); save(); } })),
@@ -2235,7 +2239,7 @@
       // Pausa curta "a criar o plano": avança sozinha para o plano pronto.
       obTimer = setTimeout(() => { if (!state.onboarded && obStep === 5) go(1); }, 2600);
       body = [el('div', { class: 'obmake', role: 'status' },
-        el('div', { class: 'obspin', 'aria-hidden': 'true' }),
+        host('think', 'big'),
         el('h1', {}, t().obMaking(state.baby.name)),
         el('ul', { class: 'points' }, t().obMakingSteps.map((x, i) => el('li', { style: `animation-delay:${i * .7}s` }, icon('check', 16), el('span', {}, x)))))];
     }
@@ -2244,7 +2248,7 @@
       const P = buildPath(), w1 = P.weeks[0] || [];
       const wa = P.weeks.findIndex(w => w.some(x => x.allergen)), fa = wa < 0 ? null : P.weeks[wa].find(x => x.allergen);
       body = [
-        el('h1', {}, t().obPlanTitle(state.baby.name)), el('p', { class: 'lead' }, t().obPlanLead(w1.length)),
+        host('happy'), el('h1', {}, t().obPlanTitle(state.baby.name)), el('p', { class: 'lead' }, t().obPlanLead(w1.length)),
         el('div', { class: 'card' }, el('ol', { class: 'obplan' }, w1.map(x => el('li', {}, fname(x)))),
           fa && el('p', { class: 'info', style: 'margin-top:12px' }, t().obPlanAlg(wa + 1, t().allergenName[fa.allergen]))),
         el('p', { class: 'fine' }, t().obPlanFine),
@@ -2263,7 +2267,7 @@
     else {
       const start = nav(t().obStart, () => { state.onboarded = true; if (!state.since) state.since = todayIso(); obStep = 0; save(); render(); window.scrollTo(0, 0); }, true);
       body = [
-        el('h1', {}, t().obQ4),
+        host('idle'), el('h1', {}, t().obQ4),
         el('div', { class: 'card' }, el('p', { class: 'muted' }, t().disclaimer),
           el('label', { class: 'check' }, el('input', { type: 'checkbox', onchange: e => { start.querySelector('.primary').disabled = !e.target.checked; } }), t().obAccept)),
         el('p', { class: 'fine' }, t().obPrivacy), legalLinks(), start];
@@ -2379,7 +2383,14 @@
     const cloud = (cx, cy, k, a) => { x.save(); x.globalAlpha = a; x.fillStyle = '#fff'; x.beginPath();
       [[0, 0, 70], [-75, 20, 50], [80, 18, 55], [-30, -40, 55], [40, -35, 50]].forEach(([dx, dy, r]) => { x.moveTo(cx + dx * k + r * k, cy + dy * k); x.arc(cx + dx * k, cy + dy * k, r * k, 0, Math.PI * 2); });
       x.fill(); x.restore(); };
-    cloud(170, 210, 1.3, 1); cloud(900, 330, 1, .9); cloud(860, 1130, 1.2, .9); cloud(200, 1180, .8, .8);
+    cloud(900, 330, 1, .9); cloud(860, 1130, 1.2, .9); cloud(200, 1180, .8, .8);
+    // A nuvem da app, contente, no topo (corpo + cara, como no ecrã). Se as imagens falharem, o certificado sai sem ela.
+    try {
+      const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+      const [body, face] = await Promise.all([load('img/nuvem.webp'), load('img/nuvem-happy.webp')]);
+      const w = 250, h = w * body.height / body.width, bx = (W - w) / 2, by = 80;
+      x.drawImage(body, bx, by, w, h); x.drawImage(face, bx + w * .1599, by + h * .2909, w * .635, w * .635 * face.height / face.width);
+    } catch { cloud(W / 2, 200, 1.2, 1); }
     x.strokeStyle = '#d9c6b8'; x.lineWidth = 4; x.setLineDash([14, 12]); x.strokeRect(60, 60, W - 120, H - 120); x.setLineDash([]);
     x.textAlign = 'center'; x.fillStyle = '#a8552e'; x.font = '700 34px Manrope'; x.fillText(t().certKicker.toUpperCase(), W / 2, 360);
     x.fillStyle = '#3b2e28'; x.font = '800 260px Manrope'; x.fillText(String(m), W / 2, 640);
