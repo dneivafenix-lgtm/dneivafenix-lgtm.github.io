@@ -1017,3 +1017,27 @@ Object.assign(window.DiaryI18n.es, { storyShare: 'Compartir en stories', storyMa
 Object.assign(window.DiaryI18n.fr, { storyShare: 'Partager en story', storyMarco: 'Nouvelle étape', storyKicker: 'A déjà goûté', storyLine: n => n === 1 ? 'premier aliment !' : 'aliments différents',
   storyInvite: h => `Partagez-la en story et identifiez ${h} : nous adorons voir les découvertes de votre bébé 💛`, storyText: h => `Les découvertes de mon bébé avec Petit Nuvem 💛 ${h}`,
   storySaved: 'Image enregistrée. Ouvrez Instagram et publiez-la en story.' });
+Object.assign(window.DiaryI18n.pt, { weekKicker: 'Resumo da semana', weekTitle: 'A semana do bebé', weekOf: n => `A semana de ${n}`, weekSee: 'Ver a semana', weekLast: 'Ver os últimos 7 dias',
+  weekTease: n => n === 0 ? 'Uma semana a repetir o que já conhece. Vem ver o resumo.' : n === 1 ? 'Esta semana houve 1 alimento novo. Vem ver o resumo.' : `Esta semana houve ${n} alimentos novos. Vem ver o resumo.`,
+  weekNew: n => n === 1 ? 'alimento novo' : 'alimentos novos', weekNewTitle: 'Provou pela primeira vez', weekFav: 'O preferido da semana', weekAllergens: 'Alergénios introduzidos', weekMarcos: 'Marcos',
+  weekStoryLine: n => n === 1 ? 'alimento novo' : 'alimentos novos', weekStoryFav: f => `Preferido da semana: ${f.toLowerCase()}`,
+  weekRepeat: 'Esta semana foi de repetir o que já conhece, e isso também é aprender. Para a semana há mais.',
+  weekPhrases: ['Mais uma semana de descobertas. Tu fizeste isto acontecer 💛', 'Cada alimento novo foi um bocadinho de coragem, dele e tua.', 'Nem todas as refeições correram bem, e está tudo bem. O que conta é continuar.', 'Uma semana de cada vez. Estás a fazer um trabalho bonito.', 'Olha para tudo o que provaram juntos esta semana. Podes ter orgulho.'] });
+Object.assign(window.DiaryI18n.en, { weekKicker: 'Weekly summary', weekTitle: 'Baby’s week', weekOf: n => `${n}’s week`, weekSee: 'See the week', weekLast: 'See the last 7 days',
+  weekTease: n => n === 0 ? 'A week of familiar foods. Come and see the summary.' : n === 1 ? 'There was 1 new food this week. Come and see the summary.' : `There were ${n} new foods this week. Come and see the summary.`,
+  weekNew: n => n === 1 ? 'new food' : 'new foods', weekNewTitle: 'Tried for the first time', weekFav: 'Favourite of the week', weekAllergens: 'Allergens introduced', weekMarcos: 'Milestones',
+  weekStoryLine: n => n === 1 ? 'new food' : 'new foods', weekStoryFav: f => `Favourite this week: ${f.toLowerCase()}`,
+  weekRepeat: 'This week was about familiar foods, and that is learning too. More next week.',
+  weekPhrases: ['Another week of discoveries. You made it happen 💛', 'Every new food took a little courage, theirs and yours.', 'Not every meal went well, and that is fine. What matters is carrying on.', 'One week at a time. You are doing a lovely job.', 'Look at everything you tried together this week. Be proud.'] });
+Object.assign(window.DiaryI18n.es, { weekKicker: 'Resumen semanal', weekTitle: 'La semana del bebé', weekOf: n => `La semana de ${n}`, weekSee: 'Ver la semana', weekLast: 'Ver los últimos 7 días',
+  weekTease: n => n === 0 ? 'Una semana repitiendo lo que ya conoce. Ven a ver el resumen.' : n === 1 ? 'Esta semana hubo 1 alimento nuevo. Ven a ver el resumen.' : `Esta semana hubo ${n} alimentos nuevos. Ven a ver el resumen.`,
+  weekNew: n => n === 1 ? 'alimento nuevo' : 'alimentos nuevos', weekNewTitle: 'Probó por primera vez', weekFav: 'El favorito de la semana', weekAllergens: 'Alérgenos introducidos', weekMarcos: 'Hitos',
+  weekStoryLine: n => n === 1 ? 'alimento nuevo' : 'alimentos nuevos', weekStoryFav: f => `Favorito de la semana: ${f.toLowerCase()}`,
+  weekRepeat: 'Esta semana fue de repetir lo que ya conoce, y eso también es aprender. La próxima habrá más.',
+  weekPhrases: ['Otra semana de descubrimientos. Tú lo has hecho posible 💛', 'Cada alimento nuevo fue un poco de valentía, suya y tuya.', 'No todas las comidas salieron bien, y no pasa nada. Lo que cuenta es seguir.', 'Una semana cada vez. Estás haciendo un trabajo precioso.', 'Mira todo lo que habéis probado juntos esta semana. Puedes estar orgullosa.'] });
+Object.assign(window.DiaryI18n.fr, { weekKicker: 'Résumé de la semaine', weekTitle: 'La semaine de bébé', weekOf: n => `La semaine de ${n}`, weekSee: 'Voir la semaine', weekLast: 'Voir les 7 derniers jours',
+  weekTease: n => n === 0 ? 'Une semaine d’aliments déjà connus. Venez voir le résumé.' : n === 1 ? 'Cette semaine, 1 nouvel aliment. Venez voir le résumé.' : `Cette semaine, ${n} nouveaux aliments. Venez voir le résumé.`,
+  weekNew: n => n === 1 ? 'nouvel aliment' : 'nouveaux aliments', weekNewTitle: 'Goûté pour la première fois', weekFav: 'Le préféré de la semaine', weekAllergens: 'Allergènes introduits', weekMarcos: 'Étapes',
+  weekStoryLine: n => n === 1 ? 'nouvel aliment' : 'nouveaux aliments', weekStoryFav: f => `Préféré de la semaine : ${f.toLowerCase()}`,
+  weekRepeat: 'Cette semaine, on a répété les aliments connus, et c’est aussi apprendre. La semaine prochaine, il y en aura d’autres.',
+  weekPhrases: ['Encore une semaine de découvertes. C’est grâce à vous 💛', 'Chaque nouvel aliment a demandé un peu de courage, le sien et le vôtre.', 'Tous les repas ne se sont pas bien passés, et ce n’est pas grave. L’important, c’est de continuer.', 'Une semaine à la fois. Vous faites un très beau travail.', 'Regardez tout ce que vous avez goûté ensemble cette semaine. Soyez fière.'] });

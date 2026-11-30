@@ -2057,6 +2057,51 @@
   };
   const inviteRow = from => el('button', { class: 'rowlink', onclick: () => invite(from) }, icon('share', 22),
     el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, t().inviteTitle), el('span', { class: 'muted' }, t().inviteLead)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
+  // A semana do bebé: ao domingo (e à segunda, para quem não abriu ao domingo), um resumo dos últimos 7 dias:
+  // alimentos novos, o preferido, alergénios novos, marcos e uma frase para a mãe, com imagem para as stories.
+  const WEEK_SEEN = 'pn-week-seen';
+  const weekEnd = () => { const d = parse(todayIso()); if (d.getDay() === 1) d.setDate(d.getDate() - 1); return d.getDay() === 0 ? iso(d) : ''; };
+  const weekSummary = end => {
+    const d = parse(end); d.setDate(d.getDate() - 6); const from = iso(d);
+    const inWeek = state.log.filter(e => e.date >= from && e.date <= end);
+    const first = new Map(); for (const e of state.log) if (!first.has(e.food) || e.date < first.get(e.food)) first.set(e.food, e.date);
+    const newFoods = [...first].filter(([, dt]) => dt >= from && dt <= end).map(([id]) => F.byId.get(id)).filter(Boolean);
+    const likes = new Map(); for (const e of inWeek) if (e.like === 1) likes.set(e.food, (likes.get(e.food) || 0) + 1);
+    const favId = [...likes].sort((a, b) => b[1] - a[1]).find(([, n]) => n >= 2); // preferido: o que gostou pelo menos 2 vezes
+    const before = new Set(state.log.filter(e => e.date < from).map(e => e.food)).size, after = new Set(state.log.filter(e => e.date <= end).map(e => e.food)).size;
+    return { from, end, count: inWeek.length, days: new Set(inWeek.map(e => e.date)).size, newFoods, fav: favId ? F.byId.get(favId[0]) : null,
+      allergens: [...new Set(newFoods.filter(f => f.allergen).map(f => f.allergen))], marcos: CFG.milestones.filter(m => m > before && m <= after) };
+  };
+  const weekRange = w => `${fmtDate(w.from, { day: 'numeric', month: 'short' })} – ${fmtDate(w.end, { day: 'numeric', month: 'short' })}`;
+  const openWeek = end => {
+    const w = weekSummary(end), name = state.baby.name;
+    try { localStorage.setItem(WEEK_SEEN, end); } catch { /* nada */ }
+    const phrases = t().weekPhrases, phrase = w.newFoods.length ? phrases[parse(end).getDate() % phrases.length] : t().weekRepeat;
+    const art = nuvemArt(); art.dataset.mood = 'happy';
+    openSheet(sheetHead('', name ? t().weekOf(name) : t().weekTitle), el('p', { class: 'muted' }, weekRange(w)),
+      el('div', { class: 'stats' }, [[w.newFoods.length, t().weekNew], [w.count, t().statLogs], [w.days, t().statDays]].map(([n, label]) =>
+        el('div', { class: 'card stat' }, el('b', {}, String(n)), el('span', {}, label(n))))),
+      w.newFoods.length ? [el('h3', { class: 'sub' }, t().weekNewTitle), el('p', {}, w.newFoods.map(fname).join(', ') + '.')] : null,
+      w.fav && [el('h3', { class: 'sub' }, t().weekFav), el('p', {}, fname(w.fav))],
+      w.allergens.length ? [el('h3', { class: 'sub' }, t().weekAllergens), el('p', {}, w.allergens.map(a => t().allergenName[a]).join(', ') + '.')] : null,
+      w.marcos.length ? [el('h3', { class: 'sub' }, t().weekMarcos), el('p', {}, w.marcos.map(m => t().marcoTitle(m)).join(' · '))] : null,
+      el('div', { class: 'weeknv' }, el('span', { class: 'weeknvart', 'aria-hidden': 'true' }, art), el('p', {}, phrase)),
+      w.count ? [el('div', { class: 'btnrow' }, storyBtn(() => storyCanvas({ kicker: name ? t().weekOf(name) : t().weekTitle, big: w.newFoods.length, line: t().weekStoryLine(w.newFoods.length),
+        when: weekRange(w), extra: w.fav ? t().weekStoryFav(fname(w.fav)) : '' }), `petit-nuvem-semana-${end}.jpg`)), storyNote()] : null);
+  };
+  const weekCardToday = () => {
+    const end = weekEnd(); if (!end) return null;
+    let seen = ''; try { seen = localStorage.getItem(WEEK_SEEN) || ''; } catch { /* nada */ }
+    if (seen === end) return null;
+    const w = weekSummary(end); if (!w.count) return null;
+    const art = nuvemArt(); art.dataset.mood = 'happy';
+    return el('div', { class: 'card weekcard' },
+      el('button', { class: 'x', 'aria-label': t().close, onclick: () => { try { localStorage.setItem(WEEK_SEEN, end); } catch { /* nada */ } render(); } }, '✕'),
+      el('span', { class: 'weeknvart', 'aria-hidden': 'true' }, art),
+      el('div', {}, el('p', { class: 'eyebrow' }, t().weekKicker), el('h2', {}, state.baby.name ? t().weekOf(state.baby.name) : t().weekTitle),
+        el('p', { class: 'muted' }, t().weekTease(w.newFoods.length)),
+        el('div', { class: 'btnrow' }, el('button', { class: 'primary small', onclick: () => { openWeek(end); render(); } }, t().weekSee))));
+  };
   const viewToday = () => {
     const today = todayIso();
     const entries = state.log.filter(e => e.date === day);
@@ -2166,6 +2211,7 @@
         el('div', { class: 'callegend' },
           [['df', t().legendFoods], hasRecipes() && ['dp', t().legendPlan], ['dn', t().legendNotes], ['dr', t().legendReactions]].filter(Boolean).map(([c, label]) =>
             el('span', {}, el('i', { class: c }), label)))) : weekCard,
+      weekCardToday(),
       pending.map(e => el('div', { class: 'card watch' },
         el('p', { class: 'eyebrow' }, t().checkEyebrow),
         el('h2', {}, t().checkTitle(fname(F.byId.get(e.food)))),
@@ -2298,6 +2344,7 @@
         tried.size > 0 && storyNote()),
       el('div', { class: 'stats' }, [[state.log.length, t().statLogs], [streak, t().statStreak], [days.size, t().statDays]].map(([n, label]) =>
         el('div', { class: 'card stat' }, el('b', {}, String(n)), el('span', {}, label(n))))),
+      state.log.length > 0 && el('button', { class: 'ghost', onclick: () => openWeek(todayIso()) }, t().weekLast),
       el('button', { class: 'ghost', onclick: () => { tab = 'path'; render(); window.scrollTo(0, 0); } }, t().pathTitle),
       el('button', { class: 'ghost withtag', onclick: gate('report', () => { tab = 'report'; render(); window.scrollTo(0, 0); }) }, t().reportOpen, gtag('report')),
       el('div', { class: 'card' }, el('h2', {}, t().byCategory), F.categories.map(c => {
@@ -2636,7 +2683,7 @@
   // Imagem para as stories do Instagram (1080×1920): a nuvem contente, a conquista do bebé, @petitnuvem_store e o site.
   // big = número grande; line = texto por baixo; kicker = texto pequeno por cima; when = data.
   const IG = '@petitnuvem_store';
-  const storyCanvas = async ({ kicker, big, line, when }) => {
+  const storyCanvas = async ({ kicker, big, line, when, extra }) => {
     try { await Promise.all(['800 64px Manrope', '400 40px "DM Sans"', '600 72px Caveat'].map(f => document.fonts.load(f))); } catch { /* letra do sistema */ }
     const W = 1080, H = 1920, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d');
     const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#e9f0fa'); g.addColorStop(.62, '#faf6f2'); g.addColorStop(1, '#f3ebe2');
@@ -2656,10 +2703,12 @@
     x.fillStyle = '#a8552e'; x.font = '700 40px Manrope'; x.fillText(kicker.toUpperCase(), W / 2, 920);
     x.fillStyle = '#3b2e28'; x.font = '800 300px Manrope'; x.fillText(String(big), W / 2, 1220);
     x.font = '700 72px Manrope'; x.fillText(line, W / 2, 1330);
-    x.fillStyle = '#6b5246'; x.font = '600 110px Caveat'; x.fillText(state.baby.name || t().babyDefault, W / 2, 1490);
-    if (when) { x.fillStyle = '#77675f'; x.font = '400 40px "DM Sans"'; x.fillText(when, W / 2, 1570); }
-    x.fillStyle = '#6b5246'; x.font = '700 48px Manrope'; x.fillText('Petit Nuvem · ' + IG, W / 2, 1665);
-    x.fillStyle = '#77675f'; x.font = '400 36px "DM Sans"'; x.fillText('app.petitnuvem.com', W / 2, 1720);
+    const up = extra ? 30 : 0; // com uma linha a mais, o nome e a data sobem um pouco
+    x.fillStyle = '#6b5246'; x.font = '600 110px Caveat'; x.fillText(state.baby.name || t().babyDefault, W / 2, 1490 - up);
+    if (when) { x.fillStyle = '#77675f'; x.font = '400 40px "DM Sans"'; x.fillText(when, W / 2, 1565 - up); }
+    if (extra) { x.fillStyle = '#a8552e'; x.font = '600 40px "DM Sans"'; x.fillText(extra, W / 2, 1590); }
+    x.fillStyle = '#6b5246'; x.font = '700 48px Manrope'; x.fillText('Petit Nuvem · ' + IG, W / 2, 1675);
+    x.fillStyle = '#77675f'; x.font = '400 36px "DM Sans"'; x.fillText('app.petitnuvem.com', W / 2, 1728);
     return c;
   };
   // Partilhar nas stories: abre a partilha do telemóvel com a imagem (o Instagram aparece nas opções).

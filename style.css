@@ -799,3 +799,10 @@ body.bare .nvdock{display:none}
 .card.links .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 @media (prefers-reduced-motion: reduce){.nvgest,.nvchar,.nvdock,.nvface{transition:none!important}.nvgest[class*=g-]{animation:none!important}}
+.weekcard{position:relative;display:flex;gap:14px;align-items:center;background:linear-gradient(135deg,#e9f0fa,var(--card))}
+.weekcard .x{position:absolute;top:10px;right:10px}
+.weekcard h2{margin:2px 0 4px}
+.weekcard .btnrow{margin-top:10px}
+.weeknvart{flex:none;display:block;width:76px;height:72px}
+.weeknv{display:flex;gap:12px;align-items:center;margin-top:18px;padding:14px;border-radius:18px;background:var(--tint)}
+.weeknv p{margin:0}
