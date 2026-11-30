@@ -1005,3 +1005,15 @@ Object.assign(window.DiaryI18n.es, { inviteTitle: 'Invitar a una amiga', inviteL
 Object.assign(window.DiaryI18n.fr, { inviteTitle: 'Inviter une amie', inviteLead: 'Vous connaissez un autre parent à cette étape ? Partagez l’app.', inviteBtn: 'Inviter une amie',
   inviteMsg: 'J’utilise Petit Nuvem pour la diversification de mon bébé : elle montre comment servir chaque aliment selon l’âge et propose des recettes. C’est gratuit 💛',
   inviteWhats: 'Envoyer sur WhatsApp', inviteCopy: 'Copier le message', inviteCopied: 'Message copié.' });
+Object.assign(window.DiaryI18n.pt, { storyShare: 'Partilhar nas stories', storyMarco: 'Novo marco', storyKicker: 'Já provou', storyLine: n => n === 1 ? 'primeiro alimento!' : 'alimentos diferentes',
+  storyInvite: h => `Partilha nas stories e identifica ${h}: adoramos ver as descobertas do teu bebé 💛`, storyText: h => `As descobertas do meu bebé com a Petit Nuvem 💛 ${h}`,
+  storySaved: 'Imagem guardada. Abre o Instagram e publica-a nas stories.' });
+Object.assign(window.DiaryI18n.en, { storyShare: 'Share to stories', storyMarco: 'New milestone', storyKicker: 'Has tried', storyLine: n => n === 1 ? 'first food!' : 'different foods',
+  storyInvite: h => `Share it to your stories and tag ${h}: we love seeing your baby’s discoveries 💛`, storyText: h => `My baby’s discoveries with Petit Nuvem 💛 ${h}`,
+  storySaved: 'Image saved. Open Instagram and post it to your stories.' });
+Object.assign(window.DiaryI18n.es, { storyShare: 'Compartir en stories', storyMarco: 'Nuevo hito', storyKicker: 'Ya ha probado', storyLine: n => n === 1 ? '¡primer alimento!' : 'alimentos distintos',
+  storyInvite: h => `Compártelo en tus stories y etiqueta a ${h}: nos encanta ver los descubrimientos de tu bebé 💛`, storyText: h => `Los descubrimientos de mi bebé con Petit Nuvem 💛 ${h}`,
+  storySaved: 'Imagen guardada. Abre Instagram y publícala en tus stories.' });
+Object.assign(window.DiaryI18n.fr, { storyShare: 'Partager en story', storyMarco: 'Nouvelle étape', storyKicker: 'A déjà goûté', storyLine: n => n === 1 ? 'premier aliment !' : 'aliments différents',
+  storyInvite: h => `Partagez-la en story et identifiez ${h} : nous adorons voir les découvertes de votre bébé 💛`, storyText: h => `Les découvertes de mon bébé avec Petit Nuvem 💛 ${h}`,
+  storySaved: 'Image enregistrée. Ouvrez Instagram et publiez-la en story.' });
