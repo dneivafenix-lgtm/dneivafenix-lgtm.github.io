@@ -719,7 +719,12 @@
       short.length && launch && el('p', { class: 'fine', style: 'margin-top:8px' }, t().planLaunchNote(after ? t().launchFrom(after, money(SUB.yearly)) : t().launchLater(money(SUB.yearly)))),
       el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => {
         const url = SUB.checkout && SUB.checkout[pick];
-        if (url) location.href = url; else toast(t().subSoon);
+        if (!url) return toast(t().subSoon);
+        // Email da conta já preenchido no checkout (para a compra ficar com o mesmo email da app) e origem da venda na Shopify.
+        const q = new URLSearchParams({ utm_source: 'app', utm_medium: 'premium', utm_campaign: pick });
+        if (signedIn() && acc.email) q.set('checkout[email]', acc.email);
+        try { localStorage.setItem(BUY_KEY, String(Date.now())); } catch { /* sem armazenamento: não verifica ao voltar */ }
+        location.href = url + (url.includes('?') ? '&' : '?') + q;
       } }, trial ? t().subStart : t().subBuy)),
       el('p', { class: 'renew' }, SUB.autoRenew ? t().renewAuto : t().renewNone),
       accOn() && el('p', { class: 'renew' }, t().accBuyHint),
@@ -730,6 +735,29 @@
       legalLinks());
   };
   const premium = fn => (...a) => isPremium() ? withInvite(() => fn(...a)) : openPaywall();
+  // Depois de carregar em «Comprar»: quando a mãe volta à app (até 2 dias depois), a app verifica a compra sozinha.
+  // Com conta: lê as encomendas e avisa quando o Premium fica ativo. Sem conta: pede uma vez para entrar com o email da compra.
+  const BUY_KEY = 'pn-buy';
+  let buyCheckAt = 0;
+  const afterBuy = async () => {
+    let at = 0, asked = false;
+    try { at = Number(localStorage.getItem(BUY_KEY)) || 0; asked = localStorage.getItem(BUY_KEY + '-asked') === String(at); } catch { return; }
+    if (!at || !accOn()) return;
+    const forget = () => { try { localStorage.removeItem(BUY_KEY); localStorage.removeItem(BUY_KEY + '-asked'); } catch { /* nada */ } };
+    if (Date.now() - at > 2 * 864e5 || (entitled && acc.checked > at)) return forget();
+    if (Date.now() - buyCheckAt < 15000 || navigator.onLine === false) return;
+    buyCheckAt = Date.now();
+    if (signedIn()) {
+      try { await accRefresh(); } catch { return; }
+      if (entitled) { forget(); render(); openSheet(sheetHead('', t().buyDoneTitle), el('p', { class: 'lead' }, t().accPremiumUntil(new Intl.DateTimeFormat(state.lang, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(acc.until)))), el('p', { class: 'muted' }, t().buyDoneText), el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => sheet.close() }, t().buyDoneBtn))); }
+      return;
+    }
+    if (asked || sheet.open) return;
+    try { localStorage.setItem(BUY_KEY + '-asked', String(at)); } catch { /* nada */ }
+    openSheet(sheetHead('', t().buyBackTitle), el('p', { class: 'muted' }, t().buyBackText),
+      el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => accSignIn().catch(() => toast(t().accFail)) }, t().accHave)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => sheet.close() }, t().buyBackLater)));
+  };
 
   // ---------- receitas ----------
   const recipeMeta = r => [t().stage(r.min), rx(r).tempo, rx(r).por].join(' · ');
@@ -2516,11 +2544,12 @@
   if (state.onboarded && !state.since) { state.since = todayIso(); save(); } // quem já usava a app: os 7 dias contam a partir de agora
   document.addEventListener('visibilitychange', () => {
     if (!state.onboarded) return;
-    if (document.visibilityState === 'visible') drawTabs(EXTRA[tab] ? EXTRA[tab][1] : tab);
+    if (document.visibilityState === 'visible') { drawTabs(EXTRA[tab] ? EXTRA[tab][1] : tab); afterBuy(); }
     else appBadge(Object.keys(dotReasons()).filter(id => TABS.some(x => x[0] === id)).length);
   });
   render();
-  Promise.resolve(accInit()).catch(() => {}).then(backupRemind);
+  Promise.resolve(accInit()).catch(() => {}).then(backupRemind).then(() => state.onboarded && afterBuy());
+  window.addEventListener('pageshow', e => { if (e.persisted && state.onboarded) afterBuy(); });
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
