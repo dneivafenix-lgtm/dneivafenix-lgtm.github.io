@@ -991,3 +991,4 @@ Object.assign(window.DiaryI18n.es, { buyDoneTitle: '¡Gracias! Premium está act
   buyBackTitle: '¿Ya has hecho la compra?', buyBackText: 'Para activar Premium, entra en la app con el mismo email que usaste en la tienda.', buyBackLater: 'Ahora no' });
 Object.assign(window.DiaryI18n.fr, { buyDoneTitle: 'Merci ! Premium est actif', buyDoneText: 'Vous avez maintenant toutes les recettes, le plan guidé complet, le plan de la semaine, le journal des parents et plusieurs bébés.', buyDoneBtn: 'Commencer',
   buyBackTitle: 'Avez-vous fait l’achat ?', buyBackText: 'Pour activer Premium, connectez-vous à l’app avec le même email que celui utilisé dans la boutique.', buyBackLater: 'Pas maintenant' });
+Object.assign(window.DiaryI18n.pt, { nvNameTitle: 'Dar um nome à nuvem', nvNameText: 'Como queres chamar à tua nuvem? Também podes dizer-lhe «chama-te…».', nvNameLabel: 'Nome da nuvem', nvNameHint: 'Por exemplo: Algodão', nvNameSave: 'Guardar o nome' });
