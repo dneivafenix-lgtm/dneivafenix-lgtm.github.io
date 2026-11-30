@@ -763,3 +763,21 @@ body.bare .nvdock{display:none}
 .nvitemhead b{font-size:16px}
 .nvcall{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 @media (prefers-reduced-motion:reduce){.nvchar *,.nvsky,.nvsay.in,.nvpeek{animation:none!important}.nvpanel{transition:none}}
+
+/* Ecrã Hoje compacto: semana numa linha, «A seguir» e ligações numa linha */
+.cal.calweek{padding:12px 12px 8px}
+.cal.calweek .calhead{margin-bottom:4px}
+.card.next{display:flex;flex-direction:column;gap:12px}
+.card.next .alghead h2{margin:0}
+.tiles.three.mini .tileart{aspect-ratio:1;max-height:84px}
+.tiles.three.mini .tname{font-size:13px}
+.rowlink{display:flex;align-items:center;gap:12px;width:100%;padding:8px 0;border:0;background:none;text-align:left;color:inherit;font:inherit;text-decoration:none}
+.rowlink .rtxt{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
+.rowlink .rname{font-weight:600;font-size:16px}
+.rowlink .hand{font-size:22px;font-weight:600}
+.rowlink .chev{color:var(--muted);font-size:20px}
+.rowlink .ico{color:var(--brand)}
+.rowlink .art.thumb{width:48px;height:48px;border-radius:12px;flex:none}
+.card.links{padding:6px 18px}
+.card.links .rowlink + .rowlink{border-top:1px solid var(--line)}
+.card.links .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
