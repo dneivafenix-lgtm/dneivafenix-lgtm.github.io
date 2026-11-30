@@ -2292,7 +2292,10 @@
             el('p', { class: 'next' }, next ? t().nextMilestone(next) : t().allDone))),
         el('div', { class: 'medals' }, CFG.milestones.map(m => tried.size >= m
           ? el('button', { class: 'medal on', 'aria-label': t().certOpen(m), onclick: () => openMarco(m) }, String(m))
-          : el('span', { class: 'medal' }, String(m))))),
+          : el('span', { class: 'medal' }, String(m)))),
+        tried.size > 0 && el('div', { class: 'btnrow', style: 'margin-top:14px' }, storyBtn(() => storyCanvas({ kicker: t().storyKicker, big: tried.size, line: t().storyLine(tried.size),
+          when: fmtDate(todayIso(), { day: 'numeric', month: 'long', year: 'numeric' }) }), `petit-nuvem-story-${tried.size}.jpg`, 'ghost')),
+        tried.size > 0 && storyNote()),
       el('div', { class: 'stats' }, [[state.log.length, t().statLogs], [streak, t().statStreak], [days.size, t().statDays]].map(([n, label]) =>
         el('div', { class: 'card stat' }, el('b', {}, String(n)), el('span', {}, label(n))))),
       el('button', { class: 'ghost', onclick: () => { tab = 'path'; render(); window.scrollTo(0, 0); } }, t().pathTitle),
@@ -2630,6 +2633,51 @@
     x.fillStyle = '#77675f'; x.font = '400 30px "DM Sans"'; x.fillText('app.petitnuvem.com', W / 2, 1230);
     return c;
   };
+  // Imagem para as stories do Instagram (1080×1920): a nuvem contente, a conquista do bebé, @petitnuvem_store e o site.
+  // big = número grande; line = texto por baixo; kicker = texto pequeno por cima; when = data.
+  const IG = '@petitnuvem_store';
+  const storyCanvas = async ({ kicker, big, line, when }) => {
+    try { await Promise.all(['800 64px Manrope', '400 40px "DM Sans"', '600 72px Caveat'].map(f => document.fonts.load(f))); } catch { /* letra do sistema */ }
+    const W = 1080, H = 1920, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#e9f0fa'); g.addColorStop(.62, '#faf6f2'); g.addColorStop(1, '#f3ebe2');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    const puff = (cx, cy, k, a) => { x.save(); x.globalAlpha = a; x.fillStyle = '#fff'; x.beginPath();
+      [[0, 0, 70], [-75, 20, 50], [80, 18, 55], [-30, -40, 55], [40, -35, 50]].forEach(([dx, dy, r]) => { x.moveTo(cx + dx * k + r * k, cy + dy * k); x.arc(cx + dx * k, cy + dy * k, r * k, 0, Math.PI * 2); });
+      x.fill(); x.restore(); };
+    puff(150, 260, .9, .8); puff(940, 420, 1.1, .8); puff(880, 1500, .9, .6);
+    try {
+      const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+      const [body, face] = await Promise.all([load('img/nuvem.webp'), load('img/nuvem-happy.webp')]);
+      const w = 520, h = w * body.height / body.width, bx = (W - w) / 2, by = 250;
+      x.fillStyle = 'rgba(60,40,30,.10)'; x.beginPath(); x.ellipse(W / 2, by + h + 20, w * .3, 18, 0, 0, Math.PI * 2); x.fill();
+      x.drawImage(body, bx, by, w, h); x.drawImage(face, bx + w * .1599, by + h * .2909, w * .635, w * .635 * face.height / face.width);
+    } catch { puff(W / 2, 480, 2, 1); }
+    x.textAlign = 'center';
+    x.fillStyle = '#a8552e'; x.font = '700 40px Manrope'; x.fillText(kicker.toUpperCase(), W / 2, 920);
+    x.fillStyle = '#3b2e28'; x.font = '800 300px Manrope'; x.fillText(String(big), W / 2, 1220);
+    x.font = '700 72px Manrope'; x.fillText(line, W / 2, 1330);
+    x.fillStyle = '#6b5246'; x.font = '600 110px Caveat'; x.fillText(state.baby.name || t().babyDefault, W / 2, 1490);
+    if (when) { x.fillStyle = '#77675f'; x.font = '400 40px "DM Sans"'; x.fillText(when, W / 2, 1570); }
+    x.fillStyle = '#6b5246'; x.font = '700 48px Manrope'; x.fillText('Petit Nuvem · ' + IG, W / 2, 1665);
+    x.fillStyle = '#77675f'; x.font = '400 36px "DM Sans"'; x.fillText('app.petitnuvem.com', W / 2, 1720);
+    return c;
+  };
+  // Partilhar nas stories: abre a partilha do telemóvel com a imagem (o Instagram aparece nas opções).
+  // Sem partilha de ficheiros (browser de computador), guarda a imagem e explica como publicar.
+  const shareStory = async (c, name) => {
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
+    const file = typeof File === 'function' ? new File([blob], name, { type: 'image/jpeg' }) : null;
+    if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], text: t().storyText(IG) }); } catch { /* cancelou */ }
+      return;
+    }
+    downloadBlob(blob, name); toast(t().storySaved);
+  };
+  const storyBtn = (make, name, cls) => el('button', { class: cls || 'primary', onclick: async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { await shareStory(await make(), name); } finally { b.disabled = false; }
+  } }, t().storyShare);
+  const storyNote = () => el('p', { class: 'fine', style: 'text-align:center;margin-top:6px' }, t().storyInvite(IG));
   const openMarco = async m => {
     const c = await certCanvas(m), url = c.toDataURL('image/jpeg', .9);
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)), name = `petit-nuvem-${m}-alimentos.jpg`;
@@ -2641,9 +2689,12 @@
     openSheet(sheetHead('', t().marcoTitle(m)),
       el('p', { class: 'muted' }, t().marcoLead(state.baby.name, m)),
       el('img', { class: 'cert', src: url, alt: t().certAlt(m), width: 1080, height: 1350 }),
+      el('div', { class: 'btnrow' }, storyBtn(() => storyCanvas({ kicker: t().storyMarco, big: m, line: t().certFoods,
+        when: new Intl.DateTimeFormat(state.lang, { day: 'numeric', month: 'long', year: 'numeric' }).format(marcoDate(m)) }), `petit-nuvem-story-${m}.jpg`)),
+      storyNote(),
       el('div', { class: 'btnrow' }, canShare
-        ? el('button', { class: 'primary', onclick: () => navigator.share({ files: [file], title: t().marcoTitle(m) }).catch(() => {}) }, t().certShare)
-        : el('button', { class: 'primary', onclick: () => downloadBlob(blob, name) }, t().certSave)),
+        ? el('button', { class: 'ghost', onclick: () => navigator.share({ files: [file], title: t().marcoTitle(m) }).catch(() => {}) }, t().certShare)
+        : el('button', { class: 'ghost', onclick: () => downloadBlob(blob, name) }, t().certSave)),
       el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => invite('marco') }, t().inviteBtn)),
       !code ? null : ready && signedIn() ? el('div', { class: 'card reward' },
         el('p', { class: 'eyebrow' }, t().rewardKicker),
