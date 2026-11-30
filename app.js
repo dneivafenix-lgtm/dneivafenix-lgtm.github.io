@@ -1514,7 +1514,7 @@
       return (/premium|natural|neural/.test(n) ? 40 : 0) + (/enhanced|melhorad|siri/.test(n) ? 30 : 0) + (/compact|espeak/.test(n) ? -20 : 0) +
         (/joana|catarina|fernanda|raquel|in[eê]s/.test(n) ? 10 : 0) + (/joaquim|duarte/.test(n) ? -5 : 0);
     };
-    return (pt.length ? pt : all.filter(v => /^pt/i.test(v.lang))).slice().sort((x, y) => score(y) - score(x));
+    return pt.slice().sort((x, y) => score(y) - score(x)); // só vozes de Portugal: nunca uma voz brasileira
   };
   const nuvemVoice = () => { const list = ptVoices(), saved = lsGet(VOICE_KEY); return list.find(v => v.voiceURI === saved) || list[0] || null; };
   // Diz o texto frase a frase. soft = tom de consolo, ainda mais devagar. Chama done quando acaba (ou se falhar).
@@ -1554,10 +1554,17 @@
     const gen = node.gen, done = () => { if (node.gen === gen) { setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); if (then) then(); } };
     const quiet = () => { node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35)); };
     if (!state.nuvemVoice) { quiet(); return; }
-    const tts = () => { try { if (nuvemVoiceOk()) { sayAloud(text, after === 'care', done); return; } } catch { /* sem voz */ } quiet(); };
+    // Uma só voz: a nuvem fala só com as gravações dela (voz Zara). Se a gravação falhar, tenta outra vez e, se voltar
+    // a falhar, fica só o balão (sem passar para a voz do telemóvel). A voz do telemóvel (só de Portugal) fica apenas
+    // para as respostas do modo IA de teste, que não têm gravação.
+    const tts = () => { try { if (nuvemVoiceOk() && nuvemTest && aiOn() && ptVoices().length) { sayAloud(text, after === 'care', done); return; } } catch { /* sem voz */ } quiet(); };
     hush();
     const ids = clips || (NV.clip(text) ? [NV.clip(text)] : null);
-    if (ids && ids.length) { try { playClips(ids, done, () => { if (node.gen === gen) tts(); }); return; } catch { /* segue para a voz do telemóvel */ } }
+    if (ids && ids.length) {
+      let tries = 0;
+      const go = () => { try { playClips(ids, done, () => { if (node.gen !== gen) return; if (++tries < 2) setTimeout(() => { if (node.gen === gen) go(); }, 250); else quiet(); }); } catch { quiet(); } };
+      go(); return;
+    }
     tts();
   };
 
@@ -1586,24 +1593,23 @@
   // Uma lembrança por dia, a primeira que se aplicar: como a mãe estava nos últimos dias, um alimento que o bebé recusou, ou os dias seguidos.
   const nvRecall = () => {
     const m = nvMe(), today = todayIso();
-    if (m.told === today) return '';
+    if (m.told === today) return null;
     const ago = n => iso((d => (d.setDate(d.getDate() - n), d))(parse(today)));
     const when = n => n === 1 ? 'Ontem' : n === 2 ? 'Anteontem' : 'No outro dia';
     for (const n of [1, 2, 3]) {
       const mood = (m.moods || {})[ago(n)];
-      if (NV_FEEL[mood]) return `${when(n)} disseste-me que estavas ${NV_FEEL[mood]}. Hoje, como te sentes?`;
-      if (mood === 'proud') return `${when(n)} estavas tão orgulhosa! Conta-me, como está a correr hoje?`;
+      if (NV_FEEL[mood] || mood === 'proud') return { text: NV.PHRASES.recall[mood] };
     }
     const baby = state.baby.name || 'o bebé';
     const recent = state.log.filter(e => e.date >= ago(3) && e.date < today).sort((a, b) => b.date.localeCompare(a.date));
     const no = recent.find(e => e.like === -1 && !state.log.some(x => x.food === e.food && x.date > e.date && x.like === 1));
     if (no && F.byId.has(no.food)) {
       const n = Math.round((parse(today) - parse(no.date)) / 864e5);
-      return `${when(n)}, ${baby} não gostou de ${fname(F.byId.get(no.food)).toLowerCase()}. É normal: muitos bebés precisam de provar várias vezes. Tentamos outra vez, sem pressa?`;
+      return { text: NV.PHRASES.recall.refusal, note: `${fname(F.byId.get(no.food))} · ${when(n).toLowerCase()} · ${baby}` };
     }
     const streak = nvStreak({ days: [...(m.days || []), today] }); // hoje conta, porque está a falar com ela agora
-    if ([3, 7, 14, 21, 30].includes(streak)) return `Já são ${streak} dias seguidos a conversarmos. Gosto muito destes bocadinhos contigo 💛`;
-    return '';
+    if ([3, 7, 14, 21, 30].includes(streak)) return { text: NV.PHRASES.streak(streak) };
+    return null;
   };
   const nvMark = (mood) => {
     const m = nvMe(), today = todayIso();
@@ -1845,7 +1851,7 @@
         el('p', { class: 'fine' }, t().nvSayYes)].filter(Boolean));
       draw(); panel.classList.add('up'); pending = { save: saveIt };
       // Diz em voz alta o que percebeu, para se poder confirmar sem olhar para o ecrã.
-      if (announce) say(NV.PHRASES.heard(t().meals[meal].toLowerCase(), r.daysAgo === 1 ? 'ontem' : r.daysAgo === 2 ? 'anteontem' : '', items.map(x => fname(F.byId.get(x.id)).toLowerCase()).join(', ')), 'happy');
+      if (announce) say(NV.PHRASES.heardAsk, 'happy'); // o que percebeu (refeição, dia, alimentos) está no cartão
     };
     const helpBtns = () => el('div', { class: 'btnrow' },
       el('a', { class: 'ghost nvcall', href: 'tel:808242424' }, t().nvCallSns), el('a', { class: 'danger nvcall', href: 'tel:112' }, t().nvCall112));
@@ -1857,7 +1863,7 @@
       stopBreath(); stop(); closePanel(); quiet = true;
       say(NV.PHRASES.breath.intro, 'care');
       const at = (ms, fn) => breathT.push(setTimeout(fn, ms));
-      at(2600, () => {
+      at(3300, () => { // a introdução gravada dura cerca de 3 s; só depois começa o ciclo
         hush();
         setMood(char, 'care'); char.classList.add('breath'); sayActions.replaceChildren();
         for (let i = 0; i < 4; i++) {
@@ -1955,7 +1961,7 @@
     } });
     const syncVoice = () => {
       const list = nuvemVoiceOk() ? ptVoices() : [], v = list.length ? nuvemVoice() : null;
-      voicePick.hidden = !state.nuvemVoice || list.length < 2;
+      voicePick.hidden = true; // a nuvem tem uma só voz (as gravações): já não se escolhe a voz do telemóvel
       if (v) voicePick.textContent = t().nvVoicePick(v.name.replace(/\s*\(.*?\)\s*/g, ' ').trim());
     };
     const voiceBtn = nuvemVoiceOk() ? el('button', { class: 'nvround', 'aria-pressed': String(!!state.nuvemVoice), 'aria-label': t().nvVoice, onclick: e => {
@@ -1992,7 +1998,7 @@
     const nameTag = el('p', { class: 'nvname' }, nvName());
     const setName = n => {
       const m = nvMe(); m.name = n; nvMeSave(m); nameTag.textContent = n; nuvemSync();
-      say(n ? `Adoro! A partir de hoje chamo-me ${n}. Obrigada por me dares um nome 💛` : 'Está bem, volto a ser só a nuvem.', 'happy');
+      say(n ? NV.PHRASES.nameThanks : NV.PHRASES.nameClear, 'happy');
     };
     const nameCard = () => {
       const input = el('input', { type: 'text', maxLength: 20, value: nvName(), placeholder: t().nvNameHint, 'aria-label': t().nvNameLabel, autocomplete: 'off' });
@@ -2025,8 +2031,8 @@
       // Lembrança do dia (também à noite: acorda devagar e lembra-se de ontem).
       const back = nvRecall();
       if (back) { const m = nvMe(); m.told = todayIso(); nvMeSave(m); }
-      if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => back ? say(back, 'care') : say(NV.PHRASES.greetNight, 'idle'), 700); }
-      else if (back) say(back, 'care');
+      if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => back ? say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null) : say(NV.PHRASES.greetNight, 'idle'), 700); }
+      else if (back) say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null);
       else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
       nvMark('');
     };
