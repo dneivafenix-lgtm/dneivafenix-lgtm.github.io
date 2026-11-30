@@ -193,6 +193,7 @@
     recipes: '<path d="M4 13h16a8 8 0 0 1-16 0z"/><path d="M15 9l5-5"/>',
     sound: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>'
   };
+  ICONS.share = '<circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.8l7.4-4.4M8.3 13.2l7.4 4.4"/>';
   const icon = (name, size = 22) => {
     const n = el('span', { class: 'ico', 'aria-hidden': 'true' });
     n.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
@@ -2042,6 +2043,20 @@
     if (!SR) typeForm.hidden = false;
   };
 
+  // Convidar uma amiga: partilha a app (WhatsApp, Mensagens…) com uma mensagem pronta e um link com origem própria,
+  // para se ver no GoatCounter quantas mães chegam por recomendação. Não leva o nome do bebé nem dados da mãe.
+  const INVITE_URL = 'https://app.petitnuvem.com/?utm_source=convite&utm_medium=partilha&utm_campaign=amiga';
+  const invite = from => {
+    const url = INVITE_URL + '&utm_content=' + (from || 'app'), text = t().inviteMsg;
+    if (navigator.share) { navigator.share({ title: 'Petit Nuvem', text, url }).catch(() => {}); return; }
+    const copy = () => (navigator.clipboard ? navigator.clipboard.writeText(text + ' ' + url) : Promise.reject()).then(() => toast(t().inviteCopied)).catch(() => toast(url));
+    openSheet(sheetHead('', t().inviteTitle), el('p', { class: 'muted' }, t().inviteLead),
+      el('p', { class: 'info' }, text + ' ' + url),
+      el('div', { class: 'btnrow' }, el('a', { class: 'primary btnlink', href: 'https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), target: '_blank', rel: 'noopener' }, t().inviteWhats)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: copy }, t().inviteCopy)));
+  };
+  const inviteRow = from => el('button', { class: 'rowlink', onclick: () => invite(from) }, icon('share', 22),
+    el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, t().inviteTitle), el('span', { class: 'muted' }, t().inviteLead)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
   const viewToday = () => {
     const today = todayIso();
     const entries = state.log.filter(e => e.date === day);
@@ -2201,7 +2216,8 @@
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, t().guidesTitle), el('span', { class: 'muted' }, t().guidesAll(guides.length))), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
         // Clube das mães (parceria): uma linha, com a ligação.
         partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener' }, icon('heart', 22),
-          el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null),
+          el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
+        inviteRow('hoje')),
       phaseCard(),
 
       el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
@@ -2344,6 +2360,7 @@
             : el('p', { class: 'fine', style: 'margin-top:6px' }, isIos() ? t().installIos : t().installAndroid)
         ]),
       (window.DiaryLegal || {})[state.lang] ? el('div', { class: 'card' }, el('h2', {}, t().legalTitle), legalLinks()) : null,
+      el('div', { class: 'card links' }, inviteRow('definicoes')),
       accountCard(),
       SUB.enabled && el('div', { class: 'card' }, el('h2', {}, t().subscription),
         el('p', { class: 'muted' }, !SUB.enforce ? t().subTest : entitled ? t().subActive : t().subFree),
@@ -2627,6 +2644,7 @@
       el('div', { class: 'btnrow' }, canShare
         ? el('button', { class: 'primary', onclick: () => navigator.share({ files: [file], title: t().marcoTitle(m) }).catch(() => {}) }, t().certShare)
         : el('button', { class: 'primary', onclick: () => downloadBlob(blob, name) }, t().certSave)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => invite('marco') }, t().inviteBtn)),
       !code ? null : ready && signedIn() ? el('div', { class: 'card reward' },
         el('p', { class: 'eyebrow' }, t().rewardKicker),
         el('p', {}, t().rewardText(RW.percent[m])),

@@ -993,3 +993,15 @@ Object.assign(window.DiaryI18n.fr, { buyDoneTitle: 'Merci ! Premium est actif', 
   buyBackTitle: 'Avez-vous fait l’achat ?', buyBackText: 'Pour activer Premium, connectez-vous à l’app avec le même email que celui utilisé dans la boutique.', buyBackLater: 'Pas maintenant' });
 Object.assign(window.DiaryI18n.pt, { nvNameTitle: 'Dar um nome à nuvem', nvNameText: 'Como queres chamar à tua nuvem? Também podes dizer-lhe «chama-te…».', nvNameLabel: 'Nome da nuvem', nvNameHint: 'Por exemplo: Algodão', nvNameSave: 'Guardar o nome' });
 window.DiaryI18n.pt.nvCutHint = 'Podes interromper-me: toca em mim e fala, ou toca no balão para eu me calar.';
+Object.assign(window.DiaryI18n.pt, { inviteTitle: 'Convidar uma amiga', inviteLead: 'Conheces outra mãe nesta fase? Partilha a app com ela.', inviteBtn: 'Convidar uma amiga',
+  inviteMsg: 'Estou a usar a Petit Nuvem na introdução alimentar do meu bebé: diz como servir cada alimento por idade, tem receitas e uma nuvem que faz companhia nos dias cansativos. É grátis 💛',
+  inviteWhats: 'Enviar por WhatsApp', inviteCopy: 'Copiar a mensagem', inviteCopied: 'Mensagem copiada.' });
+Object.assign(window.DiaryI18n.en, { inviteTitle: 'Invite a friend', inviteLead: 'Know another parent at this stage? Share the app with them.', inviteBtn: 'Invite a friend',
+  inviteMsg: 'I’m using Petit Nuvem for my baby’s first foods: it shows how to serve each food by age and has recipes. It’s free 💛',
+  inviteWhats: 'Send on WhatsApp', inviteCopy: 'Copy the message', inviteCopied: 'Message copied.' });
+Object.assign(window.DiaryI18n.es, { inviteTitle: 'Invitar a una amiga', inviteLead: '¿Conoces a otra madre en esta etapa? Comparte la app con ella.', inviteBtn: 'Invitar a una amiga',
+  inviteMsg: 'Estoy usando Petit Nuvem en la alimentación complementaria de mi bebé: explica cómo servir cada alimento por edad y tiene recetas. Es gratis 💛',
+  inviteWhats: 'Enviar por WhatsApp', inviteCopy: 'Copiar el mensaje', inviteCopied: 'Mensaje copiado.' });
+Object.assign(window.DiaryI18n.fr, { inviteTitle: 'Inviter une amie', inviteLead: 'Vous connaissez un autre parent à cette étape ? Partagez l’app.', inviteBtn: 'Inviter une amie',
+  inviteMsg: 'J’utilise Petit Nuvem pour la diversification de mon bébé : elle montre comment servir chaque aliment selon l’âge et propose des recettes. C’est gratuit 💛',
+  inviteWhats: 'Envoyer sur WhatsApp', inviteCopy: 'Copier le message', inviteCopied: 'Message copié.' });
