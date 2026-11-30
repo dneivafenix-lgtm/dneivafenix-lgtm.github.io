@@ -1778,8 +1778,19 @@
     const say = (text, after, acts, clips) => {
       bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
       sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
+      // Nas primeiras vezes, por baixo, explica que se pode interromper (como numa conversa a sério).
+      const tips = Number(lsGet('pn-nuvem-cut')) || 0;
+      if (tips < 3 && text.length > 60 && state.nuvemVoice && !aiNote.textContent) { aiNote.textContent = t().nvCutHint; aiNote.dataset.cut = '1'; lsSet('pn-nuvem-cut', String(tips + 1)); }
       speak(char, text, after, clips, () => { if (byVoice && !quiet && stage.open) listen(true); });
     };
+    // Interromper: tocar no balão cala a nuvem; tocar na nuvem ou em «Falar» cala-a e começa logo a ouvir.
+    const interrupt = () => {
+      if (char.dataset.mood !== 'talk') return false;
+      hush(); byVoice = false; setMood(char, 'idle');
+      if (aiNote.dataset.cut) { aiNote.textContent = ''; delete aiNote.dataset.cut; }
+      return true;
+    };
+    bubble.addEventListener('click', e => { if (!e.target.closest('button, a, textarea, input')) interrupt(); });
     const dateFor = n => { const d = parse(todayIso()); d.setDate(d.getDate() - n); return iso(d); };
     // Cartão para confirmar: sobe do fundo. Dia, refeição, alimentos (cada um com «gostou») e suspeita de reação.
     const closePanel = () => { panel.classList.remove('up'); pending = null; };
@@ -1917,7 +1928,7 @@
       stopBreath();
       let failed = false, text = '';
       try {
-        hush();
+        hush(); if (aiNote.dataset.cut) { aiNote.textContent = ''; delete aiNote.dataset.cut; }
         rec = new SR();
         rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
         rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; };
