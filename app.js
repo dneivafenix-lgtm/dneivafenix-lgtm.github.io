@@ -1517,6 +1517,52 @@
   const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
   const lsList = k => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch { return []; } };
   const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* sem armazenamento */ } };
+  // Memória da nuvem, só neste telemóvel (pn-nuvem-me): o nome que a mãe lhe deu, os dias em que falaram e como a mãe
+  // estava em cada dia. Serve para a nuvem se lembrar de um dia para o outro («Ontem estavas cansada…»). Sem IA nem servidor.
+  const ME_KEY = 'pn-nuvem-me';
+  const nvMe = () => { try { const v = JSON.parse(localStorage.getItem(ME_KEY)); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+  const nvMeSave = m => {
+    const keep = iso((d => (d.setDate(d.getDate() - 30), d))(parse(todayIso())));
+    m.days = [...new Set(m.days || [])].filter(d => d >= keep).sort();
+    m.moods = Object.fromEntries(Object.entries(m.moods || {}).filter(([d]) => d >= keep));
+    lsSet(ME_KEY, m);
+  };
+  const nvName = () => { const n = String(nvMe().name || '').trim(); return n || ''; };
+  // Dias seguidos (até hoje) em que a mãe abriu a nuvem.
+  const nvStreak = m => { let n = 0; const d = parse(todayIso()); while ((m.days || []).includes(iso(d))) { n++; d.setDate(d.getDate() - 1); } return n; };
+  const NV_FEEL = { tired: 'cansada', work: 'com muito trabalho', sad: 'em baixo', lonely: 'a sentir-te sozinha', guilt: 'a sentir culpa', anxious: 'ansiosa' };
+  // Uma lembrança por dia, a primeira que se aplicar: como a mãe estava nos últimos dias, um alimento que o bebé recusou, ou os dias seguidos.
+  const nvRecall = () => {
+    const m = nvMe(), today = todayIso();
+    if (m.told === today) return '';
+    const ago = n => iso((d => (d.setDate(d.getDate() - n), d))(parse(today)));
+    const when = n => n === 1 ? 'Ontem' : n === 2 ? 'Anteontem' : 'No outro dia';
+    for (const n of [1, 2, 3]) {
+      const mood = (m.moods || {})[ago(n)];
+      if (NV_FEEL[mood]) return `${when(n)} disseste-me que estavas ${NV_FEEL[mood]}. Hoje, como te sentes?`;
+      if (mood === 'proud') return `${when(n)} estavas tão orgulhosa! Conta-me, como está a correr hoje?`;
+    }
+    const baby = state.baby.name || 'o bebé';
+    const recent = state.log.filter(e => e.date >= ago(3) && e.date < today).sort((a, b) => b.date.localeCompare(a.date));
+    const no = recent.find(e => e.like === -1 && !state.log.some(x => x.food === e.food && x.date > e.date && x.like === 1));
+    if (no && F.byId.has(no.food)) {
+      const n = Math.round((parse(today) - parse(no.date)) / 864e5);
+      return `${when(n)}, ${baby} não gostou de ${fname(F.byId.get(no.food)).toLowerCase()}. É normal: muitos bebés precisam de provar várias vezes. Tentamos outra vez, sem pressa?`;
+    }
+    const streak = nvStreak({ days: [...(m.days || []), today] }); // hoje conta, porque está a falar com ela agora
+    if ([3, 7, 14, 21, 30].includes(streak)) return `Já são ${streak} dias seguidos a conversarmos. Gosto muito destes bocadinhos contigo 💛`;
+    return '';
+  };
+  const nvMark = (mood) => {
+    const m = nvMe(), today = todayIso();
+    if (!m.met) m.met = today;
+    m.days = [...(m.days || []), today];
+    if (mood) { m.moods = m.moods || {}; if (mood === 'help' || !m.moods[today] || NV_FEEL[mood]) m.moods[today] = mood; }
+    nvMeSave(m);
+  };
+  // «Chama-te Algodão», «o teu nome é…», «vou-te chamar…»
+  const NAME_RE = /(?:chama-te|chamas-te|o teu nome (?:é|e|vai ser|passa a ser)|vou-te chamar|vou chamar-te|vou te chamar)\s+([\p{L}][\p{L}' -]{0,20})/iu;
+  const cleanName = v => String(v || '').replace(/[^\p{L}' -]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 20).replace(/^\p{Ll}/u, c => c.toUpperCase());
   const aiOn = () => nuvemTest && !!NV && !!NV.AI && !!lsGet(AI_KEY);
   const aiForget = () => { lsSet(AI_MEM, null); lsSet(AI_CHAT, null); };
   // O que a nuvem sabe em cada mensagem: o dia, o bebé, o que já está registado hoje, o que ela guardou de outras
@@ -1535,6 +1581,7 @@
       `Estado (${fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' })}, ${new Date().toTimeString().slice(0, 5)})`,
       `Bebé: ${state.baby.name || 'sem nome indicado'}, ${age !== null ? age + ' meses' : 'idade não indicada'}. Já provou ${tried} alimentos diferentes.`,
       `Hoje: ${meals}.`,
+      nvName() && `A mãe deu-te o nome «${nvName()}».`,
       mem.length && `O que te lembras de outras conversas: ${mem.join(' · ')}`,
       fromApp.length && `Da app (como servir):\n${fromApp.join('\n')}`,
       `\nA pessoa diz: ${text}`
@@ -1774,7 +1821,10 @@
       text = String(text || '').trim();
       if (!text) return;
       stopBreath(); heard.textContent = '«' + text + '»'; aiNote.textContent = '';
+      const named = text.match(NAME_RE);
+      if (named && cleanName(named[1])) { closePanel(); setName(cleanName(named[1])); return; }
       const r = NV.parse(text, F.foods);
+      if (r.mood) nvMark(r.mood);
       if (pending && !r.journal && !r.items.length && (r.yes || r.no)) {
         if (r.yes) pending.save(); else { closePanel(); say(NV.PHRASES.notSaved, 'idle'); }
         return;
@@ -1860,10 +1910,28 @@
     const closeStage = () => { stop(); hush(); stage.close(); };
     stage.addEventListener('close', () => { stop(); stopBreath(); if (nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice); stage.remove(); nuvemSync(); });
     stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
+    // Nome da nuvem: dado pela mãe (por voz, «chama-te…», ou no botão do nome). Aparece por cima da nuvem.
+    const nameTag = el('p', { class: 'nvname' }, nvName());
+    const setName = n => {
+      const m = nvMe(); m.name = n; nvMeSave(m); nameTag.textContent = n; nuvemSync();
+      say(n ? `Adoro! A partir de hoje chamo-me ${n}. Obrigada por me dares um nome 💛` : 'Está bem, volto a ser só a nuvem.', 'happy');
+    };
+    const nameCard = () => {
+      const input = el('input', { type: 'text', maxLength: 20, value: nvName(), placeholder: t().nvNameHint, 'aria-label': t().nvNameLabel, autocomplete: 'off' });
+      const ok = () => { closePanel(); setName(cleanName(input.value)); };
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
+      panel.replaceChildren(
+        el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvNameTitle), el('button', { class: 'x', 'aria-label': t().close, onclick: closePanel }, '✕')),
+        el('p', { class: 'muted' }, t().nvNameText),
+        el('label', { class: 'field' }, el('span', { hidden: true }, t().nvNameLabel), input),
+        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: ok }, t().nvNameSave)));
+      panel.classList.add('up'); setTimeout(() => input.focus(), 250);
+    };
+    const nameBtn = el('button', { class: 'nvround nvnamebtn', 'aria-label': t().nvNameTitle, onclick: nameCard }, '✎');
     const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
     stage.append(el('div', { class: 'nvsky' },
-      el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, voiceBtn, nuvemTest ? aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
-      el('div', { class: 'nvscene' }, bubble, bigBtn, heard, aiNote),
+      el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, voiceBtn, nameBtn, nuvemTest ? aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
+      el('div', { class: 'nvscene' }, bubble, el('div', { class: 'nvwho' }, nameTag, bigBtn), heard, aiNote),
       el('div', { class: 'nvcontrols' }, SR ? micBtn : null, typeForm,
         el('button', { class: 'linkish nvwrite', onclick: () => { typeForm.hidden = !typeForm.hidden; if (!typeForm.hidden) typeInput.focus(); } }, t().nvWrite),
         voicePick,
@@ -1877,7 +1945,12 @@
       const hour = new Date().getHours(), G = NV.PHRASES.greet;
       heard.textContent = t().nvHint;
       if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => say(NV.PHRASES.greetNight, 'idle'), 700); }
-      else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
+      else {
+        const back = nvRecall();
+        if (back) { const m = nvMe(); m.told = todayIso(); nvMeSave(m); say(back, 'care'); }
+        else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
+      }
+      nvMark('');
     };
     if (intro) {
       stage.classList.add('intro');
