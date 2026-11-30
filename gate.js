@@ -2,7 +2,7 @@
 // Não é segurança a sério (o código corre no telemóvel de quem abre); serve para o público em geral não entrar.
 // Para desligar: ENABLED = false. Para mudar o código: trocar HASH pelo SHA-256 do código novo, em minúsculas.
 (function () {
-  var ENABLED = true;
+  var ENABLED = false; // 1/12: lançamento público, a app abre sem código
   var HASH = '34c04cfc6507eabdb68dfd5777fb900b2093ac7050cf901fba1ecf015ef8488b';
   var KEY = 'pn-gate-ok';
   if (!ENABLED) return;
