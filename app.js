@@ -101,6 +101,7 @@
   const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const todayIso = () => iso(new Date());
   let calFilter = 'all'; // all | new | reaction | note
+  let calWide = false; // ecrã Hoje: false = só a semana do dia escolhido; true = o mês inteiro
   let calMonth = null; // mês aberto no calendário (AAAA-MM); null = o mês do dia escolhido
   let tab = 'today', day = todayIso(), query = '', rquery = '', rstage = null, rseg = 'list', planOffset = 0;
   // Receitas: originais em português; os outros idiomas vêm dos ficheiros recipes.<idioma>.js.
@@ -1891,6 +1892,24 @@
         v && el('span', { class: 'dots', 'aria-hidden': 'true' }, v.n ? el('i', { class: 'df' }) : null, v.plan ? el('i', { class: 'dp' }) : null,
           v.note ? el('i', { class: 'dn' }) : null, v.reaction ? el('i', { class: 'dr' }) : null));
     };
+    // Semana do dia escolhido (segunda a domingo), numa linha. Um toque em «Ver o mês» abre o calendário inteiro.
+    const wcell = d => {
+      const v = perDay.get(d);
+      return el('button', { class: 'cday' + (d === today ? ' today' : ''), 'aria-pressed': String(d === day), disabled: d > today, 'aria-label': t().calDay(long(d), v ? v.n : 0), onclick: () => go(d) },
+        String(parse(d).getDate()),
+        v && el('span', { class: 'dots', 'aria-hidden': 'true' }, v.n ? el('i', { class: 'df' }) : null, v.plan ? el('i', { class: 'dp' }) : null,
+          v.note ? el('i', { class: 'dn' }) : null, v.reaction ? el('i', { class: 'dr' }) : null));
+    };
+    const wStart = (() => { const d = parse(day); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; })();
+    const weekDays = Array.from({ length: 7 }, (_, i) => { const d = new Date(wStart); d.setDate(d.getDate() + i); return iso(d); });
+    const shiftWeek = n => { const d = parse(day); d.setDate(d.getDate() + 7 * n); const v = iso(d); go(v > today ? today : v); };
+    const weekCard = el('div', { class: 'card cal calweek' },
+      el('div', { class: 'calhead' },
+        el('button', { 'aria-label': t().prevWeek, onclick: () => shiftWeek(-1) }, '‹'),
+        el('strong', {}, new Intl.DateTimeFormat(state.lang, { month: 'long' }).format(parse(day))),
+        el('button', { class: 'caltoday', onclick: () => { calWide = true; render(); } }, t().calMonth),
+        el('button', { 'aria-label': t().nextWeek, disabled: weekDays[6] >= today, onclick: () => shiftWeek(1) }, '›')),
+      el('div', { class: 'calgrid' }, weekdays.map(w => el('span', { class: 'wd', 'aria-hidden': 'true' }, w)), weekDays.map(wcell)));
     const filters = [['all', t().all], ['new', t().filterNew], ['reaction', t().legendReactions], ['note', t().legendNotes]];
     const openNote = () => {
       const area = el('textarea', { rows: 5, maxLength: 500, placeholder: t().notePlaceholder, value: note });
@@ -1928,12 +1947,12 @@
         el('p', { class: 'muted' }, state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
           : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint)),
         el('h1', {}, day === today ? t().today : long(day))),
-      startCard(),
-      el('div', { class: 'card cal' },
+      calWide ?       el('div', { class: 'card cal' },
         el('div', { class: 'calhead' },
           el('button', { 'aria-label': t().prevMonth, onclick: () => shiftMonth(-1) }, '‹'),
           el('strong', {}, monthTitle),
           day !== today && el('button', { class: 'caltoday', onclick: () => go(today) }, t().today),
+          el('button', { class: 'caltoday', onclick: () => { calWide = false; render(); } }, t().calWeek),
           el('button', { 'aria-label': t().nextMonth, disabled: `${cy}-${String(cm).padStart(2, '0')}` >= today.slice(0, 7), onclick: () => shiftMonth(1) }, '›')),
         el('div', { class: 'chips calfilters' }, filters.map(([id, label]) =>
           el('button', { class: 'chip', 'aria-pressed': String(calFilter === id), onclick: () => { calFilter = id; render(); } }, label))),
@@ -1943,7 +1962,7 @@
           Array.from({ length: daysInMonth }, (_, i) => cell(i + 1))),
         el('div', { class: 'callegend' },
           [['df', t().legendFoods], hasRecipes() && ['dp', t().legendPlan], ['dn', t().legendNotes], ['dr', t().legendReactions]].filter(Boolean).map(([c, label]) =>
-            el('span', {}, el('i', { class: c }), label)))),
+            el('span', {}, el('i', { class: c }), label)))) : weekCard,
       pending.map(e => el('div', { class: 'card watch' },
         el('p', { class: 'eyebrow' }, t().checkEyebrow),
         el('h2', {}, t().checkTitle(fname(F.byId.get(e.food)))),
@@ -1973,29 +1992,30 @@
         dayJournal.map(e => el('button', { class: 'daynote', 'aria-label': t().edit, onclick: () => openJournalForm(e) }, icon(e.audio ? 'mic' : 'journal', 18),
           el('span', {}, e.title || e.text.slice(0, 140) || t().voiceNote))),
         ),
+      startCard(),
       due.length ? el('button', { class: 'card nudge', onclick: () => { tab = 'allergens'; render(); window.scrollTo(0, 0); } },
         el('span', { class: 'eyebrow' }, t().algTitle), el('span', { class: 'rname' }, t().algDueCard(due.length)),
         el('span', { class: 'muted' }, due.map(x => t().allergenName[x.id]).join(', '))) : null,
-      nextFoods.length ? el('div', { class: 'card' }, el('h2', { style: 'margin-bottom:2px' }, t().pathToday(path.cur + 1)), el('p', { class: 'muted', style: 'margin-bottom:12px' }, t().pathTodayHint),
-        el('div', { class: 'tiles three' }, nextFoods.map(foodTile)),
-        el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { tab = 'path'; render(); window.scrollTo(0, 0); } }, t().pathOpen))) : null,
+      (nextFoods.length || (daily && !planned.length)) ? el('div', { class: 'card next' },
+        el('div', { class: 'alghead' }, el('h2', {}, nextFoods.length ? t().pathToday(path.cur + 1) : t().recipeOfDay),
+          nextFoods.length ? el('button', { class: 'linkish', onclick: () => { tab = 'path'; render(); window.scrollTo(0, 0); } }, t().pathOpen) : null),
+        nextFoods.length ? el('div', { class: 'tiles three mini' }, nextFoods.map(foodTile)) : null,
+        daily && !planned.length && el('button', { class: 'rowlink', onclick: () => openRecipe(daily) }, recipeArt(daily, 'thumb'),
+          el('span', { class: 'rtxt' }, nextFoods.length && el('span', { class: 'eyebrow' }, t().recipeOfDay), el('span', { class: 'rname' }, rx(daily).t), el('span', { class: 'muted' }, recipeMeta(daily))),
+          el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))) : null,
       planned.length ? el('div', { class: 'card' }, el('h2', {}, t().planDay), el('div', { class: 'rlist' }, planned.map(recipeRow))) : null,
-      daily && !planned.length && el('button', { class: 'card daily', onclick: () => openRecipe(daily) },
-        recipeArt(daily, 'thumb'),
-        el('span', { class: 'rtxt' }, el('span', { class: 'eyebrow' }, t().recipeOfDay), el('span', { class: 'rname' }, rx(daily).t),
-          el('span', { class: 'muted' }, recipeMeta(daily)), daily.kcal && el('span', { class: 'kcal' }, kcalLine(daily)))),
-      el('button', { class: 'card nudge jbanner', onclick: () => { tab = 'journal'; render(); window.scrollTo(0, 0); } },
-        el('img', { class: 'jart', src: 'img/diario.jpg', alt: '', width: 960, height: 640, loading: 'lazy' }),
-        el('span', { class: 'jbtxt' },
-          el('span', { class: 'hand' }, state.baby.name ? t().journalOf(state.baby.name) : t().journalYours),
-          el('span', { class: 'muted' }, state.baby.journal.length ? t().memories(state.baby.journal.length) : t().optJournalHint))),
-      guides ? el('div', { class: 'card gbox' },
-        el('h2', { style: 'margin-bottom:2px' }, t().guidesTitle), el('p', { class: 'muted' }, t().guidesHint),
-        el('div', { class: 'gstrip' }, guides.map(guideCard)),
-        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { tab = 'guides'; render(); window.scrollTo(0, 0); } }, t().guidesAll(guides.length)))) : null,
+      // Diário e guias: uma linha cada, para o ecrã Hoje caber quase sem deslizar.
+      el('div', { class: 'card links' },
+        el('button', { class: 'rowlink jrow', onclick: () => { tab = 'journal'; render(); window.scrollTo(0, 0); } }, icon('journal', 22),
+          el('span', { class: 'rtxt' }, el('span', { class: 'rname hand' }, state.baby.name ? t().journalOf(state.baby.name) : t().journalYours),
+            el('span', { class: 'muted' }, state.baby.journal.length ? t().memories(state.baby.journal.length) : t().optJournalHint)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
+        guides ? el('button', { class: 'rowlink', onclick: () => { tab = 'guides'; render(); window.scrollTo(0, 0); } }, icon('note', 22),
+          el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, t().guidesTitle), el('span', { class: 'muted' }, t().guidesAll(guides.length))), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
+        // Clube das mães (parceria): uma linha, com a ligação.
+        partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener' }, icon('heart', 22),
+          el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null),
       phaseCard(),
-      el('div', { class: 'card tip' }, el('p', {}, tip)),
-      partner && el('div', { class: 'card partner' }, el('p', {}, partner.text[state.lang]), el('a', { href: partner.url, rel: 'noopener' }, partner.name)),
+
       el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
     ];
   };

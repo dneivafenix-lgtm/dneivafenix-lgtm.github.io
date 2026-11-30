@@ -962,3 +962,8 @@ Object.assign(window.DiaryI18n.pt, {
   nvAiFail: m => `Respondi sem IA: ${m}`, nvAiBadKey: 'a chave não é válida.', nvAiLimit: 'limite de pedidos ou conta sem crédito.', nvAiBusy: 'o Claude está ocupado, tenta daqui a pouco.',
   nvAiRefused: 'o pedido não foi aceite.', nvAiOffline: 'sem ligação à IA.'
 });
+
+Object.assign(window.DiaryI18n.pt, { calMonth: 'Ver o mês', calWeek: 'Ver a semana', nextWeek: 'Semana seguinte' });
+Object.assign(window.DiaryI18n.en, { calMonth: 'See month', calWeek: 'See week', nextWeek: 'Next week' });
+Object.assign(window.DiaryI18n.es, { calMonth: 'Ver el mes', calWeek: 'Ver la semana', nextWeek: 'Semana siguiente' });
+Object.assign(window.DiaryI18n.fr, { calMonth: 'Voir le mois', calWeek: 'Voir la semaine', nextWeek: 'Semaine suivante' });
