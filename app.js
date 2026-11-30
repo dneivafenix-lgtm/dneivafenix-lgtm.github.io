@@ -1434,21 +1434,72 @@
     <g class="nvfx heart"><path d="M100 4s-12-7.6-12-17a7 7 0 0 1 12-4.4A7 7 0 0 1 112-13c0 9.4-12 17-12 17z"/></g>
     <g class="nvfx rings"><circle cx="100" cy="98" r="86"/><circle cx="100" cy="98" r="100"/></g>
   </svg>`;
+  const NV_CALM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const nuvemArt = cls => {
     const fx = el('span', { class: 'nvfxs' }); fx.innerHTML = NUVEM_FX;
     // Corpo com os olhos fechados (serve de «a dormir» e de pestanejo) e, por cima, só a cara de cada estado.
     const face = n => el('img', { class: 'nvface f-' + n, src: `img/nuvem-${n}.webp`, alt: '', width: 421, height: 195, draggable: false });
     return el('span', { class: 'nvchar ' + (cls || '') }, el('span', { class: 'nvshadow' }),
-      el('span', { class: 'nvbody' }, el('img', { class: 'nvimg', src: 'img/nuvem.webp', alt: '', width: 663, height: 629, draggable: false }),
-        ['open', 'happy', 'listen', 'talk', 'care'].map(face)), fx);
+      el('span', { class: 'nvbody' }, el('span', { class: 'nvgest' }, el('img', { class: 'nvimg', src: 'img/nuvem.webp', alt: '', width: 663, height: 629, draggable: false }),
+        ['open', 'happy', 'listen', 'talk', 'care'].map(face))), fx);
   };
   const nightNow = () => { const h = new Date().getHours(); return h >= 22 || h < 6; };
   // Cada mudança de cara cancela as anteriores (temporizadores e fim de fala), para não voltar a uma cara antiga.
   const setMood = (node, mood, ms) => {
     if (!node) return;
-    node.dataset.mood = mood; clearTimeout(node.moodT); clearTimeout(node.talkT); node.gen = (node.gen || 0) + 1;
+    node.dataset.mood = mood; clearTimeout(node.moodT); clearTimeout(node.talkT); clearInterval(node.ampT); node.gen = (node.gen || 0) + 1;
+    // A falar, o corpo todo acompanha a voz: pequenos impulsos irregulares, como sílabas.
+    if (mood === 'talk' && !NV_CALM) node.ampT = setInterval(() => node.style.setProperty('--amp', (Math.random() ** 1.6).toFixed(2)), 110);
+    else node.style.removeProperty('--amp');
     if (ms) node.moodT = setTimeout(() => { node.dataset.mood = nightNow() ? 'sleep' : 'idle'; }, ms);
   };
+  // Vida da nuvem (como o Tolan): olha para o dedo da mãe, faz pequenos gestos sozinha, achata-se quando lhe tocam,
+  // inclina-se quando é arrastada e passeia um bocadinho. Nada disto acontece com «reduzir movimento» ligado no telemóvel.
+  const NV_GESTS = ['wiggle', 'hop', 'spin', 'peek', 'squish', 'yawn'];
+  const nvGesture = (node, g) => {
+    const s = node && !NV_CALM && node.querySelector('.nvgest');
+    if (!s) return;
+    s.classList.remove(...NV_GESTS.map(x => 'g-' + x)); void s.offsetWidth; s.classList.add('g-' + g);
+    clearTimeout(s.gT); s.gT = setTimeout(() => s.classList.remove('g-' + g), 1500);
+  };
+  let nvLookT = 0, nvLookRaf = 0;
+  const nvLook = (x, y) => {
+    document.querySelectorAll('.nvchar').forEach(c => {
+      const r = c.getBoundingClientRect(); if (!r.width) return;
+      if (x == null) { c.style.removeProperty('--ex'); c.style.removeProperty('--ey'); return; }
+      const dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height * .45), d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
+      c.style.setProperty('--ex', (dx / d * k * 4).toFixed(2) + '%'); c.style.setProperty('--ey', (dy / d * k * 6).toFixed(2) + '%');
+    });
+  };
+  if (!NV_CALM) {
+    const follow = e => {
+      if (nvLookRaf) return;
+      nvLookRaf = requestAnimationFrame(() => { nvLookRaf = 0; nvLook(e.clientX, e.clientY); clearTimeout(nvLookT); nvLookT = setTimeout(() => nvLook(null), 2200); });
+    };
+    document.addEventListener('pointerdown', e => {
+      follow(e);
+      const hit = e.target.closest && e.target.closest('.nvdock, .nvbig');
+      if (hit) nvGesture(hit.querySelector('.nvchar'), 'squish');
+    }, { passive: true });
+    document.addEventListener('pointermove', follow, { passive: true });
+    // Gestos sozinha, de 9 em 9 a 18 em 18 segundos, só quando está parada (não a falar nem a ouvir).
+    const idle = () => {
+      setTimeout(idle, 9000 + Math.random() * 9000);
+      if (document.hidden) return;
+      document.querySelectorAll('.nvchar').forEach(c => {
+        if (!c.getBoundingClientRect().width) return;
+        const mood = c.dataset.mood || 'idle';
+        if (mood === 'sleep') { if (Math.random() < .3) nvGesture(c, 'yawn'); return; }
+        if (mood !== 'idle') return;
+        const g = ['wiggle', 'hop', 'spin', 'peek', 'look', 'look'][Math.floor(Math.random() * 6)];
+        if (g !== 'look') return nvGesture(c, g);
+        const r = c.getBoundingClientRect();
+        nvLook(r.left + r.width / 2 + (Math.random() - .5) * 400, r.top + (Math.random() - .3) * 300);
+        clearTimeout(nvLookT); nvLookT = setTimeout(() => nvLook(null), 1600);
+      });
+    };
+    setTimeout(idle, 6000);
+  }
   // Fala: põe o boneco a mexer a boca enquanto fala (com voz, até acabar; sem voz, pelo tamanho da frase).
   // Voz: a do próprio telemóvel. Para soar calma e não a robô, escolhe a melhor voz portuguesa instalada (as
   // «melhoradas» ou «naturais» primeiro), fala devagar, num tom suave, e frase a frase, com uma pausa entre elas.
@@ -1644,13 +1695,15 @@
       if (!start) return;
       const dx = e.clientX - sx, dy = e.clientY - sy;
       if (!moved && Math.hypot(dx, dy) < 8) return;
-      moved = true; dock.classList.add('drag'); hidePeek();
+      moved = true; dock.classList.add('drag'); hidePeek(); nvRest();
+      const vx = e.clientX - (dock.lastX ?? e.clientX); dock.lastX = e.clientX;
+      dock.firstChild.style.setProperty('--tilt', Math.max(-16, Math.min(16, vx * 1.6)).toFixed(1) + 'deg');
       dock.style.right = ''; dock.style.left = Math.min(innerWidth - start.width, Math.max(0, start.left + dx)) + 'px';
       dock.style.top = Math.min(innerHeight - start.height, Math.max(60, start.top + dy)) + 'px'; dock.style.bottom = 'auto';
     });
     const end = e => {
       if (!start) return;
-      const r = dock.getBoundingClientRect(); start = null; dock.classList.remove('drag');
+      const r = dock.getBoundingClientRect(); start = null; dock.classList.remove('drag'); dock.lastX = null; dock.firstChild.style.removeProperty('--tilt');
       dock.style.top = ''; dock.style.bottom = '';
       if (moved) {
         const tabsH = ($('tabs').getBoundingClientRect().height || 0);
@@ -1662,6 +1715,19 @@
     dock.addEventListener('pointerup', end); dock.addEventListener('pointercancel', end);
     dock.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStage(); } });
     document.body.append(dock); placeDock();
+    if (!NV_CALM) setTimeout(wander, 30000);
+  };
+  // Passear: de vez em quando a nuvem dá uns saltinhos até um sítio perto e, passado um bocado, volta ao seu canto.
+  const nvRest = () => { if (dock) { dock.style.removeProperty('--wx'); dock.style.removeProperty('--wy'); } };
+  const wander = () => {
+    if (!dock || !dock.isConnected) return;
+    setTimeout(wander, 40000 + Math.random() * 40000);
+    if (document.hidden || peekNode || $('sheet').open || document.querySelector('.nvstage') || (dock.firstChild.dataset.mood || 'idle') !== 'idle') return;
+    const dir = dock.dataset.side === 'r' ? -1 : 1;
+    dock.style.setProperty('--wx', Math.round(dir * (12 + Math.random() * 28)) + 'px');
+    dock.style.setProperty('--wy', Math.round(-10 - Math.random() * 50) + 'px');
+    nvGesture(dock.firstChild, 'hop');
+    setTimeout(() => { if (dock) { nvRest(); nvGesture(dock.firstChild, 'hop'); } }, 7000 + Math.random() * 6000);
   };
   const hidePeek = () => { if (peekNode) { peekNode.remove(); peekNode = null; } };
   // Uma vez por dia, a nuvem aparece com uma frase de incentivo.
