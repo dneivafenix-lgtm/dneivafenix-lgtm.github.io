@@ -983,3 +983,11 @@ window.DiaryI18n.pt.aboutArt = 'A personagem da nuvem foi criada com Grok Imagin
 window.DiaryI18n.en.aboutArt = 'The cloud character was created with Grok Imagine.';
 window.DiaryI18n.es.aboutArt = 'El personaje de la nube se creó con Grok Imagine.';
 window.DiaryI18n.fr.aboutArt = 'Le personnage du nuage a été créé avec Grok Imagine.';
+Object.assign(window.DiaryI18n.pt, { buyDoneTitle: 'Obrigada! O Premium está ativo', buyDoneText: 'Já tens todas as receitas, o plano guiado completo, o plano da semana, o diário dos pais e vários bebés.', buyDoneBtn: 'Começar',
+  buyBackTitle: 'Já fizeste a compra?', buyBackText: 'Para ativar o Premium, entra na app com o mesmo email que usaste na loja.', buyBackLater: 'Agora não' });
+Object.assign(window.DiaryI18n.en, { buyDoneTitle: 'Thank you! Premium is active', buyDoneText: 'You now have all the recipes, the full guided plan, the week plan, the parents’ diary and several babies.', buyDoneBtn: 'Get started',
+  buyBackTitle: 'Have you made the purchase?', buyBackText: 'To activate Premium, sign in to the app with the same email you used in the shop.', buyBackLater: 'Not now' });
+Object.assign(window.DiaryI18n.es, { buyDoneTitle: '¡Gracias! Premium está activo', buyDoneText: 'Ya tienes todas las recetas, el plan guiado completo, el plan de la semana, el diario de los padres y varios bebés.', buyDoneBtn: 'Empezar',
+  buyBackTitle: '¿Ya has hecho la compra?', buyBackText: 'Para activar Premium, entra en la app con el mismo email que usaste en la tienda.', buyBackLater: 'Ahora no' });
+Object.assign(window.DiaryI18n.fr, { buyDoneTitle: 'Merci ! Premium est actif', buyDoneText: 'Vous avez maintenant toutes les recettes, le plan guidé complet, le plan de la semaine, le journal des parents et plusieurs bébés.', buyDoneBtn: 'Commencer',
+  buyBackTitle: 'Avez-vous fait l’achat ?', buyBackText: 'Pour activer Premium, connectez-vous à l’app avec le même email que celui utilisé dans la boutique.', buyBackLater: 'Pas maintenant' });
