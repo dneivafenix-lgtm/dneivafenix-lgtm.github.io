@@ -1,13 +1,13 @@
 # Lançamento ao público: o que falta
 
-Data prevista: 1 de dezembro de 2026. Atualizada a 29 de novembro de 2026.
+Data prevista: 1 de dezembro de 2026. Atualizada a 30 de novembro de 2026.
 
 Marca-se `[x]` quando um ponto fica fechado. Quem trata: **D** = Diogo e Bárbara, **C** = Claude Code (num PR).
 
 ## Bloqueia o lançamento
 
-- [ ] **D** Dados da entidade para as páginas legais: nome, NIF, morada e email de contacto
-- [ ] **C** Pôr esses dados nas páginas legais (depois de os receber)
+- [x] **D** Dados da entidade para as páginas legais: os mesmos da loja (Bárbara Simão Lopes, NIF 262889609)
+- [x] **C** Dados nas páginas legais (já lá estavam; data atualizada a 30/11)
 - [ ] **D** Testar a app num Android real, incluindo a nuvem e o microfone
 - [ ] **D** Testar a nuvem num iPhone: o botão «Falar», a voz gravada, o «sim» por voz e a app instalada no ecrã principal
 - [ ] **D** Confirmar nos termos do Grok e do Artlist o uso comercial das imagens e da voz da nuvem, incluindo em publicidade
@@ -29,8 +29,8 @@ Marca-se `[x]` quando um ponto fica fechado. Quem trata: **D** = Diogo e Bárbar
 
 ## Ecrã principal
 
-- [ ] **D** Decidir a proposta para encurtar o ecrã Hoje
-- [ ] **C** Fazer o ecrã Hoje novo
+- [x] **D** Decidir a proposta para encurtar o ecrã Hoje
+- [x] **C** Ecrã Hoje novo: semana numa linha e cartões compactos (de 4,7 para 2,8 alturas de ecrã)
 
 ## Campanha
 
