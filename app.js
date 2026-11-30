@@ -2021,12 +2021,12 @@
       // Cumprimento: pergunta primeiro pela mãe, conforme a hora; à noite, meio a dormir. Por baixo fica a dica do que pode dizer.
       const hour = new Date().getHours(), G = NV.PHRASES.greet;
       heard.textContent = t().nvHint;
-      if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => say(NV.PHRASES.greetNight, 'idle'), 700); }
-      else {
-        const back = nvRecall();
-        if (back) { const m = nvMe(); m.told = todayIso(); nvMeSave(m); say(back, 'care'); }
-        else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
-      }
+      // Lembrança do dia (também à noite: acorda devagar e lembra-se de ontem).
+      const back = nvRecall();
+      if (back) { const m = nvMe(); m.told = todayIso(); nvMeSave(m); }
+      if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => back ? say(back, 'care') : say(NV.PHRASES.greetNight, 'idle'), 700); }
+      else if (back) say(back, 'care');
+      else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
       nvMark('');
     };
     if (intro) {
