@@ -42,7 +42,7 @@ window.DiaryConfig = {
   // vendido na loja da Shopify, sem renovação automática). Não montar Stripe sem o Diogo confirmar.
   subscription: {
     // Decisão de 12/11: só plano anual, compra única, sem teste grátis (trialDays: 0) e sem plano mensal (monthly: 0).
-    enabled: true, enforce: false, currency: 'EUR', trialDays: 0,
+    enabled: true, enforce: true, currency: 'EUR', trialDays: 0,
     monthly: 0, yearly: 39.99,
     launch: { yearly: 29.99, until: '' },
     autoRenew: false,
