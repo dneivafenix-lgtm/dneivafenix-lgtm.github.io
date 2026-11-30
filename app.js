@@ -2155,7 +2155,9 @@
       el('div', { class: 'card' }, el('h2', { onclick: nuvemTap }, t().aboutTitle),
         el('p', { class: 'muted' }, t().aboutText),
         el('p', { class: 'muted', style: 'margin-top:6px' }, CFG.content && CFG.content.reviewedBy ? t().aboutReviewed(CFG.content.reviewedBy, CFG.content.reviewedOn ? fmtDate(CFG.content.reviewedOn, { day: 'numeric', month: 'long', year: 'numeric' }) : '') : t().aboutNotReviewed),
-        el('p', { class: 'muted', style: 'margin-top:6px' }, t().aboutSources(sourcesText()))),
+        el('p', { class: 'muted', style: 'margin-top:6px' }, t().aboutSources(sourcesText())),
+        // Atribuição pedida nos termos da xAI (27/10/2026) para criações do Grok.
+        el('p', { class: 'fine', style: 'margin-top:6px' }, t().aboutArt)),
       el('div', { class: 'card' }, el('h2', {}, t().installTitle),
         isStandalone() ? el('p', { class: 'muted' }, t().installDone) : [
           el('p', { class: 'muted' }, t().installText),

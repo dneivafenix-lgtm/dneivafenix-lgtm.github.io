@@ -979,3 +979,7 @@ window.DiaryI18n.es.renewNone = 'Sin renovación automática: pagas una vez y, c
 Object.assign(window.DiaryI18n.fr, { planMonths: n => n === 12 ? '1 an' : n === 1 ? '1 mois' : `${n} mois`, planEach: (p, m) => `${p} · ${m} par mois`, planBest: 'Recommandé',
   onePay: 'Vous payez une fois, sans renouvellement automatique.', planLaunchNote: s => `1 an au prix de lancement. ${s}` });
 window.DiaryI18n.fr.renewNone = "Pas de renouvellement automatique : vous payez une fois et, à la fin de la période, vous décidez de continuer ou non.";
+window.DiaryI18n.pt.aboutArt = 'A personagem da nuvem foi criada com Grok Imagine.';
+window.DiaryI18n.en.aboutArt = 'The cloud character was created with Grok Imagine.';
+window.DiaryI18n.es.aboutArt = 'El personaje de la nube se creó con Grok Imagine.';
+window.DiaryI18n.fr.aboutArt = 'Le personnage du nuage a été créé avec Grok Imagine.';
