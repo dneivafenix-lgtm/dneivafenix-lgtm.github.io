@@ -593,7 +593,7 @@
   };
   // Lê as encomendas e calcula até quando o Premium está ativo: a compra mais recente do artigo, mais os dias de config.
   const accRefresh = async () => {
-    const P = ACC.premium || {}, q = fields => `query { customer { emailAddress { emailAddress ${fields ? 'marketingState' : ''} } orders(first: 50, reverse: true) { nodes { processedAt ${fields} lineItems(first: 50) { nodes { title ${fields ? 'productId' : ''} } } } } } }`;
+    const PS = [].concat(ACC.premium || []), q = fields => `query { customer { emailAddress { emailAddress ${fields ? 'marketingState' : ''} } orders(first: 50, reverse: true) { nodes { processedAt ${fields} lineItems(first: 50) { nodes { title ${fields ? 'productId' : ''} } } } } } }`;
     let data;
     try { data = await accGraphql(q('financialStatus cancelledAt')); }
     catch (e) { if (e.message !== 'graphql') throw e; data = await accGraphql(q('')); } // campos que a versão da API não conheça
@@ -601,8 +601,12 @@
     let until = 0;
     for (const o of (c.orders && c.orders.nodes) || []) {
       if (o.cancelledAt || ['REFUNDED', 'VOIDED'].includes(o.financialStatus)) continue;
-      const has = ((o.lineItems && o.lineItems.nodes) || []).some(l => l.productId ? l.productId === P.productId : !!P.title && l.title === P.title);
-      if (has) until = Math.max(until, new Date(o.processedAt).getTime() + (P.days || 365) * 864e5);
+      // Artigo Premium comprado nesta encomenda (o de mais dias, se houver vários).
+      const days = Math.max(0, ...((o.lineItems && o.lineItems.nodes) || []).map(l => {
+        const P = PS.find(P => l.productId ? l.productId === P.productId : !!P.title && l.title === P.title);
+        return P ? P.days || 365 : 0;
+      }));
+      if (days) until = Math.max(until, new Date(o.processedAt).getTime() + days * 864e5);
     }
     acc.email = (c.emailAddress && c.emailAddress.emailAddress) || acc.email || '';
     acc.until = until; acc.checked = Date.now();
@@ -687,7 +691,8 @@
   const yearPrice = () => launchOn() ? SUB.launch.yearly : SUB.yearly;
   const openPaywall = () => {
     const hasMonthly = SUB.monthly > 0, launch = launchOn(), year = yearPrice(), trial = SUB.trialDays > 0;
-    let pick = 'yearly';
+    const short = SUB.showPrice ? (SUB.short || []).filter(x => x.price > 0 && SUB.checkout && SUB.checkout[x.id]) : [];
+    let pick = ((short.find(x => x.best) || {}).id) || 'yearly';
     const saving = hasMonthly ? Math.round((1 - year / (SUB.monthly * 12)) * 100) : 0;
     const opt = (id, name, price, badge) => el('button', { class: 'planopt', 'aria-pressed': String(pick === id), onclick: e => {
       pick = id; [...plans.children].forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
@@ -696,17 +701,22 @@
     const after = launch && DATE.test(SUB.launch.until) ? (() => { const d = parse(SUB.launch.until); d.setDate(d.getDate() + 1); return fmtDate(iso(d), { day: 'numeric', month: 'long', year: 'numeric' }); })() : '';
     const plans = hasMonthly && SUB.showPrice ? el('div', { class: 'plans', role: 'group', 'aria-label': t().subscription },
       opt('yearly', t().planYearly, launch ? t().launchLine(money(year)) : t().perYear(money(year)), saving > 0 && !launch && t().subSave(saving)),
-      opt('monthly', t().planMonthly, t().perMonth(money(SUB.monthly)))) : null;
+      opt('monthly', t().planMonthly, t().perMonth(money(SUB.monthly))))
+      // Planos curtos de compra única (1 e 3 meses) ao lado do anual; o de destaque vem escolhido.
+      : short.length ? el('div', { class: 'plans', role: 'group', 'aria-label': t().subscription },
+        short.map(x => opt(x.id, t().planMonths(x.months), x.months > 1 ? t().planEach(money(x.price), money(x.price / x.months)) : money(x.price), x.best && t().planBest)),
+        opt('yearly', t().planMonths(12), t().planEach(launch ? t().launchLine(money(year)) : money(year), money(year / 12)))) : null;
     const list = items => el('ul', { class: 'points' }, items.map(x => el('li', {}, icon('check', 16), el('span', {}, x))));
     openSheet(sheetHead('', t().subTitle),
       el('div', { class: 'trialhead' },
         // O valor cobrado é o que aparece em grande. Sem preço riscado e sem percentagem de poupança.
-        SUB.showPrice && el('p', { class: 'trialbig' }, launch ? t().launchLine(money(year)) : money(year)),
-        SUB.showPrice && launch && el('p', { class: 'trialsub' }, after ? t().launchFrom(after, money(SUB.yearly)) : t().launchLater(money(SUB.yearly))),
-        el('p', { class: 'trialsub' }, t().oneYear),
+        SUB.showPrice && !short.length && el('p', { class: 'trialbig' }, launch ? t().launchLine(money(year)) : money(year)),
+        SUB.showPrice && launch && !short.length && el('p', { class: 'trialsub' }, after ? t().launchFrom(after, money(SUB.yearly)) : t().launchLater(money(SUB.yearly))),
+        el('p', { class: 'trialsub' }, short.length ? t().onePay : t().oneYear),
         trial && el('p', { class: 'trialsub strong' }, t().trialHead(SUB.trialDays))),
       el('h3', { class: 'sub' }, t().premiumTitle), list(t().subPoints),
       plans,
+      short.length && launch && el('p', { class: 'fine', style: 'margin-top:8px' }, t().planLaunchNote(after ? t().launchFrom(after, money(SUB.yearly)) : t().launchLater(money(SUB.yearly)))),
       el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => {
         const url = SUB.checkout && SUB.checkout[pick];
         if (url) location.href = url; else toast(t().subSoon);

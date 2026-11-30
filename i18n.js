@@ -967,3 +967,15 @@ Object.assign(window.DiaryI18n.pt, { calMonth: 'Ver o mês', calWeek: 'Ver a sem
 Object.assign(window.DiaryI18n.en, { calMonth: 'See month', calWeek: 'See week', nextWeek: 'Next week' });
 Object.assign(window.DiaryI18n.es, { calMonth: 'Ver el mes', calWeek: 'Ver la semana', nextWeek: 'Semana siguiente' });
 Object.assign(window.DiaryI18n.fr, { calMonth: 'Voir le mois', calWeek: 'Voir la semaine', nextWeek: 'Semaine suivante' });
+Object.assign(window.DiaryI18n.pt, { planMonths: n => n === 12 ? '1 ano' : n === 1 ? '1 mês' : `${n} meses`, planEach: (p, m) => `${p} · ${m} por mês`, planBest: 'Recomendado',
+  onePay: 'Pagas uma vez, sem renovação automática.', planLaunchNote: s => `1 ano com preço de lançamento. ${s}` });
+window.DiaryI18n.pt.renewNone = 'Sem renovação automática: pagas uma vez e, quando o período acabar, decides se queres continuar.';
+Object.assign(window.DiaryI18n.en, { planMonths: n => n === 12 ? '1 year' : n === 1 ? '1 month' : `${n} months`, planEach: (p, m) => `${p} · ${m} a month`, planBest: 'Recommended',
+  onePay: 'You pay once, with no automatic renewal.', planLaunchNote: s => `1 year at the launch price. ${s}` });
+window.DiaryI18n.en.renewNone = 'No automatic renewal: you pay once and, when the period ends, you decide whether to continue.';
+Object.assign(window.DiaryI18n.es, { planMonths: n => n === 12 ? '1 año' : n === 1 ? '1 mes' : `${n} meses`, planEach: (p, m) => `${p} · ${m} al mes`, planBest: 'Recomendado',
+  onePay: 'Pagas una vez, sin renovación automática.', planLaunchNote: s => `1 año con precio de lanzamiento. ${s}` });
+window.DiaryI18n.es.renewNone = 'Sin renovación automática: pagas una vez y, cuando termine el periodo, decides si quieres continuar.';
+Object.assign(window.DiaryI18n.fr, { planMonths: n => n === 12 ? '1 an' : n === 1 ? '1 mois' : `${n} mois`, planEach: (p, m) => `${p} · ${m} par mois`, planBest: 'Recommandé',
+  onePay: 'Vous payez une fois, sans renouvellement automatique.', planLaunchNote: s => `1 an au prix de lancement. ${s}` });
+window.DiaryI18n.fr.renewNone = "Pas de renouvellement automatique : vous payez une fois et, à la fin de la période, vous décidez de continuer ou non.";

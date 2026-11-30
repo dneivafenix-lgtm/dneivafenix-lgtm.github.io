@@ -51,7 +51,11 @@ window.DiaryConfig = {
     showPrice: true, // 30/11: venda aberta (artigo publicado na loja)
     // Quando o artigo for publicado na loja: yearly: 'https://petitnuvem.com/products/petit-nuvem-premium-anual'
     // Ligação direta ao checkout com o artigo «Petit Nuvem Premium: 1 ano» (variante única) no saco.
-    checkout: { monthly: '', yearly: 'https://petitnuvem.com/cart/59917764952396:1' },
+    // Planos curtos (30/11): compra única de 1 e 3 meses, ao lado do anual. months: duração; price: preço; best: plano em destaque
+    // (vem escolhido ao abrir). Lista vazia volta a mostrar só o anual. Os dias de cada artigo estão em account.premium.
+    short: [{ id: 'm1', months: 1, price: 4.99 }, { id: 'm3', months: 3, price: 9.99, best: true }],
+    checkout: { monthly: '', yearly: 'https://petitnuvem.com/cart/59917764952396:1',
+      m1: 'https://petitnuvem.com/cart/60306303680844:1', m3: 'https://petitnuvem.com/cart/60306304008524:1' },
     freeStage: 6, // receitas até esta fase (meses) são gratuitas
     // Decidido a 12/11: os guias são todos gratuitos, tal como o relatório para o pediatra e a cópia de segurança
     // (exportar e importar ficam sempre gratuitos). Para voltar a ter guias pagos, pôr aqui a lista dos gratuitos,
@@ -130,7 +134,7 @@ window.DiaryConfig = {
   // Conta: a conta da app é a conta de cliente da loja Shopify (Customer Account API, cliente público com PKCE).
   // O clientId não é secreto. redirect tem de ser igual ao «Callback URI» configurado na loja.
   // graphql: endereço da API; vazio = descoberto em <shop>/.well-known/customer-account-api.
-  // premium: artigo que dá o Premium e durante quantos dias depois da compra.
+  // premium: artigos que dão o Premium e durante quantos dias depois da compra (cada compra soma a partir da data da compra).
   // Na loja, a Customer Account API precisa das permissões de leitura de clientes e de encomendas.
   account: {
     enabled: true,
@@ -142,7 +146,11 @@ window.DiaryConfig = {
     shop: 'https://petitnuvem.com',
     graphql: '',
     scope: 'openid email customer-account-api:full',
-    premium: { productId: 'gid://shopify/Product/16308872708428', handle: 'petit-nuvem-premium-anual', title: 'Petit Nuvem Premium: 1 ano', days: 365 }
+    premium: [
+      { productId: 'gid://shopify/Product/16308872708428', handle: 'petit-nuvem-premium-anual', title: 'Petit Nuvem Premium: 1 ano', days: 365 },
+      { productId: 'gid://shopify/Product/16381308207436', handle: 'petit-nuvem-premium-3-meses', title: 'Petit Nuvem Premium: 3 meses', days: 90 },
+      { productId: 'gid://shopify/Product/16381308141900', handle: 'petit-nuvem-premium-1-mes', title: 'Petit Nuvem Premium: 1 mês', days: 30 }
+    ]
   },
   // Cartão opcional de um parceiro (por exemplo uma loja), desligado por omissão.
   // text: uma frase por idioma; só aparece nos idiomas que tiverem frase.
