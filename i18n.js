@@ -337,28 +337,28 @@ Object.assign(window.DiaryI18n.pt, {
   premium: 'Premium', subTitle: 'Petit Nuvem Premium', subLead: 'Tudo o que precisas para acompanhar a alimentação do teu bebé.',
   planYearly: 'Anual', planMonthly: 'Mensal', perYear: p => `${p} por ano`, perMonth: p => `${p} por mês`, subSave: n => `Poupa ${n}%`,
   trialNote: n => `Começa com ${n} dias grátis. Cancela quando quiseres.`, subStart: 'Começar o teste grátis',
-  subSoon: 'Os pagamentos ainda não estão ativos.', subTest: 'Modo de teste: está tudo desbloqueado.', subActive: 'Subscrição ativa.', subFree: 'Estás no plano gratuito.',
+  subSoon: 'Os pagamentos ainda não estão ativos.', subTest: 'Durante o lançamento, está tudo desbloqueado para toda a gente.', subActive: 'Subscrição ativa.', subFree: 'Estás no plano gratuito.',
   subSee: 'Ver planos', subscription: 'Subscrição'
 });
 Object.assign(window.DiaryI18n.en, {
   premium: 'Premium', subTitle: 'Petit Nuvem Premium', subLead: "Everything you need to follow your baby's first foods.",
   planYearly: 'Yearly', planMonthly: 'Monthly', perYear: p => `${p} per year`, perMonth: p => `${p} per month`, subSave: n => `Save ${n}%`,
   trialNote: n => `Start with ${n} days free. Cancel any time.`, subStart: 'Start the free trial',
-  subSoon: 'Payments are not active yet.', subTest: 'Test mode: everything is unlocked.', subActive: 'Subscription active.', subFree: 'You are on the free plan.',
+  subSoon: 'Payments are not active yet.', subTest: 'During the launch, everything is unlocked for everyone.', subActive: 'Subscription active.', subFree: 'You are on the free plan.',
   subSee: 'See plans', subscription: 'Subscription'
 });
 Object.assign(window.DiaryI18n.es, {
   premium: 'Premium', subTitle: 'Petit Nuvem Premium', subLead: 'Todo lo que necesitas para seguir la alimentación de tu bebé.',
   planYearly: 'Anual', planMonthly: 'Mensual', perYear: p => `${p} al año`, perMonth: p => `${p} al mes`, subSave: n => `Ahorra un ${n} %`,
   trialNote: n => `Empieza con ${n} días gratis. Cancela cuando quieras.`, subStart: 'Empezar la prueba gratis',
-  subSoon: 'Los pagos aún no están activos.', subTest: 'Modo de prueba: todo está desbloqueado.', subActive: 'Suscripción activa.', subFree: 'Estás en el plan gratuito.',
+  subSoon: 'Los pagos aún no están activos.', subTest: 'Durante el lanzamiento, todo está desbloqueado para todos.', subActive: 'Suscripción activa.', subFree: 'Estás en el plan gratuito.',
   subSee: 'Ver planes', subscription: 'Suscripción'
 });
 Object.assign(window.DiaryI18n.fr, {
   premium: 'Premium', subTitle: 'Petit Nuvem Premium', subLead: "Tout ce qu'il faut pour suivre l'alimentation de votre bébé.",
   planYearly: 'Annuel', planMonthly: 'Mensuel', perYear: p => `${p} par an`, perMonth: p => `${p} par mois`, subSave: n => `Économisez ${n} %`,
   trialNote: n => `Commencez par ${n} jours gratuits. Résiliez quand vous voulez.`, subStart: "Commencer l'essai gratuit",
-  subSoon: 'Les paiements ne sont pas encore actifs.', subTest: 'Mode test : tout est débloqué.', subActive: 'Abonnement actif.', subFree: 'Vous utilisez la formule gratuite.',
+  subSoon: 'Les paiements ne sont pas encore actifs.', subTest: 'Pendant le lancement, tout est débloqué pour tout le monde.', subActive: 'Abonnement actif.', subFree: 'Vous utilisez la formule gratuite.',
   subSee: 'Voir les formules', subscription: 'Abonnement'
 });
 

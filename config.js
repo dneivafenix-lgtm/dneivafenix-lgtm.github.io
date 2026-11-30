@@ -48,9 +48,10 @@ window.DiaryConfig = {
     autoRenew: false,
     // showPrice: false esconde os preços no ecrã do Premium (regra de 29/11: não mostrar preços enquanto a venda não abrir).
     // Passar a true quando o artigo for publicado na loja.
-    showPrice: false,
+    showPrice: true, // 30/11: venda aberta (artigo publicado na loja)
     // Quando o artigo for publicado na loja: yearly: 'https://petitnuvem.com/products/petit-nuvem-premium-anual'
-    checkout: { monthly: '', yearly: '' },
+    // Ligação direta ao checkout com o artigo «Petit Nuvem Premium: 1 ano» (variante única) no saco.
+    checkout: { monthly: '', yearly: 'https://petitnuvem.com/cart/59917764952396:1' },
     freeStage: 6, // receitas até esta fase (meses) são gratuitas
     // Decidido a 12/11: os guias são todos gratuitos, tal como o relatório para o pediatra e a cópia de segurança
     // (exportar e importar ficam sempre gratuitos). Para voltar a ter guias pagos, pôr aqui a lista dos gratuitos,
