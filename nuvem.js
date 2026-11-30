@@ -287,6 +287,23 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
 
   // Gravações: cada frase fixa tem um ficheiro em audio/nuvem/<id>.mp3 (voz gravada no Artlist). A app toca a gravação
   // quando existe e usa a voz do telemóvel no resto. Se uma frase mudar aqui, a gravação tem de ser refeita.
+  // Frases fixas da memória, do nome e da confirmação (para poderem ter a voz gravada da nuvem, como as outras).
+  Object.assign(PHRASES, {
+    heardAsk: 'Percebi. Vê se está certo e diz «sim» para eu guardar.',
+    nameThanks: 'Adoro o meu nome novo! Obrigada por mo dares 💛',
+    nameClear: 'Está bem, volto a ser só a nuvem.',
+    recall: {
+      tired: 'Da última vez que falámos, disseste-me que estavas cansada. Hoje, como te sentes?',
+      work: 'Da última vez que falámos, tinhas muito trabalho. Hoje, como te sentes?',
+      sad: 'Da última vez que falámos, estavas em baixo. Hoje, como te sentes?',
+      lonely: 'Da última vez que falámos, sentias-te sozinha. Hoje, como estás?',
+      guilt: 'Da última vez que falámos, estavas a sentir culpa. Lembra-te: estás a fazer muito. Hoje, como te sentes?',
+      anxious: 'Da última vez que falámos, estavas ansiosa. Hoje, como te sentes?',
+      proud: 'Da última vez estavas tão orgulhosa! Conta-me, como está a correr hoje?',
+      refusal: 'Lembrei-me de uma coisa: há uns dias, um alimento não correu bem. É normal, muitos bebés precisam de provar várias vezes. Tentamos outra vez, sem pressa?'
+    },
+    streak: n => `Já são ${n} dias seguidos a conversarmos. Gosto muito destes bocadinhos contigo 💛`
+  });
   const CLIPS = new Map();
   for (const k of ['daily', 'tired', 'work', 'sad', 'lonely', 'guilt', 'anxious', 'refusal', 'proud', 'ok', 'saved']) PHRASES[k].forEach((t, i) => CLIPS.set(t, `${k}-${i + 1}`));
   for (const k of ['morning', 'day', 'evening']) PHRASES.greet[k].forEach((t, i) => CLIPS.set(t, `greet-${k}-${i + 1}`));
@@ -294,6 +311,10 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     .set(PHRASES.listening, 'listening').set(PHRASES.newFoods(1), 'new-foods-1');
   for (const k of ['intro', 'inn', 'out', 'done']) CLIPS.set(PHRASES.breath[k], 'breath-' + k);
   PHRASES.intro.forEach((t, i) => CLIPS.set(t, 'intro-' + (i + 1)));
+  CLIPS.set(PHRASES.heardAsk, 'heard').set(PHRASES.journalAsk, 'journal-ask').set(PHRASES.notSaved, 'not-saved')
+    .set(PHRASES.nameThanks, 'name-thanks').set(PHRASES.nameClear, 'name-clear');
+  for (const k of Object.keys(PHRASES.recall)) CLIPS.set(PHRASES.recall[k], 'recall-' + k);
+  for (const n of [3, 7, 14, 21, 30]) CLIPS.set(PHRASES.streak(n), 'streak-' + n);
   const clip = text => CLIPS.get(text) || null;
 
   window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip };
