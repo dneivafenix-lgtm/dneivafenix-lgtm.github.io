@@ -43,7 +43,7 @@ window.DiaryConfig = {
   subscription: {
     // Decisão de 12/11: só plano anual, compra única, sem teste grátis (trialDays: 0) e sem plano mensal (monthly: 0).
     enabled: true, enforce: true, currency: 'EUR', trialDays: 0,
-    monthly: 0, yearly: 39.99,
+    monthly: 0, yearly: 29.99, // 2/12: anual a 29,99 € (sem preço de lançamento)
     launch: { yearly: 0, until: '' }, // 2/12: sem preço de lançamento (só se anuncia com data real)
     autoRenew: false,
     // showPrice: false esconde os preços no ecrã do Premium (regra de 29/11: não mostrar preços enquanto a venda não abrir).
