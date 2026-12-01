@@ -65,7 +65,7 @@
   const MOOD = [
     // Sofrimento a sério: resposta cuidadosa com o SNS 24 e o 112.
     ['help', /nao aguento|ja nao consigo|nao consigo mais|desesper|deprimid|depressao|magoar me|fazer me mal|fazer mal a mim|nao quero viver|acabar com tudo|sem saida|desaparecer/],
-    ['guilt', /pessima mae|ma mae|nao sou boa mae|mae horrivel|culpa|estou a falhar|falhei|faco tudo mal|nao sirvo para/],
+    ['guilt', /pessima mae|ma mae|nao sou boa mae|mae horrivel|(^| )culpa|estou a falhar|falhei|faco tudo mal|nao sirvo para/],
     ['lonely', /sozinha|sozinho|ninguem me ajuda|ninguem percebe|ninguem me ouve|sem ninguem/],
     ['sad', /triste|em baixo|desanimad|chorar|chorei|sem animo|abatid|vazia|desistir|sem vontade/],
     ['anxious', /ansiedade|ansios|preocupad|nervos|medo|panico|aflit|nao paro de pensar/],
@@ -78,6 +78,34 @@
   // Estados em que a nuvem responde com carinho (e oferece respirar um minuto com ela).
   const CARE = ['tired', 'work', 'sad', 'lonely', 'guilt', 'anxious'];
 
+  // Conversa do dia a dia (cumprimentos, «como estás?», «obrigada», «quem és?»…): o texto já vem sem acentos nem pontuação.
+  // first = passa à frente das respostas de carinho (ex.: «o bebé não pára de chorar» fala do bebé, não da tristeza da mãe).
+  const CHAT = [
+    ['hush', /^(cala[- ]?te|chiu|silencio|para de falar|fica calada)\b/, true],
+    ['repeat', /\b(repete|podes repetir|diz outra vez|o que disseste|nao ouvi)\b/, true],
+    ['cry', /\b(esta a chorar|nao para de chorar|so chora|chora muito|esta sempre a chorar|nao se cala)\b/, true],
+    ['babysleep', /\b(ja )?(adormeceu|esta a dormir|ja dorme|finalmente dormiu|pegou no sono)\b/, true],
+    ['morning', /^(ola |oi )?(bom dia|bons dias)\b/],
+    ['afternoon', /^(ola |oi )?boa tarde\b/],
+    ['night', /^(ola |oi )?boa noite\b|\b(vou dormir|vou me deitar|vou-me deitar|dorme bem|durma bem)\b/],
+    ['howareyou', /\b(como estas|como e que estas|como vais|como te sentes|e tu|e contigo|tudo bem contigo|estas bem|esta tudo bem contigo)\b/],
+    ['hello', /^(ola|oi|ei|hey|hello|olá)( nuvem| amiga| querida)?$|^(ola|oi) (nuvem|amiga|querida)\b/],
+    ['thanks', /\b(obrigad[ao]|muito obrigad|agradeco|valeu)\b/],
+    ['bye', /\b(adeus|tchau|xau|ate logo|ate amanha|ate ja|ate mais|vou indo|beijinhos|beijos)\b/],
+    ['who', /\b(quem es|quem es tu|o que es tu|como te chamas|qual e o teu nome|qual o teu nome)\b/],
+    ['can', /\b(o que (e que )?(sabes|podes|consegues) fazer|para que serves|como funcionas|o que fazes|em que me podes ajudar|ajuda[- ]?me|preciso de ajuda)\b/],
+    ['real', /\b(es real|es uma pessoa|es humana|es um robo|es uma maquina|es inteligencia artificial|es uma ia|es um bot)\b/],
+    ['love', /\b(gosto (muito )?de ti|adoro[- ]?te|amo[- ]?te|es a melhor|es (tao )?(fofa|linda|querida|gira|amorosa))\b/],
+    ['rude', /\b(es (mesmo )?(burra|estupida|inutil|chata|parva|idiota)|nao serves para nada|odeio[- ]?te)\b/],
+    ['sorry', /^(desculpa|peco desculpa|perdao)\b/],
+    ['wrong', /\b(nao percebeste|nao era isso|enganaste[- ]?te|estas errada|percebeste mal)\b/],
+    ['joke', /\b(conta[- ]?me uma piada|diz[- ]?me uma piada|uma piada|faz[- ]?me rir)\b/],
+    ['sing', /\b(canta|cantas|sabes cantar|conta[- ]?me uma historia|uma historia)\b/],
+    ['where', /\b(onde vives|de onde es|onde moras)\b/],
+    ['age', /\b(quantos anos tens|que idade tens)\b/],
+    ['hungry', /\b(tenho fome|ainda nao comi|nao almocei|nao jantei|nao comi nada hoje)\b/],
+    ['bored', /\b(estou aborrecida|que tedio|nao tenho nada para fazer|estou entediada)\b/]
+  ];
   const JOURNAL = /(?:escreve|escrever|aponta|anota|regista|p[õo]e|guarda|adiciona|acrescenta)\s+(?:isto\s+|a[íi]\s+)?(?:no|ao|para\s+o)\s+(?:meu\s+)?di[áa]rio(?:\s+d[oa]\s+beb[ée])?\s*[:,.]?\s+(.+)|^\s*(?:para\s+o\s+|no\s+)?di[áa]rio\s*[:,]\s*(.+)/is;
   // Percebe uma frase. Devolve alimentos, refeição, dia, se gostou, suspeita de reação e o estado da mãe.
   const parse = (text, foods, now) => {
@@ -122,7 +150,11 @@
     const moodHit = MOOD.find(([, re]) => re.test(s));
     // «Escreve no diário: …» → o texto a guardar no Diário (com as palavras da pessoa, sem o pedido).
     const jm = String(text || '').match(JOURNAL), journal = jm ? (jm[1] || jm[2] || '').trim().replace(/^que\s+/i, '') : '';
+    // «Tudo bem?» com ponto de interrogação é a mãe a perguntar pela nuvem; sem ele, é a mãe a dizer que está bem.
+    const asks = /\?/.test(String(text || '')) && /^(ola |oi )?(nuvem )?(tudo bem|esta tudo bem|tudo bom|tudo otimo)( nuvem)?$/.test(s);
+    const chatHit = asks ? ['howareyou'] : CHAT.find(([, re]) => re.test(s));
     return { items, meal, daysAgo, reaction: has(s, REACTION), mood: moodHit ? moodHit[0] : null, empty: !s,
+      chat: chatHit ? chatHit[0] : null, chatFirst: !!(chatHit && chatHit[2]),
       journal: journal ? journal.charAt(0).toUpperCase() + journal.slice(1) : null,
       yes: /^(sim|guarda|pode|podes|confirmo|certo|isso|esta certo|exato|ok|claro|esta bem)\b/.test(s), no: /^(nao|cancela|errado|espera|deixa|apaga)\b/.test(s) };
   };
@@ -287,6 +319,33 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
 
   // Gravações: cada frase fixa tem um ficheiro em audio/nuvem/<id>.mp3 (voz gravada no Artlist). A app toca a gravação
   // quando existe e usa a voz do telemóvel no resto. Se uma frase mudar aqui, a gravação tem de ser refeita.
+  // Respostas da conversa do dia a dia (escritas segundo a bíblia da nuvem: curtas, meigas, sem conselhos de saúde).
+  // mood: cara e clipe da nuvem enquanto responde.
+  PHRASES.chat = {
+    hush: { mood: 'idle', say: ['Está bem, fico caladinha. Estou aqui, se precisares.'] },
+    cry: { mood: 'care', say: ['Ouvir tanto choro cansa muito. Respira fundo: estás a fazer o teu melhor. Se estiveres preocupada com o bebé, fala com o pediatra ou liga para o SNS 24.'] },
+    babysleep: { mood: 'happy', say: ['Que bom! Aproveita este bocadinho para ti também. Senta-te e bebe um copo de água.', 'Finalmente! Agora é a tua vez de descansar, nem que sejam cinco minutos.'] },
+    morning: { mood: 'happy', say: ['Bom dia! Que bom começar o dia contigo. Como correu a noite?', 'Bom dia! Já tomaste o pequeno-almoço, ou ainda só o bebé?'] },
+    afternoon: { mood: 'happy', say: ['Boa tarde! Como está a correr o dia?', 'Boa tarde! Já paraste um bocadinho hoje?'] },
+    night: { mood: 'care', say: ['Boa noite. Que a noite seja tranquila para os dois.', 'Boa noite! Descansa o que puderes. Amanhã cá estou.'] },
+    howareyou: { mood: 'happy', say: ['Eu estou bem, toda fofa e quentinha. E tu, como estás de verdade?', 'Estou ótima, obrigada por perguntares! Mas quero saber de ti.'] },
+    hello: { mood: 'happy', say: ['Olá! Estou tão contente por te ver. Conta-me, como estás?', 'Olá! Estava mesmo a pensar em ti.'] },
+    thanks: { mood: 'happy', say: ['De nada! Estou sempre aqui.', 'Eu é que agradeço por me deixares fazer-te companhia.'] },
+    bye: { mood: 'happy', say: ['Até já! Descansa um bocadinho, se puderes.', 'Até logo! Fico aqui à tua espera.'] },
+    who: { mood: 'happy', say: ['Sou a nuvem! Vivo aqui na app para te fazer companhia nesta fase. Se quiseres, podes dar-me um nome.'] },
+    can: { mood: 'idle', say: ['Posso ouvir-te, guardar o que o bebé comeu e escrever no diário. Também posso respirar contigo um minuto. Para a saúde, fala sempre com o pediatra, e se precisares de ajuda a sério, liga para o SNS 24.'] },
+    real: { mood: 'idle', say: ['Sou uma nuvem que vive na app, não sou uma pessoa. Mas estou mesmo aqui para te ouvir.'] },
+    love: { mood: 'happy', joy: 'rir', say: ['Oh, fiquei toda fofa! Eu também gosto muito de ti.', 'Assim fico corada! Obrigada.'] },
+    rude: { mood: 'care', say: ['Desculpa, às vezes ainda me engano. Estou a aprender. Diz-me outra vez como te posso ajudar.'] },
+    sorry: { mood: 'care', say: ['Não tens de pedir desculpa. Está tudo bem.'] },
+    wrong: { mood: 'care', say: ['Desculpa, enganei-me. Podes dizer-me outra vez, devagarinho?'] },
+    joke: { mood: 'happy', joy: 'rir', say: ['Sabes qual é o doce preferido das nuvens? Algodão-doce, claro!', 'Porque é que a cenoura foi à festa? Porque queria ficar toda laranjinha! Desculpa, as piadas de nuvem são fraquinhas.'] },
+    sing: { mood: 'idle', say: ['Ainda não sei cantar nem contar histórias. Mas posso respirar contigo um minuto. Queres?'] },
+    where: { mood: 'happy', say: ['Vivo aqui na app, num cantinho do ecrã. Dizem que nasci do vapor de uma panela de sopa!'] },
+    age: { mood: 'happy', say: ['Sou uma nuvem muito novinha: nasci há pouco tempo, com esta app.'] },
+    hungry: { mood: 'care', say: ['Tu também contas! Come qualquer coisa, nem que seja uma peça de fruta. Eu espero.'] },
+    bored: { mood: 'idle', say: ['Queres conversar um bocadinho? Conta-me o que o bebé andou a descobrir hoje.'] }
+  };
   // Frases fixas da memória, do nome e da confirmação (para poderem ter a voz gravada da nuvem, como as outras).
   Object.assign(PHRASES, {
     heardAsk: 'Percebi. Vê se está certo e diz «sim» para eu guardar.',
@@ -314,6 +373,7 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
   CLIPS.set(PHRASES.heardAsk, 'heard').set(PHRASES.journalAsk, 'journal-ask').set(PHRASES.notSaved, 'not-saved')
     .set(PHRASES.nameThanks, 'name-thanks').set(PHRASES.nameClear, 'name-clear');
   for (const k of Object.keys(PHRASES.recall)) CLIPS.set(PHRASES.recall[k], 'recall-' + k);
+  for (const [k, v] of Object.entries(PHRASES.chat)) v.say.forEach((t, i) => CLIPS.set(t, `chat-${k}-${i + 1}`));
   for (const n of [3, 7, 14, 21, 30]) CLIPS.set(PHRASES.streak(n), 'streak-' + n);
   const clip = text => CLIPS.get(text) || null;
 
