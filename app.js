@@ -1643,6 +1643,16 @@
     if ([3, 7, 14, 21, 30].includes(streak)) return { text: NV.PHRASES.streak(streak) };
     return null;
   };
+  // Reencontro: a nuvem nota quando a mãe volta depois de três ou mais dias sem falar com ela.
+  const nvReencontro = () => {
+    const m = nvMe(), today = todayIso();
+    if (m.told === today) return null;
+    const past = (m.days || []).filter(d => d < today).sort();
+    const last = past[past.length - 1];
+    if (!last) return null;
+    const gap = Math.round((parse(today) - parse(last)) / 864e5);
+    return gap >= 3 ? { text: NV.pick(NV.PHRASES.reencontro) } : null;
+  };
   const nvMark = (mood) => {
     const m = nvMe(), today = todayIso();
     if (!m.met) m.met = today;
@@ -1924,7 +1934,7 @@
       else if (NV.CARE.includes(r.mood)) say(NV.pick(NV.PHRASES[r.mood]), 'care', [breathBtn()]);
       else if (r.mood === 'refusal') {
         const g = ((window.DiaryGuides || {}).pt || []).find(x => x.id === 'refusal');
-        say(NV.pick(NV.PHRASES.refusal), 'care', g ? [el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))] : []);
+        say(NV.pick(NV.PHRASES.refusal.concat(NV.PHRASES.recusa)), 'care', g ? [el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))] : []);
       } else if (r.chat && !r.items.length) chatReply(r.chat);
       else if (r.mood === 'proud') { char.dataset.joy = 'rir'; say(NV.pick(NV.PHRASES.proud), 'happy'); }
       else if (r.mood === 'ok' && !r.items.length) { char.dataset.joy = 'rir'; say(NV.pick(NV.PHRASES.ok), 'happy'); }
@@ -2072,7 +2082,7 @@
       const hour = new Date().getHours(), G = NV.PHRASES.greet;
       heard.textContent = t().nvHint;
       // Lembrança do dia (também à noite: acorda devagar e lembra-se de ontem).
-      const back = nvRecall();
+      const back = nvRecall() || nvReencontro();
       if (back) { const m = nvMe(); m.told = todayIso(); nvMeSave(m); }
       if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => back ? say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null) : say(NV.PHRASES.greetNight, 'idle'), 700); }
       else if (back) say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null);
