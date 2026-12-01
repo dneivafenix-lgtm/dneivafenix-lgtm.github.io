@@ -755,7 +755,7 @@ body.bare .nvdock{display:none}
 .nvintro .nvsteps{flex:1 1 100%;text-align:center;margin:0}
 .nvsayacts{position:relative;z-index:1;margin-top:10px}
 .nvsayacts .btnrow{margin-top:0}
-.nvbig{width:min(250px,62vw);aspect-ratio:200/190;padding:0;border:0;background:none;margin-top:20px;-webkit-tap-highlight-color:transparent}
+.nvbig{width:min(250px,62vw,28vh);width:min(250px,62vw,28dvh);aspect-ratio:200/190;padding:0;border:0;background:none;margin-top:20px;-webkit-tap-highlight-color:transparent}
 .nvbig:focus-visible{outline:2px solid var(--brand);outline-offset:6px;border-radius:40px}
 .nvheard{min-height:22px;margin:0;font-size:15px;font-style:italic;color:var(--muted);text-align:center;max-width:420px}
 .nvwho{position:relative;display:flex;justify-content:center;min-height:0}
@@ -806,3 +806,8 @@ body.bare .nvdock{display:none}
 .weeknvart{flex:none;display:block;width:76px;height:72px}
 .weeknv{display:flex;gap:12px;align-items:center;margin-top:18px;padding:14px;border-radius:18px;background:var(--tint)}
 .weeknv p{margin:0}
+/* Clipes animados da nuvem (ecrã grande): mesma posição do boneco; enquanto tocam, o boneco montado fica escondido. */
+.nvclip{position:absolute;left:-7.54%;top:-19.87%;width:114.63%;height:125.91%;max-width:none;display:none;pointer-events:none;z-index:1;-webkit-user-select:none;user-select:none}
+.nvchar.clipping .nvclip{display:block;visibility:visible}
+.nvchar.clipping .nvbody{visibility:hidden;animation:none}
+.nvchar.clipping .nvfxs{visibility:hidden}
