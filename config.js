@@ -44,7 +44,7 @@ window.DiaryConfig = {
     // Decisão de 12/11: só plano anual, compra única, sem teste grátis (trialDays: 0) e sem plano mensal (monthly: 0).
     enabled: true, enforce: true, currency: 'EUR', trialDays: 0,
     monthly: 0, yearly: 39.99,
-    launch: { yearly: 29.99, until: '' },
+    launch: { yearly: 0, until: '' }, // 2/12: sem preço de lançamento (só se anuncia com data real)
     autoRenew: false,
     // showPrice: false esconde os preços no ecrã do Premium (regra de 29/11: não mostrar preços enquanto a venda não abrir).
     // Passar a true quando o artigo for publicado na loja.
@@ -53,7 +53,7 @@ window.DiaryConfig = {
     // Ligação direta ao checkout com o artigo «Petit Nuvem Premium: 1 ano» (variante única) no saco.
     // Planos curtos (30/11): compra única de 1 e 3 meses, ao lado do anual. months: duração; price: preço; best: plano em destaque
     // (vem escolhido ao abrir). Lista vazia volta a mostrar só o anual. Os dias de cada artigo estão em account.premium.
-    short: [{ id: 'm1', months: 1, price: 4.99 }, { id: 'm3', months: 3, price: 9.99, best: true }],
+    short: [{ id: 'm1', months: 1, price: 5.99 }, { id: 'm3', months: 3, price: 14.99, best: true }],
     checkout: { monthly: '', yearly: 'https://petitnuvem.com/cart/59917764952396:1',
       m1: 'https://petitnuvem.com/cart/60306303680844:1', m3: 'https://petitnuvem.com/cart/60306304008524:1' },
     freeStage: 6, // receitas até esta fase (meses) são gratuitas
