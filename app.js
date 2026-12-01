@@ -1814,7 +1814,9 @@
     // Mãos livres: se a pessoa falou por voz, a nuvem volta a ouvir sozinha quando acaba de falar (pára ao primeiro silêncio).
     // pending = o que está à espera de confirmação («Guardo?»): a pessoa responde «sim» ou «não», ou carrega no botão.
     let byVoice = false, quiet = false, pending = null;
+    let lastSaid = null;
     const say = (text, after, acts, clips) => {
+      lastSaid = [text, after, acts, clips];
       bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
       sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
       // Nas primeiras vezes, por baixo, explica que se pode interromper (como numa conversa a sério).
@@ -1908,14 +1910,23 @@
     };
     const breathBtn = () => el('button', { class: 'ghost small', onclick: breathe }, t().nvBreath);
     // Resposta sem IA: frases escritas à mão, conforme o que a frase tem. Primeiro a mãe, depois a refeição.
+    // Conversa do dia a dia: resposta fixa (com gravação). «Repete» volta a dizer a última frase.
+    const chatReply = id => {
+      if (id === 'repeat') { if (lastSaid) say(...lastSaid); else say(NV.PHRASES.notUnderstood, 'idle'); return; }
+      const c = NV.PHRASES.chat[id]; if (!c) return;
+      if (c.joy) char.dataset.joy = c.joy;
+      say(NV.pick(c.say), c.mood, id === 'sing' || id === 'cry' ? [breathBtn()] : null);
+    };
     const localReply = r => {
       if (r.journal && r.mood !== 'help') { journalCard(r.journal, true); return; }
+      if (r.chat && r.chatFirst && r.mood !== 'help' && !r.items.length) { chatReply(r.chat); return; }
       if (r.mood === 'help') say(NV.PHRASES.help, 'care', [helpBtns()]);
       else if (NV.CARE.includes(r.mood)) say(NV.pick(NV.PHRASES[r.mood]), 'care', [breathBtn()]);
       else if (r.mood === 'refusal') {
         const g = ((window.DiaryGuides || {}).pt || []).find(x => x.id === 'refusal');
         say(NV.pick(NV.PHRASES.refusal), 'care', g ? [el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))] : []);
-      } else if (r.mood === 'proud') { char.dataset.joy = 'rir'; say(NV.pick(NV.PHRASES.proud), 'happy'); }
+      } else if (r.chat && !r.items.length) chatReply(r.chat);
+      else if (r.mood === 'proud') { char.dataset.joy = 'rir'; say(NV.pick(NV.PHRASES.proud), 'happy'); }
       else if (r.mood === 'ok' && !r.items.length) { char.dataset.joy = 'rir'; say(NV.pick(NV.PHRASES.ok), 'happy'); }
       else if (!r.items.length) say(NV.PHRASES.notUnderstood, 'idle');
       if (r.items.length) confirmCard(r, !r.mood);
