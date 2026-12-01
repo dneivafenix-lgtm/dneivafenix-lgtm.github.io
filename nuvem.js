@@ -104,6 +104,15 @@
     ['where', /\b(onde vives|de onde es|onde moras)\b/],
     ['age', /\b(quantos anos tens|que idade tens)\b/],
     ['hungry', /\b(tenho fome|ainda nao comi|nao almocei|nao jantei|nao comi nada hoje)\b/],
+    ['vitoria', /dormiu (a )?noite (toda|inteira)|dentinh|primeiro dente|sorriu|deu os primeiros passos|engatinh/],
+    ['cozinha', /espalh|cozinhar|nao tenho tempo para cozinhar/],
+    ['humor', /no cabelo|atir(a|ou|ar) (a )?comida/],
+    ['ajuda', /nao tenho ajuda|nao tenho ninguem|ninguem (me )?(pega|fica com ele)/],
+    ['pausa', /tenho cinco minutos|preciso de um momento|preciso de parar|cinco minutos para mim/],
+    ['fimdia', /(o )?dia (ja )?acabou|acabou o dia|fim do dia/],
+    ['confianca', /tenho duvidas|estou com duvidas|nao sei o que fazer|sera que (estou a )?faco bem/],
+    ['noite', /noite longa|a noite foi (longa|curta)|noite (curta|longa)/],
+    ['semreg', /nao (registei|registo|anotei|escrevi) (nada|hoje|ontem)|esqueci[- ]?me de (registar|anotar)|nao tive tempo para (registar|anotar)/],
     ['bored', /\b(estou aborrecida|que tedio|nao tenho nada para fazer|estou entediada)\b/]
   ];
   const JOURNAL = /(?:escreve|escrever|aponta|anota|regista|p[õo]e|guarda|adiciona|acrescenta)\s+(?:isto\s+|a[íi]\s+)?(?:no|ao|para\s+o)\s+(?:meu\s+)?di[áa]rio(?:\s+d[oa]\s+beb[ée])?\s*[:,.]?\s+(.+)|^\s*(?:para\s+o\s+|no\s+)?di[áa]rio\s*[:,]\s*(.+)/is;
@@ -346,6 +355,36 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     hungry: { mood: 'care', say: ['Tu também contas! Come qualquer coisa, nem que seja uma peça de fruta. Eu espero.'] },
     bored: { mood: 'idle', say: ['Queres conversar um bocadinho? Conta-me o que o bebé andou a descobrir hoje.'] }
   };
+  // Frases novas (gravadas com a voz Zara). Os ids dos ficheiros em audio/nuvem/ estão no CLIPS abaixo.
+  const NEW = {
+    reencontro: ['Há uns dias que não falávamos. Estava com saudades tuas.', 'Que bom voltares. Não precisas de explicar nada, estou aqui.', 'Não faz mal estares afastada uns dias. Retomamos quando quiseres.'],
+    recusa: ['Recusou outra vez? Acontece a muitas mães. Oferece de novo, sem pressa.', 'Não é culpa tua se ele não quer comer. Cada bebé tem o seu ritmo.'],
+    'sem-registo': ['Não tens de registar tudo todos os dias. Cada bocadinho conta.', 'Hoje não registaste nada, e está tudo bem. Há dias com outras prioridades.'],
+    vitoria: ['Olha só! O bebé dormiu a noite toda.', 'Um dentinho novo! É uma fase cansativa e ao mesmo tempo tão bonita.', 'Ele sorriu para ti, não foi? Esses momentos são só vossos.'],
+    ajuda: ['Se alguém puder ficar com o bebé dez minutos, aproveita. Tu também precisas de ti.', 'Pedir ajuda ao pai, à avó ou a uma amiga também é cuidar do bebé.'],
+    cozinha: ['A papa ficou toda espalhada, e tudo bem. Faz parte da brincadeira.', 'Não precisas de cozinhar nada elaborado. O simples chega.'],
+    pausa: ['Enquanto ele brinca, consegues sentar-te cinco minutos? Eu fico aqui.', 'Bebe um copo de água e olha pela janela um bocadinho.'],
+    'fim-dia': ['O dia acabou. Fizeste o que conseguiste, e isso chega.', 'Amanhã é outro dia. Por hoje, descansa.'],
+    confianca: ['Conheces o teu bebé melhor do que ninguém. Confia no que sentes.', 'Não existe mãe perfeita. Existe a tua, que está aqui.'],
+    noite: ['A noite foi longa? Que bom que já estás de pé. Vamos devagar hoje.'],
+    humor: ['Se a papa acabou no cabelo, pelo menos prova que alguma coisa comeu.', 'O teu bebé já é especialista em atirar comida ao chão. Também é aprender.'],
+    gratidao: ['Fico contente por me contares. Obrigada por confiares em mim.']
+  };
+  PHRASES.reencontro = NEW.reencontro;
+  PHRASES.recusa = NEW.recusa;
+  Object.assign(PHRASES.chat, {
+    vitoria: { mood: 'happy', joy: 'rir', say: NEW.vitoria },
+    cozinha: { mood: 'idle', say: NEW.cozinha },
+    humor: { mood: 'happy', joy: 'rir', say: NEW.humor },
+    ajuda: { mood: 'care', say: NEW.ajuda },
+    pausa: { mood: 'care', say: NEW.pausa },
+    fimdia: { mood: 'care', say: NEW['fim-dia'] },
+    confianca: { mood: 'care', say: NEW.confianca },
+    noite: { mood: 'care', say: NEW.noite },
+    semreg: { mood: 'idle', say: NEW['sem-registo'] }
+  });
+  PHRASES.chat.thanks.say = PHRASES.chat.thanks.say.concat(NEW.gratidao);
+
   // Frases fixas da memória, do nome e da confirmação (para poderem ter a voz gravada da nuvem, como as outras).
   Object.assign(PHRASES, {
     heardAsk: 'Percebi. Vê se está certo e diz «sim» para eu guardar.',
@@ -374,6 +413,9 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     .set(PHRASES.nameThanks, 'name-thanks').set(PHRASES.nameClear, 'name-clear');
   for (const k of Object.keys(PHRASES.recall)) CLIPS.set(PHRASES.recall[k], 'recall-' + k);
   for (const [k, v] of Object.entries(PHRASES.chat)) v.say.forEach((t, i) => CLIPS.set(t, `chat-${k}-${i + 1}`));
+  // Nomes dos ficheiros gravados (audio/nuvem/<nome>.mp3), um por frase nova.
+  const NAMES = { reencontro: 'reencontro', recusa: 'recusa', 'sem-registo': 'sem-registo', vitoria: 'vitoria', ajuda: 'ajuda', cozinha: 'cozinha', pausa: 'pausa', 'fim-dia': 'fim-dia', confianca: 'confianca', noite: 'noite', humor: 'humor', gratidao: 'gratidao' };
+  for (const [k, list] of Object.entries(NEW)) list.forEach((t, i) => CLIPS.set(t, `${NAMES[k]}-${i + 1}`));
   for (const n of [3, 7, 14, 21, 30]) CLIPS.set(PHRASES.streak(n), 'streak-' + n);
   const clip = text => CLIPS.get(text) || null;
 
