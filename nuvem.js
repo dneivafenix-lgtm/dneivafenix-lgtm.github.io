@@ -331,29 +331,29 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
   // Respostas da conversa do dia a dia (escritas segundo a bíblia da nuvem: curtas, meigas, sem conselhos de saúde).
   // mood: cara e clipe da nuvem enquanto responde.
   PHRASES.chat = {
-    hush: { mood: 'idle', say: ['Está bem, fico caladinha. Estou aqui, se precisares.'] },
-    cry: { mood: 'care', say: ['Ouvir tanto choro cansa muito. Respira fundo: estás a fazer o teu melhor. Se estiveres preocupada com o bebé, fala com o pediatra ou liga para o SNS 24.'] },
-    babysleep: { mood: 'happy', say: ['Que bom! Aproveita este bocadinho para ti também. Senta-te e bebe um copo de água.', 'Finalmente! Agora é a tua vez de descansar, nem que sejam cinco minutos.'] },
-    morning: { mood: 'happy', say: ['Bom dia! Que bom começar o dia contigo. Como correu a noite?', 'Bom dia! Já tomaste o pequeno-almoço, ou ainda só o bebé?'] },
+    hush: { mood: 'idle', joy: 'encolher', say: ['Está bem, fico caladinha. Estou aqui, se precisares.'] },
+    cry: { mood: 'care', joy: 'abracar', say: ['Ouvir tanto choro cansa muito. Respira fundo: estás a fazer o teu melhor. Se estiveres preocupada com o bebé, fala com o pediatra ou liga para o SNS 24.'] },
+    babysleep: { mood: 'happy', joy: 'abracar', say: ['Que bom! Aproveita este bocadinho para ti também. Senta-te e bebe um copo de água.', 'Finalmente! Agora é a tua vez de descansar, nem que sejam cinco minutos.'] },
+    morning: { mood: 'happy', joy: 'acordar', say: ['Bom dia! Que bom começar o dia contigo. Como correu a noite?', 'Bom dia! Já tomaste o pequeno-almoço, ou ainda só o bebé?'] },
     afternoon: { mood: 'happy', say: ['Boa tarde! Como está a correr o dia?', 'Boa tarde! Já paraste um bocadinho hoje?'] },
-    night: { mood: 'care', say: ['Boa noite. Que a noite seja tranquila para os dois.', 'Boa noite! Descansa o que puderes. Amanhã cá estou.'] },
+    night: { mood: 'care', joy: 'beijinho', say: ['Boa noite. Que a noite seja tranquila para os dois.', 'Boa noite! Descansa o que puderes. Amanhã cá estou.'] },
     howareyou: { mood: 'happy', say: ['Eu estou bem, toda fofa e quentinha. E tu, como estás de verdade?', 'Estou ótima, obrigada por perguntares! Mas quero saber de ti.'] },
     hello: { mood: 'happy', say: ['Olá! Estou tão contente por te ver. Conta-me, como estás?', 'Olá! Estava mesmo a pensar em ti.'] },
-    thanks: { mood: 'happy', say: ['De nada! Estou sempre aqui.', 'Eu é que agradeço por me deixares fazer-te companhia.'] },
-    bye: { mood: 'happy', say: ['Até já! Descansa um bocadinho, se puderes.', 'Até logo! Fico aqui à tua espera.'] },
-    who: { mood: 'happy', say: ['Sou a nuvem! Vivo aqui na app para te fazer companhia nesta fase. Se quiseres, podes dar-me um nome.'] },
+    thanks: { mood: 'happy', joy: 'envergonhada', say: ['De nada! Estou sempre aqui.', 'Eu é que agradeço por me deixares fazer-te companhia.'] },
+    bye: { mood: 'happy', joy: 'beijinho', say: ['Até já! Descansa um bocadinho, se puderes.', 'Até logo! Fico aqui à tua espera.'] },
+    who: { mood: 'happy', joy: 'cambalhota', say: ['Sou a nuvem! Vivo aqui na app para te fazer companhia nesta fase. Se quiseres, podes dar-me um nome.'] },
     can: { mood: 'idle', say: ['Posso ouvir-te, guardar o que o bebé comeu e escrever no diário. Também posso respirar contigo um minuto. Para a saúde, fala sempre com o pediatra, e se precisares de ajuda a sério, liga para o SNS 24.'] },
     real: { mood: 'idle', say: ['Sou uma nuvem que vive na app, não sou uma pessoa. Mas estou mesmo aqui para te ouvir.'] },
-    love: { mood: 'happy', joy: 'rir', say: ['Oh, fiquei toda fofa! Eu também gosto muito de ti.', 'Assim fico corada! Obrigada.'] },
-    rude: { mood: 'care', say: ['Desculpa, às vezes ainda me engano. Estou a aprender. Diz-me outra vez como te posso ajudar.'] },
-    sorry: { mood: 'care', say: ['Não tens de pedir desculpa. Está tudo bem.'] },
-    wrong: { mood: 'care', say: ['Desculpa, enganei-me. Podes dizer-me outra vez, devagarinho?'] },
+    love: { mood: 'happy', joy: 'envergonhada', say: ['Oh, fiquei toda fofa! Eu também gosto muito de ti.', 'Assim fico corada! Obrigada.'] },
+    rude: { mood: 'care', joy: 'triste', say: ['Desculpa, às vezes ainda me engano. Estou a aprender. Diz-me outra vez como te posso ajudar.'] },
+    sorry: { mood: 'care', joy: 'abracar', say: ['Não tens de pedir desculpa. Está tudo bem.'] },
+    wrong: { mood: 'care', joy: 'triste', say: ['Desculpa, enganei-me. Podes dizer-me outra vez, devagarinho?'] },
     joke: { mood: 'happy', joy: 'rir', say: ['Sabes qual é o doce preferido das nuvens? Algodão-doce, claro!', 'Porque é que a cenoura foi à festa? Porque queria ficar toda laranjinha! Desculpa, as piadas de nuvem são fraquinhas.'] },
-    sing: { mood: 'idle', say: ['Ainda não sei cantar nem contar histórias. Mas posso respirar contigo um minuto. Queres?'] },
-    where: { mood: 'happy', say: ['Vivo aqui na app, num cantinho do ecrã. Dizem que nasci do vapor de uma panela de sopa!'] },
-    age: { mood: 'happy', say: ['Sou uma nuvem muito novinha: nasci há pouco tempo, com esta app.'] },
-    hungry: { mood: 'care', say: ['Tu também contas! Come qualquer coisa, nem que seja uma peça de fruta. Eu espero.'] },
-    bored: { mood: 'idle', say: ['Queres conversar um bocadinho? Conta-me o que o bebé andou a descobrir hoje.'] }
+    sing: { mood: 'happy', joy: 'cantar', say: ['Ainda não sei cantar nem contar histórias. Mas posso respirar contigo um minuto. Queres?'] },
+    where: { mood: 'happy', joy: 'darvolta', say: ['Vivo aqui na app, num cantinho do ecrã. Dizem que nasci do vapor de uma panela de sopa!'] },
+    age: { mood: 'happy', joy: 'envergonhada', say: ['Sou uma nuvem muito novinha: nasci há pouco tempo, com esta app.'] },
+    hungry: { mood: 'care', joy: 'provar', say: ['Tu também contas! Come qualquer coisa, nem que seja uma peça de fruta. Eu espero.'] },
+    bored: { mood: 'idle', joy: 'espreitar', say: ['Queres conversar um bocadinho? Conta-me o que o bebé andou a descobrir hoje.'] }
   };
   // Frases novas (gravadas com a voz Zara). Os ids dos ficheiros em audio/nuvem/ estão no CLIPS abaixo.
   const NEW = {
@@ -373,14 +373,14 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
   PHRASES.reencontro = NEW.reencontro;
   PHRASES.recusa = NEW.recusa;
   Object.assign(PHRASES.chat, {
-    vitoria: { mood: 'happy', joy: 'rir', say: NEW.vitoria },
-    cozinha: { mood: 'idle', say: NEW.cozinha },
+    vitoria: { mood: 'happy', joy: 'surpresa', say: NEW.vitoria },
+    cozinha: { mood: 'idle', joy: 'provar', say: NEW.cozinha },
     humor: { mood: 'happy', joy: 'rir', say: NEW.humor },
-    ajuda: { mood: 'care', say: NEW.ajuda },
-    pausa: { mood: 'care', say: NEW.pausa },
-    fimdia: { mood: 'care', say: NEW['fim-dia'] },
-    confianca: { mood: 'care', say: NEW.confianca },
-    noite: { mood: 'care', say: NEW.noite },
+    ajuda: { mood: 'care', joy: 'abracar', say: NEW.ajuda },
+    pausa: { mood: 'care', joy: 'respirar', say: NEW.pausa },
+    fimdia: { mood: 'care', joy: 'respirar', say: NEW['fim-dia'] },
+    confianca: { mood: 'care', joy: 'abracar', say: NEW.confianca },
+    noite: { mood: 'care', joy: 'acordar', say: NEW.noite },
     semreg: { mood: 'idle', say: NEW['sem-registo'] }
   });
   PHRASES.chat.thanks.say = PHRASES.chat.thanks.say.concat(NEW.gratidao);

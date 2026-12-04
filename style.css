@@ -809,5 +809,6 @@ body.bare .nvdock{display:none}
 /* Clipes animados da nuvem (ecrã grande): mesma posição do boneco; enquanto tocam, o boneco montado fica escondido. */
 .nvclip{position:absolute;left:-7.54%;top:-19.87%;width:114.63%;height:125.91%;max-width:none;display:none;pointer-events:none;z-index:1;-webkit-user-select:none;user-select:none}
 .nvchar.clipping .nvclip{display:block;visibility:visible}
+.nvclip.wide{left:-24.73%;top:-38.76%;width:149.02%;height:163.68%}
 .nvchar.clipping .nvbody{visibility:hidden;animation:none}
 .nvchar.clipping .nvfxs{visibility:hidden}
