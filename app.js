@@ -1600,6 +1600,7 @@
   };
   // clips: gravações a tocar em vez de ler o texto (quando o texto junta frases fixas). Sem isso, procura a gravação da frase.
   const speak = (node, text, after, clips, then) => {
+    if (NV_MORE[node.dataset.joy]) nvAnimFetch(node.dataset.joy); // a reação descarrega enquanto ela fala
     setMood(node, 'talk');
     node.dataset.tone = after === 'care' ? 'care' : ''; // a consolar fala com a cara meiga, sem o sorriso aberto
     const gen = node.gen, done = () => { if (node.gen === gen) { setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); if (then) then(); } };
@@ -1851,7 +1852,13 @@
       // Nas primeiras vezes, por baixo, explica que se pode interromper (como numa conversa a sério).
       const tips = Number(lsGet('pn-nuvem-cut')) || 0;
       if (tips < 3 && text.length > 60 && state.nuvemVoice && !aiNote.textContent) { aiNote.textContent = t().nvCutHint; aiNote.dataset.cut = '1'; lsSet('pn-nuvem-cut', String(tips + 1)); }
-      speak(char, text, after, clips, () => { if (byVoice && !quiet && stage.open) listen(true); });
+      // Mãos livres: se a nuvem acabou de começar uma reação (beijinho, palmas…), espera um bocadinho antes de voltar a ouvir.
+      speak(char, text, after, clips, () => {
+        if (!byVoice || quiet || !stage.open) return;
+        const c = char.classList.contains('clipping') && char.querySelector('.nvclip').dataset.clip;
+        if (c && NV_MORE[c]) { const g = char.gen; setTimeout(() => { if (byVoice && !quiet && stage.open && char.gen === g) listen(true); }, Math.min(NV_MORE[c], 3.5) * 1000); }
+        else listen(true);
+      });
     };
     // Interromper: tocar no balão cala a nuvem; tocar na nuvem ou em «Falar» cala-a e começa logo a ouvir.
     const interrupt = () => {
