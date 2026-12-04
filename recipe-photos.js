@@ -40,5 +40,21 @@ window.DiaryRecipePhotos = {
   35: 'img/receitas/35-iogurte-natural-com-fruta-esmagada.jpg',
   36: 'img/receitas/36-hamburgueres-de-frango-e-courgette.jpg',
   37: 'img/receitas/37-arroz-de-tomate-com-peru.jpg',
-  38: 'img/receitas/38-queques-de-maca-e-cenoura.jpg'
+  38: 'img/receitas/38-queques-de-maca-e-cenoura.jpg',
+  39: 'img/receitas/39-floretes-de-brocolos-com-queijo-fresco.jpg',
+  40: 'img/receitas/40-bolinhos-de-pescada-no-forno.jpg',
+  41: 'img/receitas/41-papas-de-aveia-com-iogurte-e-mirtilos.jpg',
+  42: 'img/receitas/42-arroz-de-frango-com-legumes.jpg',
+  44: 'img/receitas/44-massa-com-salmao-e-ervilhas.jpg',
+  45: 'img/receitas/45-empadao-de-lentilhas-e-batata-doce.jpg',
+  46: 'img/receitas/46-peixe-no-forno-com-batatinhas.jpg',
+  47: 'img/receitas/47-almondegas-com-esparguete.jpg',
+  48: 'img/receitas/48-frittata-de-legumes-no-forno.jpg',
+  49: 'img/receitas/49-panquecas-de-iogurte-e-maca.jpg',
+  50: 'img/receitas/50-wraps-de-frango-e-abacate.jpg',
+  51: 'img/receitas/51-sopa-de-feijao-com-couve.jpg',
+  52: 'img/receitas/52-pizza-de-tortilha-com-legumes.jpg',
+  53: 'img/receitas/53-queques-de-banana-sem-acucar.jpg',
+  54: 'img/receitas/54-risotto-de-cogumelos-e-ervilhas.jpg',
+  55: 'img/receitas/55-peixinhos-da-horta-no-forno.jpg'
 };
