@@ -1467,6 +1467,7 @@
     img.dataset.url = URL.createObjectURL(nvAnimBlobs[name]); img.src = img.dataset.url; img.dataset.clip = name;
     img.classList.toggle('wide', !!NV_MORE[name]);
     node.classList.add('clipping');
+    node.clipEnd = NV_ANIM[name] ? Date.now() + NV_ANIM[name] * 1000 : 0;
     if (NV_ANIM[name]) node.clipT = setTimeout(() => { nvClipStop(node); if (then) then(); }, NV_ANIM[name] * 1000);
     return true;
   };
@@ -1481,6 +1482,11 @@
     const want = joy || { talk: 'falar', listen: 'ouvir', think: nvAnimBlobs.pensar ? 'pensar' : 'ouvir', happy: 'contente', care: 'carinho', sleep: 'adormecer' }[mood];
     if (mood === 'think' && !nvAnimBlobs.pensar) nvAnimFetch('pensar');
     const cur = node.querySelector('.nvclip').dataset.clip;
+    // A ouvir: uma reação ou um salto que ainda está a tocar acaba primeiro (o microfone já está ligado); só depois entra o «ouvir».
+    // Cortar a meio fazia a nuvem saltar de pose.
+    clearTimeout(node.deferT);
+    const left = cur && NV_ANIM[cur] ? (node.clipEnd || 0) - Date.now() : 0;
+    if (mood === 'listen' && left > 0) { node.deferT = setTimeout(() => { if (node.dataset.mood === 'listen') nvClipMood(node, 'listen'); }, left + 50); return; }
     if (!want) { if (cur && !NV_ANIM[cur]) nvClipStop(node); return; }
     if (cur === want) return;
     if (!nvClip(node, want) && cur) nvClipStop(node);
@@ -1503,7 +1509,13 @@
     if (mood === 'talk' && !NV_CALM) node.ampT = setInterval(() => node.style.setProperty('--amp', (Math.random() ** 1.6).toFixed(2)), 110);
     else node.style.removeProperty('--amp');
     nvClipMood(node, mood);
-    if (ms) node.moodT = setTimeout(() => { node.dataset.mood = nightNow() ? 'sleep' : 'idle'; nvClipMood(node, node.dataset.mood); }, ms);
+    // Volta ao normal (ou a dormir, à noite) depois de ms, mas sem cortar uma reação que ainda está a tocar.
+    const rest = () => {
+      const img = node.querySelector('.nvclip'), cur = img && img.dataset.clip, left = (node.clipEnd || 0) - Date.now();
+      if (cur && NV_MORE[cur] && left > 0) { node.moodT = setTimeout(rest, left + 50); return; }
+      node.dataset.mood = nightNow() ? 'sleep' : 'idle'; nvClipMood(node, node.dataset.mood);
+    };
+    if (ms) node.moodT = setTimeout(rest, ms);
   };
   // Vida da nuvem (como o Tolan): olha para o dedo da mãe, faz pequenos gestos sozinha, achata-se quando lhe tocam,
   // inclina-se quando é arrastada e passeia um bocadinho. Nada disto acontece com «reduzir movimento» ligado no telemóvel.
@@ -1844,21 +1856,19 @@
     // Mãos livres: se a pessoa falou por voz, a nuvem volta a ouvir sozinha quando acaba de falar (pára ao primeiro silêncio).
     // pending = o que está à espera de confirmação («Guardo?»): a pessoa responde «sim» ou «não», ou carrega no botão.
     let byVoice = false, quiet = false, pending = null;
-    let lastSaid = null;
+    let lastSaid = null, lastJoy = '', lastText = '';
+    // Escolhe uma frase da lista sem repetir a que acabou de dizer.
+    const pickNew = list => { const l = list.filter(x => !lastSaid || x !== lastSaid[0]); return NV.pick(l.length ? l : list); };
     const say = (text, after, acts, clips) => {
-      lastSaid = [text, after, acts, clips];
+      lastSaid = [text, after, acts, clips]; lastJoy = char.dataset.joy || '';
       bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
       sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
       // Nas primeiras vezes, por baixo, explica que se pode interromper (como numa conversa a sério).
       const tips = Number(lsGet('pn-nuvem-cut')) || 0;
       if (tips < 3 && text.length > 60 && state.nuvemVoice && !aiNote.textContent) { aiNote.textContent = t().nvCutHint; aiNote.dataset.cut = '1'; lsSet('pn-nuvem-cut', String(tips + 1)); }
-      // Mãos livres: se a nuvem acabou de começar uma reação (beijinho, palmas…), espera um bocadinho antes de voltar a ouvir.
-      speak(char, text, after, clips, () => {
-        if (!byVoice || quiet || !stage.open) return;
-        const c = char.classList.contains('clipping') && char.querySelector('.nvclip').dataset.clip;
-        if (c && NV_MORE[c]) { const g = char.gen; setTimeout(() => { if (byVoice && !quiet && stage.open && char.gen === g) listen(true); }, Math.min(NV_MORE[c], 3.5) * 1000); }
-        else listen(true);
-      });
+      // Mãos livres: volta logo a ouvir; se a nuvem estiver a meio de uma reação (beijinho, palmas…), a reação acaba
+      // primeiro e só depois aparece o «a ouvir» (ver nvClipMood).
+      speak(char, text, after, clips, () => { if (byVoice && !quiet && stage.open) listen(true); });
     };
     // Interromper: tocar no balão cala a nuvem; tocar na nuvem ou em «Falar» cala-a e começa logo a ouvir.
     const interrupt = () => {
@@ -1902,7 +1912,7 @@
         save(); render(); close();
         const fresh = items.filter(x => !before.has(x.id)).length, total = new Set(state.log.map(e => e.food)).size;
         // Em voz alta diz só as partes que têm gravação (a contagem de alimentos fica no balão).
-        const ok = NV.pick(NV.PHRASES.saved.filter(x => x !== NV.PHRASES.journalSaved)), okClip = NV.clip(ok); // «Já está no diário» fica para o Diário
+        const ok = pickNew(NV.PHRASES.saved.filter(x => x !== NV.PHRASES.journalSaved)), okClip = NV.clip(ok); // «Já está no diário» fica para o Diário
         if (reaction) say(ok + ' ' + NV.PHRASES.reaction, 'care', [el('p', { class: 'info' }, t().algEmergency)], [okClip, 'reaction']);
         else { if (fresh) char.dataset.joy = 'palmas'; // alimento novo: palmas; repetido: o saltinho de sempre
           say(ok + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy', null, fresh === 1 ? [okClip, 'new-foods-1'] : [okClip]); }
@@ -1950,23 +1960,28 @@
     // Resposta sem IA: frases escritas à mão, conforme o que a frase tem. Primeiro a mãe, depois a refeição.
     // Conversa do dia a dia: resposta fixa (com gravação). «Repete» volta a dizer a última frase.
     const chatReply = id => {
-      if (id === 'repeat') { if (lastSaid) say(...lastSaid); else say(NV.PHRASES.notUnderstood, 'idle'); return; }
+      if (id === 'repeat') { if (lastSaid) { if (lastJoy) char.dataset.joy = lastJoy; say(...lastSaid); } else say(NV.PHRASES.notUnderstood, 'idle'); return; }
       const c = NV.PHRASES.chat[id]; if (!c) return;
+      const match = (NV.PHRASES.chatMatch || {})[id], s = NV.norm(lastText);
+      const hit = match && match.find(([re]) => re.test(s));
+      // «Deu os primeiros passos», «já engatinha»: uma vitória sem frase própria fica com as frases de orgulho.
+      if (id === 'vitoria' && !hit) { char.dataset.joy = 'palmas'; say(pickNew(NV.PHRASES.proud), 'happy'); return; }
       if (c.joy) char.dataset.joy = c.joy;
-      say(NV.pick(c.say), c.mood, id === 'sing' || id === 'cry' ? [breathBtn()] : null);
+      const acts = id === 'sing' || id === 'cry' ? [breathBtn()] : id === 'can' && /ajuda/.test(s) ? [helpBtns()] : null; // «preciso de ajuda»: os botões do SNS 24 e do 112 ficam à mão
+      say(hit ? c.say[hit[1]] : pickNew(c.say), c.mood, acts);
     };
     const localReply = r => {
       if (r.journal && r.mood !== 'help') { journalCard(r.journal, true); return; }
       if (r.chat && r.chatFirst && r.mood !== 'help' && !r.items.length) { chatReply(r.chat); return; }
       if (r.mood === 'help') say(NV.PHRASES.help, 'care', [helpBtns()]);
-      else if (NV.CARE.includes(r.mood)) (char.dataset.joy = 'abracar', say(NV.pick(NV.PHRASES[r.mood]), 'care', [breathBtn()]));
+      else if (NV.CARE.includes(r.mood)) (char.dataset.joy = 'abracar', say(pickNew(NV.PHRASES[r.mood]), 'care', [breathBtn()]));
       else if (r.mood === 'refusal') {
         const g = ((window.DiaryGuides || {}).pt || []).find(x => x.id === 'refusal');
         char.dataset.joy = 'triste';
-        say(NV.pick(NV.PHRASES.refusal.concat(NV.PHRASES.recusa)), 'care', g ? [el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))] : []);
+        say(pickNew(NV.PHRASES.refusal.concat(NV.PHRASES.recusa)), 'care', g ? [el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title))] : []);
       } else if (r.chat && !r.items.length) chatReply(r.chat);
-      else if (r.mood === 'proud') { char.dataset.joy = 'palmas'; say(NV.pick(NV.PHRASES.proud), 'happy'); }
-      else if (r.mood === 'ok' && !r.items.length) { char.dataset.joy = 'rir'; say(NV.pick(NV.PHRASES.ok), 'happy'); }
+      else if (r.mood === 'proud') { char.dataset.joy = 'palmas'; say(pickNew(NV.PHRASES.proud), 'happy'); }
+      else if (r.mood === 'ok' && !r.items.length) { char.dataset.joy = 'rir'; say(pickNew(NV.PHRASES.ok), 'happy'); }
       else if (!r.items.length) { char.dataset.joy = 'nao'; say(NV.PHRASES.notUnderstood, 'idle'); }
       if (r.items.length) confirmCard(r, !r.mood);
     };
@@ -1986,7 +2001,7 @@
     const understand = text => {
       text = String(text || '').trim();
       if (!text) return;
-      stopBreath(); heard.textContent = '«' + text + '»'; aiNote.textContent = ''; delete char.dataset.joy;
+      stopBreath(); lastText = text; heard.textContent = '«' + text + '»'; aiNote.textContent = ''; delete char.dataset.joy;
       const named = text.match(NAME_RE);
       if (named && cleanName(named[1])) { closePanel(); setName(cleanName(named[1])); return; }
       const r = NV.parse(text, F.foods);
@@ -2127,8 +2142,12 @@
         el('button', { class: 'primary', onclick: () => i < steps.length - 1 ? step(i + 1) : end() }, i < steps.length - 1 ? t().nvNext : t().nvStart),
         el('p', { class: 'fine nvsteps' }, `${i + 1} / ${steps.length}`))]);
       heard.textContent = ''; step(0);
-    } else if (!nightNow() && nvClip(char, 'acenar')) { heard.textContent = t().nvHint; setTimeout(() => { if (stage.open) greet(); }, 1300); } // acena antes de falar
-    else greet();
+    } else if (!nightNow()) {
+      // Acena antes de falar. Na primeira vez o clipe ainda não está no telemóvel: espera por ele até 1,5 s.
+      const wave = () => { if (!stage.open) return; if (nvClip(char, 'acenar')) { heard.textContent = t().nvHint; setTimeout(() => { if (stage.open) greet(); }, 1300); } else greet(); };
+      if (nvAnimBlobs.acenar || NV_CALM) wave();
+      else { let went = false; const go = () => { if (!went) { went = true; wave(); } }; nvAnimFetch('acenar').then(go); setTimeout(go, 1500); }
+    } else greet();
     // Os clipes descarregam-se na primeira vez que a nuvem abre; quando chegam, entram no estado em que ela estiver.
     nvAnimLoad().then(() => { if (stage.open) nvClipMood(char, char.dataset.mood); });
     if (!SR) typeForm.hidden = false;
