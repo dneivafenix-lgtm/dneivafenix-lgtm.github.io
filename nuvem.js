@@ -383,7 +383,15 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     noite: { mood: 'care', joy: 'acordar', say: NEW.noite },
     semreg: { mood: 'idle', say: NEW['sem-registo'] }
   });
-  PHRASES.chat.thanks.say = PHRASES.chat.thanks.say.concat(NEW.gratidao);
+  // «Fico contente por me contares…» responde a «estou bem», não a «obrigada».
+  PHRASES.ok = PHRASES.ok.concat(NEW.gratidao);
+  // Respostas que têm de bater com o que a mãe disse (a frase do dente só quando fala de dentes, etc.).
+  // [expressão, índice da frase]; sem nenhuma, escolhe ao calhas (vitoria sem nenhuma passa a «orgulho»).
+  PHRASES.chatMatch = {
+    vitoria: [[/dorm/, 0], [/dent/, 1], [/sorri/, 2]],
+    humor: [[/cabelo/, 0], [/atir/, 1]],
+    cozinha: [[/espalh/, 0], [/cozinh/, 1]]
+  };
 
   // Frases fixas da memória, do nome e da confirmação (para poderem ter a voz gravada da nuvem, como as outras).
   Object.assign(PHRASES, {
