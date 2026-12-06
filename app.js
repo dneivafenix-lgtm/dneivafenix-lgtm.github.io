@@ -203,18 +203,34 @@
 
   // ---------- sheet (dialog) ----------
   const sheet = $('sheet');
-  const openSheet = (...kids) => { $('sheetBody').replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); if (!sheet.open) sheet.showModal(); $('sheetBody').scrollTop = 0; };
-  const closeSheet = () => sheet.open && sheet.close();
+  // Fechar a folha: desce (220 ms, curva das gavetas do iPhone) e só depois fecha. Se outra folha abrir entretanto, a descida pára.
+  const CALM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let sheetOut = null;
+  const sheetShown = () => sheet.open && !sheetOut; // a folha a descer já conta como fechada
+  const openSheet = (...kids) => {
+    if (sheetOut) { const a = sheetOut; sheetOut = null; a.cancel(); sheet.style.transition = ''; sheet.style.transform = ''; }
+    $('sheetBody').replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); if (!sheet.open) sheet.showModal(); $('sheetBody').scrollTop = 0;
+  };
+  const closeSheet = () => {
+    if (!sheet.open || sheetOut) return;
+    if (CALM || !sheet.animate) { sheet.close(); return; }
+    const from = sheet.style.transform || 'translateY(0)';
+    sheet.style.transition = 'none';
+    const a = sheetOut = sheet.animate([{ transform: from }, { transform: 'translateY(100%)' }], { duration: 220, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' });
+    try { sheet.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', pseudoElement: '::backdrop', fill: 'forwards' }); } catch { /* sem animação do fundo */ }
+    a.finished.then(() => { if (sheetOut !== a) return; sheetOut = null; sheet.close(); sheet.getAnimations({ subtree: true }).forEach(x => x.cancel()); sheet.style.transition = ''; sheet.style.transform = ''; }).catch(() => {});
+  };
   sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
+  sheet.addEventListener('cancel', e => { e.preventDefault(); closeSheet(); }); // tecla Esc: desce como o ✕
   // Fechar a folha arrastando para baixo: a partir da pega, ou de qualquer ponto quando o conteúdo está no topo.
   (() => {
     const body = $('sheetBody');
-    let y0 = 0, x0 = 0, ok = false, drag = false, dy = 0;
+    let y0 = 0, x0 = 0, ok = false, drag = false, dy = 0, vy = 0, lastY = 0, lastT = 0;
     const reset = () => { sheet.style.transition = ''; sheet.style.transform = ''; };
     body.addEventListener('touchstart', e => {
       if (e.touches.length !== 1) { ok = false; return; }
       const tch = e.touches[0];
-      y0 = tch.clientY; x0 = tch.clientX; dy = 0; drag = false;
+      y0 = lastY = tch.clientY; x0 = tch.clientX; dy = 0; vy = 0; lastT = performance.now(); drag = false;
       ok = body.scrollTop <= 0 || tch.clientY - body.getBoundingClientRect().top < 36;
     }, { passive: true });
     body.addEventListener('touchmove', e => {
@@ -227,14 +243,15 @@
         drag = true; sheet.style.transition = 'none';
       }
       e.preventDefault();
+      const now = performance.now(); if (now > lastT) vy = (tch.clientY - lastY) / (now - lastT); lastY = tch.clientY; lastT = now;
       sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
     }, { passive: false });
     const end = () => {
       if (!drag) return;
       drag = false; ok = false;
-      sheet.style.transition = 'transform .2s ease';
-      if (dy > 110) { sheet.style.transform = 'translateY(100%)'; setTimeout(() => { closeSheet(); reset(); }, 180); }
-      else { sheet.style.transform = ''; setTimeout(reset, 220); }
+      // Fecha se puxou bastante ou se foi um gesto rápido para baixo (velocidade em px/ms no fim do gesto).
+      if (dy > 110 || (dy > 24 && vy > 0.5)) closeSheet();
+      else { sheet.style.transition = 'transform .25s cubic-bezier(.32,.72,0,1)'; sheet.style.transform = ''; setTimeout(reset, 260); }
     };
     body.addEventListener('touchend', end);
     body.addEventListener('touchcancel', end);
@@ -523,7 +540,7 @@
       !showDate && el('button', { class: 'del', 'aria-label': `${t().edit}: ${fname(food)}`, onclick: () => openLogForm(food, e.date, e.meal, e) }, icon('edit', 20)),
       el('button', { class: 'del', 'aria-label': `${t().remove}: ${fname(food)}`, onclick: () => {
         state.log = state.log.filter(x => x.id !== e.id); save();
-        if (sheet.open) openFoodDetail(food);
+        if (sheetShown()) openFoodDetail(food);
         render();
       } }, icon('trash', 20)));
   };
@@ -645,7 +662,7 @@
       try { await accRefresh(); render(); } catch { /* fica com o que estava guardado */ }
     }
     // Convite a quem continuou sem conta: ao fim de 7 dias de uso e, depois, no máximo uma vez por semana.
-    if (state.onboarded && !sheet.open && inviteDue() && state.since && (parse(todayIso()) - parse(state.since)) / 864e5 >= 7) openInvite();
+    if (state.onboarded && !sheetShown() && inviteDue() && state.since && (parse(todayIso()) - parse(state.since)) / 864e5 >= 7) openInvite();
   };
   const WEEK = 7 * 864e5;
   const inviteDue = () => accOn() && !signedIn() && Date.now() - (state.inviteAt || 0) >= WEEK;
@@ -753,7 +770,7 @@
       if (entitled) { forget(); render(); openSheet(sheetHead('', t().buyDoneTitle), el('p', { class: 'lead' }, t().accPremiumUntil(new Intl.DateTimeFormat(state.lang, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(acc.until)))), el('p', { class: 'muted' }, t().buyDoneText), el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => sheet.close() }, t().buyDoneBtn))); }
       return;
     }
-    if (asked || sheet.open) return;
+    if (asked || sheetShown()) return;
     try { localStorage.setItem(BUY_KEY + '-asked', String(at)); } catch { /* nada */ }
     openSheet(sheetHead('', t().buyBackTitle), el('p', { class: 'muted' }, t().buyBackText),
       el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => accSignIn().catch(() => toast(t().accFail)) }, t().accHave)),
@@ -1062,7 +1079,7 @@
     return !!base && Date.now() - base >= 30 * 864e5 && Date.now() - state.backupAsk >= 7 * 864e5;
   };
   const backupRemind = () => {
-    if (!state.onboarded || sheet.open || !backupDue()) return;
+    if (!state.onboarded || sheetShown() || !backupDue()) return;
     state.backupAsk = Date.now(); save();
     openSheet(sheetHead('', t().backupTitle), el('p', { class: 'muted' }, t().backupLead),
       el('p', { class: 'fine', style: 'margin-top:8px' }, state.backupAt ? t().backupLast(longDay(state.backupAt)) : t().backupNever),
@@ -1778,6 +1795,7 @@
       if (!moved && Math.hypot(dx, dy) < 8) return;
       moved = true; dock.classList.add('drag'); hidePeek(); nvRest();
       const vx = e.clientX - (dock.lastX ?? e.clientX); dock.lastX = e.clientX;
+      const now = performance.now(); if (dock.lastT && now > dock.lastT) dock.vx = vx / (now - dock.lastT); dock.lastT = now;
       dock.firstChild.style.setProperty('--tilt', Math.max(-16, Math.min(16, vx * 1.6)).toFixed(1) + 'deg');
       dock.style.right = ''; dock.style.left = Math.min(innerWidth - start.width, Math.max(0, start.left + dx)) + 'px';
       dock.style.top = Math.min(innerHeight - start.height, Math.max(60, start.top + dy)) + 'px'; dock.style.bottom = 'auto';
@@ -1789,8 +1807,14 @@
       if (moved) {
         const tabsH = ($('tabs').getBoundingClientRect().height || 0);
         const y = Math.max(0, innerHeight - r.bottom - tabsH - 12);
-        try { localStorage.setItem('pn-nuvem-pos', JSON.stringify({ side: r.left + r.width / 2 < innerWidth / 2 ? 'l' : 'r', y: Math.round(y) })); } catch { /* fica onde estava */ }
+        // O lado: onde ela ficaria se continuasse com a velocidade do dedo mais 200 ms (um empurrão leva-a para esse lado).
+        const aim = r.left + r.width / 2 + (dock.vx || 0) * 200;
+        dock.vx = 0; dock.lastT = 0;
+        try { localStorage.setItem('pn-nuvem-pos', JSON.stringify({ side: aim < innerWidth / 2 ? 'l' : 'r', y: Math.round(y) })); } catch { /* fica onde estava */ }
         placeDock();
+        // Desliza de onde a largaram até ao canto (em vez de saltar), com a curva forte de saída.
+        const n = dock.getBoundingClientRect();
+        if (!NV_CALM && dock.animate) dock.animate([{ translate: `${r.left - n.left}px ${r.top - n.top}px` }, { translate: '0 0' }], { duration: 380, easing: 'cubic-bezier(.23,1,.32,1)' });
       } else if (e.type === 'pointerup') openStage();
     };
     dock.addEventListener('pointerup', end); dock.addEventListener('pointercancel', end);
@@ -1803,7 +1827,7 @@
   const wander = () => {
     if (!dock || !dock.isConnected) return;
     setTimeout(wander, 40000 + Math.random() * 40000);
-    if (document.hidden || peekNode || $('sheet').open || document.querySelector('.nvstage') || (dock.firstChild.dataset.mood || 'idle') !== 'idle') return;
+    if (document.hidden || peekNode || sheetShown() || document.querySelector('.nvstage') || (dock.firstChild.dataset.mood || 'idle') !== 'idle') return;
     const dir = dock.dataset.side === 'r' ? -1 : 1;
     dock.style.setProperty('--wx', Math.round(dir * (12 + Math.random() * 28)) + 'px');
     dock.style.setProperty('--wy', Math.round(-10 - Math.random() * 50) + 'px');
@@ -1835,8 +1859,8 @@
     else if (dock.firstChild.dataset.mood !== 'happy') setMood(dock.firstChild, nightNow() ? 'sleep' : 'idle');
     lastLogCount = n;
     // Primeira vez: a nuvem apresenta-se sozinha (uma vez por telemóvel), no ecrã Hoje.
-    if (!lsGet('pn-nuvem-intro') && tab === 'today' && !document.querySelector('.nvstage') && !$('sheet').open) {
-      lsSet('pn-nuvem-intro', '1'); setTimeout(() => { if (dock && !document.querySelector('.nvstage') && !$('sheet').open) openStage({ intro: true }); }, 900);
+    if (!lsGet('pn-nuvem-intro') && tab === 'today' && !document.querySelector('.nvstage') && !sheetShown()) {
+      lsSet('pn-nuvem-intro', '1'); setTimeout(() => { if (dock && !document.querySelector('.nvstage') && !sheetShown()) openStage({ intro: true }); }, 900);
       return;
     }
     maybePeek();
@@ -1848,6 +1872,8 @@
     hidePeek();
     let rec = null, listening = false;
     const stage = el('dialog', { class: 'nvstage', 'aria-label': 'A nuvem' });
+    // Cresce a partir da nuvem do canto (de onde a mãe tocou) e, ao fechar, volta para lá.
+    if (dock && dock.isConnected) { const d = dock.getBoundingClientRect(); if (d.width) stage.style.setProperty('--nvo', `${Math.round(d.left + d.width / 2)}px ${Math.round(d.top + d.height / 2)}px`); }
     const char = nuvemArt('big');
     const sayP = el('p', {}), sayActions = el('div', { class: 'nvsayacts' });
     const bubble = el('div', { class: 'nvsay', 'aria-live': 'polite' }, sayP, sayActions);
@@ -2088,7 +2114,13 @@
       panel.classList.add('up');
     };
     const aiBtn = el('button', { class: 'nvround nvai', 'aria-pressed': String(aiOn()), 'aria-label': t().nvAiTitle, onclick: aiPanel }, 'IA');
-    const closeStage = () => { stop(); hush(); stage.close(); };
+    const closeStage = () => {
+      stop(); hush();
+      if (NV_CALM || !stage.animate || stage.dataset.out) { stage.close(); return; }
+      stage.dataset.out = '1';
+      stage.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.6)' }], { duration: 200, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' })
+        .finished.then(() => stage.close()).catch(() => stage.close());
+    };
     stage.addEventListener('close', () => { stop(); stopBreath(); if (nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice); stage.remove(); nuvemSync(); });
     stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
     // Nome da nuvem: dado pela mãe (por voz, «chama-te…», ou no botão do nome). Aparece por cima da nuvem.
@@ -2837,7 +2869,21 @@
     try { await shareStory(await make(), name); } finally { b.disabled = false; }
   } }, t().storyShare);
   const storyNote = () => el('p', { class: 'fine', style: 'text-align:center;margin-top:6px' }, t().storyInvite(IG));
-  const openMarco = async m => {
+  // Festa: confetes leves (só transform e opacidade) quando se chega a um marco novo; com «reduzir movimento», nada.
+  const confetti = () => {
+    if (CALM) return;
+    const box = el('div', { class: 'confetti', 'aria-hidden': 'true' });
+    const cols = ['#d9a441', '#9fc0e6', '#e8a9a0', '#a8c49a', '#f2d16b'];
+    for (let i = 0; i < 36; i++) {
+      const p = el('i', {});
+      p.style.cssText = `left:${Math.random() * 100}%;background:${cols[i % cols.length]};--dx:${Math.round((Math.random() - .5) * 120)}px;--r:${Math.round(Math.random() * 720 - 360)}deg;animation-delay:${Math.round(Math.random() * 350)}ms;animation-duration:${1400 + Math.round(Math.random() * 900)}ms`;
+      box.append(p);
+    }
+    document.body.append(box); setTimeout(() => box.remove(), 2800);
+    if (dock && dock.isConnected) { setMood(dock.firstChild, 'happy', 2400); nvGesture(dock.firstChild, 'hop'); }
+  };
+  const openMarco = async (m, party) => {
+    if (party) confetti();
     const c = await certCanvas(m), url = c.toDataURL('image/jpeg', .9);
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)), name = `petit-nuvem-${m}-alimentos.jpg`;
     const file = typeof File === 'function' ? new File([blob], name, { type: 'image/jpeg' }) : null;
@@ -2873,12 +2919,12 @@
     const b = state.baby, n = triedCount(), reached = CFG.milestones.filter(m => n >= m);
     if (b.marcos === null) { b.marcos = reached; save(); return; }
     const fresh = reached.filter(m => !b.marcos.includes(m));
-    if (sheet.open) return;
-    if (fresh.length) { b.marcos = [...b.marcos, ...fresh]; save(); openMarco(fresh[fresh.length - 1]); return; }
+    if (sheetShown()) return;
+    if (fresh.length) { b.marcos = [...b.marcos, ...fresh]; save(); openMarco(fresh[fresh.length - 1], true); return; }
     // Prémio que ficou disponível depois do marco (passou o tempo mínimo, ou a pessoa iniciou sessão): mostra-o uma vez.
     if (RW.codesLive && signedIn()) {
       const st = rewardStats(), due = b.marcos.filter(m => RW.codes[m] && !b.prizes.includes(m) && prizeReady(m, st));
-      if (due.length) openMarco(due[due.length - 1]);
+      if (due.length) openMarco(due[due.length - 1], true);
     }
   };
   const drawTabs = current => {
