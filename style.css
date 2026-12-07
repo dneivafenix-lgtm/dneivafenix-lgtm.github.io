@@ -824,3 +824,5 @@ body.bare .nvdock{display:none}
   .nvchar.breath .nvbody{animation:nvbreathcalm 10s ease-in-out infinite!important}
 }
 @keyframes nvbreathcalm{0%,100%{transform:scale(1)}40%{transform:scale(1.08)}}
+/* Passos para instalar no iPhone */
+.installsteps{margin:10px 0 4px;padding-left:22px;display:grid;gap:6px;font-size:15px;line-height:1.45}
