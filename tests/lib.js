@@ -1,0 +1,74 @@
+// Ferramentas comuns aos testes: servidor local, estado de exemplo, abrir a app num telemóvel e contar resultados.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg', '.woff2': 'font/woff2' };
+
+// Serve a pasta do repositório como o GitHub Pages (só ficheiros, sem listar pastas).
+const serve = () => new Promise(res => {
+  const srv = http.createServer((req, out) => {
+    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (p.endsWith('/')) p += 'index.html';
+    const f = path.join(ROOT, p);
+    if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { out.writeHead(404); out.end(); return; }
+    out.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' });
+    if (req.method === 'HEAD') out.end(); else fs.createReadStream(f).pipe(out);
+  });
+  srv.listen(0, '127.0.0.1', () => res({ srv, base: `http://127.0.0.1:${srv.address().port}/` }));
+});
+
+const iso = d => d.toISOString().slice(0, 10);
+const FOODS = ['carrot', 'pumpkin', 'sweetpotato', 'broccoli', 'banana', 'apple', 'pear', 'avocado', 'oats'];
+
+// Estado de uma mãe que já fez o arranque, com `n` refeições nos últimos dias. `extra` substitui campos.
+const state = (extra = {}, n = 9) => {
+  const log = FOODS.slice(0, n).map((f, i) => ({ id: 'x' + i, food: f, date: iso(new Date(Date.now() - (9 - i) * 864e5)), like: 1,
+    reaction: false, checked: true, note: '', meal: 'lunch', recipe: null }));
+  return Object.assign({ lang: 'pt', onboarded: true, goals: [], started: true, hideStart: true, since: iso(new Date(Date.now() - 20 * 864e5)),
+    inviteAt: Date.now() + 9e9, backupAt: Date.now(), backupAsk: Date.now(), installAsk: Date.now(), shopHide: Date.now() + 9e9, dots: {},
+    favFoods: [], favRecipes: [],
+    babies: [{ id: 'b1', name: 'Tomás', birth: '2026-03-25', log, plan: {}, notes: {}, journal: [], jmoods: {}, method: 'both', premature: false,
+      eczema: false, diet: '', avoid: [], marcos: [], prizes: [], bought: { week: '', lines: [] } }], current: 'b1' }, extra);
+};
+
+// Abre a app num telemóvel. `st` = estado (null = primeira vez), `init` = código a correr antes da página.
+// A página guarda os erros em `page.errs` (erros de JavaScript e ficheiros que faltam).
+const open = async (browser, base, { device = 'iPhone 13', st = state(), init = '', nuvemIntro = false, wait = 1500, ctx: ctxOpts = {} } = {}) => {
+  const { devices } = require('playwright');
+  const ctx = await browser.newContext({ ...devices[device], locale: 'pt-PT', timezoneId: 'Europe/Lisbon', serviceWorkers: 'block', ...ctxOpts });
+  await ctx.route(/goatcounter|gc\.zgo\.at/, r => r.abort());
+  await ctx.addInitScript(([s, intro]) => {
+    if (sessionStorage.getItem('pn-test')) return;
+    sessionStorage.setItem('pn-test', '1');
+    localStorage.clear();
+    localStorage.setItem('pn-gate-ok', '1');
+    if (s) localStorage.setItem('pn-food-diary', JSON.stringify(s));
+    if (!intro) { localStorage.setItem('pn-nuvem-intro', '1'); localStorage.setItem('pn-nuvem-peek', '2099-01-01'); }
+  }, [st, nuvemIntro]);
+  if (init) await ctx.addInitScript(init);
+  const page = await ctx.newPage();
+  page.errs = [];
+  page.on('pageerror', e => page.errs.push(e.message));
+  page.on('response', r => { if (r.status() >= 400 && r.url().startsWith(base)) page.errs.push(r.status() + ' ' + r.url().slice(base.length)); });
+  await page.goto(base);
+  await page.waitForTimeout(wait);
+  return page;
+};
+
+// Texto do painel de baixo («sheet»), ou '' se estiver fechado.
+const sheet = page => page.evaluate(() => { const s = document.getElementById('sheet'); return s && s.open ? s.innerText : ''; });
+const saved = page => page.evaluate(() => JSON.parse(localStorage.getItem('pn-food-diary') || 'null'));
+
+// Contagem dos resultados.
+const result = { ok: 0, fail: 0, failed: [] };
+const ok = (cond, msg) => {
+  if (cond) result.ok++; else { result.fail++; result.failed.push(msg); }
+  console.log((cond ? '  ✓ ' : '  ✗ ') + msg);
+  return !!cond;
+};
+
+module.exports = { ROOT, serve, state, open, sheet, saved, ok, result, iso };
