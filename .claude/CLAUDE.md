@@ -10,7 +10,7 @@ Notas para o Claude Code. Responder em português de Portugal, curto e direto. O
 ## Regras de trabalho
 - **Uma branch e um pull request por ideia.** Nunca fazer merge nem publicar sem o Diogo dizer («publica»).
 - Sempre que mudar ficheiros servidos, **subir a versão da cache** em `sw.js` (`pn-diary-vNN`).
-- Testar antes do PR (Playwright, iPhone 13, com `pn-gate-ok` no localStorage) e dizer ao Diogo o que testou.
+- Testar antes do PR (Playwright, iPhone 13, com `pn-gate-ok` no localStorage) e dizer ao Diogo o que testou. Correr sempre `node tests/run.js` (guia em `tests/README.md`) e juntar um teste novo quando a mudança o justificar.
 - Textos públicos: nunca dizer que os textos de saúde foram revistos por profissionais; nunca dizer que a app está na App Store/Google Play; não mostrar o código de acesso. Os preços do Premium aparecem no ecrã do Premium desde que a venda abriu (30/11; `config.js > subscription.showPrice`).
 - Sugestões da loja dentro da app: sem preços fixos, só nome/foto/ligação, e só artigos Mushie com stock físico.
 - Códigos de desconto são criados pelo Grok na Shopify depois do OK do Diogo; a app só os mostra.
