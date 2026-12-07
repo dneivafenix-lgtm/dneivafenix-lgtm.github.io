@@ -72,7 +72,7 @@
       onboarded: !!s.onboarded,
       goals: (Array.isArray(s.goals) ? s.goals : []).filter(g => GOALS.includes(g)), started: typeof s.started === 'boolean' ? s.started : null, hideStart: !!s.hideStart,
       since: DATE.test(s.since) ? s.since : '', inviteAt: Math.max(0, +s.inviteAt || 0),
-      backupAt: Math.max(0, +s.backupAt || 0), backupAsk: Math.max(0, +s.backupAsk || 0), shopHide: Math.max(0, +s.shopHide || 0),
+      backupAt: Math.max(0, +s.backupAt || 0), backupAsk: Math.max(0, +s.backupAsk || 0), installAsk: Math.max(0, +s.installAsk || 0), installN: Math.max(0, Math.min(9, +s.installN || 0)), shopHide: Math.max(0, +s.shopHide || 0),
       dots: { today: DATE.test(s.dots?.today) ? s.dots.today : '', meals: (Array.isArray(s.dots?.meals) ? s.dots.meals : []).filter(m => MEALS.includes(m)), progress: DATE.test(s.dots?.progress) ? s.dots.progress : '', settings: DATE.test(s.dots?.settings) ? s.dots.settings : '', stage: typeof s.dots?.stage === 'string' ? s.dots.stage.slice(0, 40) : '' },
       nuvemVoice: !!s.nuvemVoice,
       favFoods: [...new Set(Array.isArray(s.favFoods) ? s.favFoods : [])].filter(id => F.byId.has(id)),
@@ -1074,11 +1074,32 @@
     const d = state.babies.flatMap(b => [...b.log.map(e => e.date), ...b.journal.map(e => e.date), ...Object.keys(b.notes)]).sort()[0];
     return d ? parse(d).getTime() : 0;
   };
+  // No iPhone sem a app instalada, o Safari pode apagar os registos de sites que não se abrem há uns dias: aí a cópia é pedida ao fim de 7 dias, não de 30.
+  const atRisk = () => isIos() && !isStandalone();
   const backupDue = () => {
     const base = state.backupAt || firstRecord();
-    return !!base && Date.now() - base >= 30 * 864e5 && Date.now() - state.backupAsk >= 7 * 864e5;
+    return !!base && Date.now() - base >= (atRisk() ? 7 : 30) * 864e5 && Date.now() - state.backupAsk >= 7 * 864e5;
+  };
+  // Pedido para instalar no ecrã principal: só sem a app instalada, depois de haver registos para proteger (3 ou mais),
+  // no máximo uma vez por semana e 3 vezes no total.
+  const recordCount = () => state.babies.reduce((n, b) => n + b.log.length + b.journal.length, 0);
+  const installDue = () => !isStandalone() && state.installN < 3 && recordCount() >= 3 && Date.now() - state.installAsk >= 7 * 864e5;
+  const installSteps = () => installEvt
+    ? el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { const e = installEvt; installEvt = null; closeSheet(); e.prompt(); } }, t().installBtn))
+    : isIos()
+      ? el('ol', { class: 'installsteps' }, ...t().installIosSteps.map(x => el('li', {}, x)))
+      : el('p', { class: 'fine', style: 'margin-top:6px' }, t().installAndroid);
+  const installRemind = () => {
+    if (!state.onboarded || sheetShown() || !installDue()) return false;
+    state.installAsk = Date.now(); state.installN++; save();
+    openSheet(sheetHead('', t().installAskTitle), el('p', { class: 'muted' }, isIos() ? t().installAskIos : t().installAskLead),
+      installSteps(),
+      el('div', { class: 'btnrow' }, el('button', { class: installEvt ? 'ghost' : 'primary', onclick: closeSheet }, t().installAskOk)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { closeSheet(); doBackup(); } }, t().installAskCopy)));
+    return true;
   };
   const backupRemind = () => {
+    if (installRemind()) return;
     if (!state.onboarded || sheetShown() || !backupDue()) return;
     state.backupAsk = Date.now(); save();
     openSheet(sheetHead('', t().backupTitle), el('p', { class: 'muted' }, t().backupLead),
@@ -2549,7 +2570,7 @@
           el('p', { class: 'muted' }, t().installText),
           installEvt
             ? el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { const e = installEvt; installEvt = null; e.prompt(); } }, t().installBtn))
-            : el('p', { class: 'fine', style: 'margin-top:6px' }, isIos() ? t().installIos : t().installAndroid)
+            : isIos() ? el('ol', { class: 'installsteps' }, ...t().installIosSteps.map(x => el('li', {}, x))) : el('p', { class: 'fine', style: 'margin-top:6px' }, t().installAndroid)
         ]),
       (window.DiaryLegal || {})[state.lang] ? el('div', { class: 'card' }, el('h2', {}, t().legalTitle), legalLinks()) : null,
       el('div', { class: 'card links' }, inviteRow('definicoes')),
