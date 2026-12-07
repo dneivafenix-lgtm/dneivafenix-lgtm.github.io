@@ -2,6 +2,10 @@
 
 Colar isto no Claude que controla o Chrome do Diogo. São 49 fotos: 32 «como servir» e 17 receitas.
 
+## Primeiro: as 4 que faltam (7/12)
+
+Faltam só **blueberry-9**, **blueberry-12**, **rosemary-9** e a receita **43**. As frases destas 4 foram reescritas a 7/12: a 1.ª tentativa pelo conector saiu com mirtilos e grão inteiros e agulhas de alecrim por cima. Ver bem ao perto antes de guardar.
+
 ## Como fazer
 
 1. Abrir o Artlist no Chrome (conta do Diogo, já com sessão iniciada) e ir à geração de imagens.
@@ -22,8 +26,8 @@ Nas receitas, trocar «small cream ceramic bowl» por «cream ceramic plate» qu
 |---|---|---|
 | peas-9.jpg | ervilhas cozidas e **todas esmagadas** | Cooked green peas, every single pea squashed flat with a fork, no whole peas at all. For a 9-month-old. |
 | peas-12.jpg | esmagadas ou achatadas | Soft cooked green peas, all flattened or squashed, none whole, with a small baby spoon. For a 12-month-old. |
-| blueberry-9.jpg | **cada mirtilo esmagado** ou em quartos | Blueberries each squashed flat or cut into quarters, absolutely no whole or round blueberries. For a 9-month-old. |
-| blueberry-12.jpg | esmagados ou em quartos | Blueberries cut into small quarters and some squashed flat, none whole. For a 12-month-old. |
+| blueberry-9.jpg | **mirtilos triturados**, nenhum inteiro à vista | Smooth oat porridge swirled with a deep purple blueberry purée, the berries fully blended, no whole, halved or round blueberries visible anywhere. For a 9-month-old. |
+| blueberry-12.jpg | esmagados até ficarem achatados, nenhum inteiro | Oat porridge topped with a coarse mashed blueberry compote, berries crushed flat into a purple jammy mash, no whole or round blueberries visible. For a 12-month-old. |
 | kiwi-6.jpg | kiwi **sem casca**, esmagado ou gomos grandes | Ripe peeled kiwi, no skin at all, mashed in the bowl, plus two large peeled kiwi wedges. For a 6-month-old. |
 | grapes-9.jpg | **uvas em quartos ao comprido**, sem grainhas | Green grapes each cut lengthwise into quarters, seedless, no whole or halved grapes. For a 9-month-old. |
 | grapes-12.jpg | uvas em quartos ao comprido | Red grapes each cut lengthwise into quarters, seedless, no whole grapes, on a small cream plate. For a 12-month-old. |
@@ -39,7 +43,7 @@ Nas receitas, trocar «small cream ceramic bowl» por «cream ceramic plate» qu
 | beans-9.jpg | **cada feijão esmagado** | Cooked red kidney beans, every bean squashed flat with a fork, no whole beans. For a 9-month-old. |
 | kefir-12.jpg | kefir à colher com fruta em pedaços pequenos | Plain kefir in the bowl topped with small pieces of banana and strawberry, small spoon. For a 12-month-old. |
 | oregano-12.jpg | pitada de orégãos num prato da família | A small portion of soft tomato pasta sprinkled with a pinch of dried oregano, no whole vegetables. For a 12-month-old. |
-| rosemary-9.jpg | raminho retirado ou folhas moídas fininhas | Mashed potato and carrot with a tiny pinch of very finely ground rosemary, a fresh rosemary sprig lying beside the bowl, not in the food. For a 9-month-old. |
+| rosemary-9.jpg | raminho **ao lado**, puré liso **sem nada por cima** | Smooth mashed potato and carrot purée with a plain surface, no herbs or green bits on top at all, one fresh rosemary sprig lying on the linen beside the bowl. For a 9-month-old. |
 | plum-9.jpg | ameixa **sem pele nem caroço**, pedaços pequenos | Ripe plum, peeled, no skin and no stone, cut into small pieces. For a 9-month-old. |
 | rice-9.jpg | arroz mole com legumes, **sem ervilhas** | Soft cooked white rice with some texture, mixed with finely diced cooked carrot and courgette, no peas. For a 9-month-old. |
 | barley-9.jpg | cevada bem mole esmagada com legumes, **sem ervilhas** | Very soft cooked pearl barley mashed with a fork, mixed with mashed pumpkin, no peas. For a 9-month-old. |
@@ -61,7 +65,7 @@ Nas receitas, trocar «small cream ceramic bowl» por «cream ceramic plate» qu
 | 40-bolinhos-de-pescada-no-forno.jpg | Small golden oven-baked fish and potato patties with chopped parsley, on a cream ceramic plate. |
 | 41-papas-de-aveia-com-iogurte-e-mirtilos.jpg | Oat porridge with a swirl of natural yoghurt and squashed blueberries, every blueberry flattened, no whole blueberries. |
 | 42-arroz-de-frango-com-legumes.jpg | Chicken rice with small cubes of chicken and diced carrot, the few peas all squashed, on a cream ceramic plate. |
-| 43-caril-suave-de-grao-com-arroz.jpg | Mild chickpea curry with tomato and coconut milk beside white rice, chickpeas all lightly squashed, none whole, on a cream ceramic plate. |
+| 43-caril-suave-de-grao-com-arroz.jpg | Mild chickpea curry mashed into a thick coarse orange purée with tomato and coconut milk, no round or whole chickpeas visible, beside a mound of white rice, on a cream ceramic plate. |
 | 44-massa-com-salmao-e-ervilhas.jpg | Short pasta with flaked boneless salmon, squashed peas and fresh cheese, lemon zest, on a cream ceramic plate. |
 | 45-empadao-de-lentilhas-e-batata-doce.jpg | A portion of lentil and carrot pie topped with golden sweet potato mash, on a cream ceramic plate. |
 | 46-peixe-no-forno-com-batatinhas.jpg | Oven-baked boneless white fish with small potatoes, courgette and cherry tomatoes cut into quarters, on a cream ceramic plate. |
