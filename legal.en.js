@@ -16,7 +16,7 @@ window.DiaryLegal.en = {
     "h": "What data there is and where it is kept",
     "p": [
      "The app records what you enter: your baby's first name (optional), date of birth, the foods tried, whether your baby liked them, suspected reactions, free-text notes, your journal entries, with any voice recordings and photos you add there, the weekly meal plan and the shopping list.",
-     "All of this is stored only in your browser's local storage, on your own device. Your records are not sent to any server: we cannot see or recover them."
+     "All of this is stored in your browser's local storage, on your own device. Without an account, your records are not sent to any server: we cannot see or recover them. If you sign in and agree to save your journal to your account, a copy is also kept in your shop customer record (see “Account and Premium”)."
     ]
    },
    {
@@ -24,8 +24,9 @@ window.DiaryLegal.en = {
     "p": [
      "You can use the app without an account. If you choose to sign in, you do so with your Petit Nuvem shop customer account, a service provided by Shopify: you are taken to the shop's sign-in page, you receive a code by email and you return to the app.",
      "Once you are signed in, the app reads your email address and your shop orders from that account, only to recognise whether you bought Premium and until when it is active.",
-     "Your email, the date until which Premium is active and the session keys are stored on your device. The app does not send your diary records to the shop or to any server.",
-     "If you tick the box \"I want to receive tips and news from Petit Nuvem by email\", the app records that consent in your shop customer account, and the shop may then send you marketing emails. The box is unticked by default. You can withdraw your consent at any time, in the app's Settings or through the link included in every email. The app does not send the shop your baby's age or any diary record.",
+     "Your email, the date until which Premium is active and the session keys are stored on your device. The app only sends your diary records to the shop if you agree to save your journal to your account (see the next paragraph).",
+     "Journal saved to your account: if you agree (the app asks after you sign in), the app keeps a copy of the journal in your Petit Nuvem shop customer record, a service provided by Shopify. The copy includes your baby's profile (name, date of birth and the options you chose), the foods logged, the reactions you noted, your notes, the plan, the shopping list and the texts of the baby journal. Photos and voice recordings are not included. The copy is updated when you change something and is used only so you can restore the journal on another phone by signing in with the same account: we do not use it for anything else, including marketing. The legal basis is your explicit consent, which you can withdraw at any time by turning off “Save a copy of the journal to my account” in Settings, which deletes the copy from your account.",
+     "If you tick the box \"I want to receive tips and news from Petit Nuvem by email\", the app records that consent in your shop customer account, and the shop may then send you marketing emails. The box is unticked by default. You can withdraw your consent at any time, in the app's Settings or through the link included in every email. Marketing emails do not use your baby's age or your diary records.",
      "Account and order data are processed by the Petit Nuvem shop under the shop's privacy policy. To end the session, use “Sign out” in Settings."
     ]
    },
@@ -59,7 +60,7 @@ window.DiaryLegal.en = {
     "h": "Children's and health data",
     "p": [
      "The data concerns a child and includes health-related information (suspected food reactions), entered by the parent or carer.",
-     "Because this data never leaves the device, we do not process it."
+     "Without an account, this data never leaves the device and we do not process it. If you agree to save your journal to your account, the copy (which includes the reactions you noted) is kept in your shop customer record, only so you can restore it, based on your explicit consent, which you can withdraw in Settings."
     ]
    },
    {
@@ -105,7 +106,7 @@ window.DiaryLegal.en = {
    {
     "h": "Content and intellectual property",
     "p": [
-     "What you write in the diary is yours and stays on your device.",
+     "What you write in the diary is yours. It stays on your device and, if you ask for it, in a copy in your account.",
      "The app, its text and design, and the Petit Nuvem name and logo belong to {controller} or its licensors. You may not copy, redistribute or commercially use them without permission."
     ]
    },
@@ -120,7 +121,7 @@ window.DiaryLegal.en = {
     "h": "Availability and keeping your data",
     "p": [
      "We do not guarantee that the app will always be available or free of errors.",
-     "The data exists only on your device: we do not guarantee that it will be preserved and we cannot recover it. Clearing your browser data or uninstalling the app deletes it. Export backups regularly."
+     "Without the copy in your account, the data exists only on your device: we do not guarantee that it will be preserved and we cannot recover it. Clearing your browser data or uninstalling the app deletes it. The copy in your account does not include photos or recordings and does not replace backups: export them regularly."
     ]
    },
    {

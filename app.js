@@ -72,7 +72,7 @@
       onboarded: !!s.onboarded,
       goals: (Array.isArray(s.goals) ? s.goals : []).filter(g => GOALS.includes(g)), started: typeof s.started === 'boolean' ? s.started : null, hideStart: !!s.hideStart,
       since: DATE.test(s.since) ? s.since : '', inviteAt: Math.max(0, +s.inviteAt || 0),
-      backupAt: Math.max(0, +s.backupAt || 0), backupAsk: Math.max(0, +s.backupAsk || 0), installAsk: Math.max(0, +s.installAsk || 0), installN: Math.max(0, Math.min(9, +s.installN || 0)), shopHide: Math.max(0, +s.shopHide || 0),
+      backupAt: Math.max(0, +s.backupAt || 0), backupAsk: Math.max(0, +s.backupAsk || 0), installAsk: Math.max(0, +s.installAsk || 0), installN: Math.max(0, Math.min(9, +s.installN || 0)), syncAsk: Math.max(0, +s.syncAsk || 0), shopHide: Math.max(0, +s.shopHide || 0),
       dots: { today: DATE.test(s.dots?.today) ? s.dots.today : '', meals: (Array.isArray(s.dots?.meals) ? s.dots.meals : []).filter(m => MEALS.includes(m)), progress: DATE.test(s.dots?.progress) ? s.dots.progress : '', settings: DATE.test(s.dots?.settings) ? s.dots.settings : '', stage: typeof s.dots?.stage === 'string' ? s.dots.stage.slice(0, 40) : '' },
       nuvemVoice: !!s.nuvemVoice,
       favFoods: [...new Set(Array.isArray(s.favFoods) ? s.favFoods : [])].filter(id => F.byId.has(id)),
@@ -85,7 +85,7 @@
   // Se o dispositivo não deixar guardar (armazenamento cheio ou bloqueado), avisa em vez de falhar em silêncio.
   let saveWarned = false;
   const save = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); saveWarned = false; if (save.after) save.after(); }
+    try { localStorage.setItem(KEY, JSON.stringify(state)); saveWarned = false; if (save.after) save.after(); if (save.sync) save.sync(); }
     catch { if (!saveWarned) { saveWarned = true; try { toast(t().saveFail); } catch { /* ainda sem interface */ } } }
   };
   // Pede ao browser para não apagar os registos quando precisar de espaço (não mostra nada à pessoa na maioria dos browsers).
@@ -661,9 +661,9 @@
     catch (e) { if (e.status === 400 || e.status === 401) accForget(); throw e; } // sessão revogada ou expirada
     return acc.access;
   };
-  const accGraphql = async query => {
+  const accGraphql = async (query, variables) => {
     if (!acc.api) { acc.api = ACC.graphql || (await (await fetch(ACC.shop + '/.well-known/customer-account-api')).json()).graphql_api; accSave(); }
-    const res = await fetch(acc.api, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: await accAccess() }, body: JSON.stringify({ query }) });
+    const res = await fetch(acc.api, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: await accAccess() }, body: JSON.stringify(variables ? { query, variables } : { query }) });
     if (!res.ok) { const e = new Error('api'); e.status = res.status; throw e; }
     const j = await res.json();
     if (j.errors || !j.data) throw new Error('graphql');
@@ -716,6 +716,94 @@
     }
     acc.utmSent = true; accSave();
   };
+  // ---------- diário guardado na conta ----------
+  // Cópia do diário na ficha de cliente da loja (metafield petit_app.diario, json, até 128 KB), para o recuperar noutro telemóvel.
+  // Só com o «sim» da mãe (acc.sync: undefined = ainda não respondeu, true, false), porque leva as reações anotadas (dados de saúde).
+  // Vai comprimida (gzip + base64) quando o browser sabe comprimir. As fotos e as gravações do Diário do bebé ficam só no telemóvel.
+  const DEV_KEY = 'pn-device', SYNC_MAX = 120000, SYNC_WAIT = 4000;
+  const devId = (() => { let d = ''; try { d = localStorage.getItem(DEV_KEY) || ''; if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem(DEV_KEY, d); } } catch { /* sem armazenamento */ } return d; })();
+  // Campos deste telemóvel (lembretes, pontos): não vão na cópia e não mudam ao recuperar.
+  const SYNC_SKIP = ['inviteAt', 'backupAt', 'backupAsk', 'installAsk', 'installN', 'syncAsk', 'shopHide', 'dots'];
+  const syncOn = () => accOn() && signedIn() && acc.sync === true;
+  const syncBody = () => { const o = {}; for (const [k, v] of Object.entries(state)) if (!SYNC_SKIP.includes(k)) o[k] = v; return JSON.stringify(o); };
+  const syncHash = txt => { let h = 0; for (let i = 0; i < txt.length; i++) h = (h * 31 + txt.charCodeAt(i)) | 0; return String(h); };
+  const toB64 = u => { let x = ''; for (let i = 0; i < u.length; i += 0x8000) x += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(x); };
+  const gzipB64 = async txt => toB64(new Uint8Array(await new Response(new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()));
+  const gunzipB64 = b => new Response(new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  const syncRecords = o => (o.babies || []).reduce((n, b) => n + ((b && b.log) || []).length + ((b && b.journal) || []).length, 0);
+  let syncTimer = 0;
+  const accCid = async () => acc.cid || (acc.cid = ((await accGraphql('query { customer { id } }')).customer || {}).id, accSave(), acc.cid);
+  const accPush = async force => {
+    if (!syncOn() || !acc.syncReady || !state.onboarded) return;
+    const body = syncBody(), h = syncHash(body);
+    if (!force && h === acc.syncHash) return;
+    const p = { v: 1, at: Date.now(), dev: devId, n: syncRecords(state) };
+    if (window.CompressionStream) p.z = await gzipB64(body); else p.d = JSON.parse(body);
+    const value = JSON.stringify(p);
+    if (new Blob([value]).size > SYNC_MAX) { acc.syncBig = true; accSave(); return; }
+    const r = await accGraphql('mutation ($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { code message } } }',
+      { m: [{ ownerId: await accCid(), namespace: 'petit_app', key: 'diario', type: 'json', value }] });
+    if (((r.metafieldsSet || {}).userErrors || []).length) throw new Error('sync');
+    Object.assign(acc, { syncHash: h, syncAt: p.at, syncBig: false }); accSave();
+    if (tab === 'settings' && !sheetShown()) render();
+  };
+  const syncSoon = () => { if (!syncOn() || !acc.syncReady) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = 0; accPush().catch(() => { /* fica para a próxima */ }); }, SYNC_WAIT); };
+  save.sync = syncSoon;
+  // Ao sair da app, guarda logo o que estiver pendente.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && syncTimer) { clearTimeout(syncTimer); syncTimer = 0; accPush().catch(() => {}); } });
+  const syncStart = force => { acc.sync = true; acc.syncReady = true; accSave(); return accPush(force); };
+  const syncOff = async () => {
+    acc.sync = false; acc.syncReady = false; accSave();
+    const r = await accGraphql('mutation ($m: [MetafieldIdentifierInput!]!) { metafieldsDelete(metafields: $m) { userErrors { code message } } }',
+      { m: [{ ownerId: await accCid(), namespace: 'petit_app', key: 'diario' }] });
+    if (((r.metafieldsDelete || {}).userErrors || []).length) throw new Error('sync');
+    Object.assign(acc, { syncAt: 0, syncHash: '' }); accSave();
+  };
+  // Troca o diário deste telemóvel pelo da conta (os campos deste telemóvel ficam).
+  const syncRestore = async (remote, p) => {
+    const keep = {}; for (const k of SYNC_SKIP) keep[k] = state[k];
+    const next = clean(Object.assign({}, remote, keep));
+    // As fotos e gravações não vêm na cópia: só ficam marcadas as que este telemóvel já tiver.
+    for (const b of next.babies) for (const e of b.journal) {
+      if (e.audio && !(await audioStore.get(e.id).catch(() => null))) e.audio = false;
+      if (e.photo && !(await audioStore.get(e.id + ':photo').catch(() => null))) e.photo = false;
+    }
+    firstMark('lead'); firstMark('reg'); // quem recupera o diário não é uma mãe nova para o pixel
+    state = next; save();
+    Object.assign(acc, { sync: true, syncReady: true, syncAt: p.at, syncHash: syncHash(syncBody()) }); accSave();
+    tab = 'today'; render(); window.scrollTo(0, 0); toast(t().syncRestored(syncRecords(state)));
+  };
+  const syncAskWhich = (remote, p) => {
+    const here = syncRecords(state), when = longDay(p.at);
+    const later = () => { acc.syncLater = Date.now(); accSave(); closeSheet(); };
+    if (!here) return openSheet(sheetHead('', t().syncFoundTitle), el('p', { class: 'muted' }, t().syncFoundLead(when, p.n || syncRecords(remote))),
+      el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); syncRestore(remote, p); } }, t().syncFoundBtn)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: later }, t().accLater)));
+    openSheet(sheetHead('', t().syncWhichTitle), el('p', { class: 'muted' }, t().syncWhichLead(when, p.n || syncRecords(remote), here)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); syncRestore(remote, p); } }, t().syncUseAccount)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { closeSheet(); syncStart(true).then(() => toast(t().syncSaved)).catch(() => toast(t().accOffline)); } }, t().syncKeepHere)),
+      el('p', { class: 'fine', style: 'margin-top:8px' }, t().syncWhichFine));
+  };
+  const syncAskConsent = () => (acc.syncLater = Date.now(), accSave(), openSheet(sheetHead('', t().syncAskTitle), el('p', { class: 'muted' }, t().syncAskLead), el('p', { class: 'fine', style: 'margin-top:8px' }, t().syncAskFine),
+    el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); syncStart().then(() => toast(t().syncSaved)).catch(() => toast(t().accOffline)); } }, t().syncAskYes)),
+    el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { acc.sync = false; accSave(); closeSheet(); toast(t().syncNo); } }, t().accLater))));
+  // Depois de entrar e sempre que a app abre com conta: vê se a conta tem um diário vindo de outro telemóvel.
+  const accSyncCheck = async afterSignIn => {
+    if (!accOn() || !signedIn() || acc.sync === false || navigator.onLine === false) return;
+    if (!afterSignIn && (sheetShown() || (acc.sync !== true && acc.syncLater && Date.now() - acc.syncLater < 864e5))) return;
+    const d = await accGraphql('query { customer { id metafield(namespace: "petit_app", key: "diario") { value } } }');
+    if (!afterSignIn && sheetShown()) return;
+    const c = d.customer || {};
+    if (c.id && c.id !== acc.cid) { acc.cid = c.id; accSave(); }
+    let p = null;
+    try { p = JSON.parse((c.metafield && c.metafield.value) || 'null'); } catch { /* cópia ilegível: fica como se não houvesse */ }
+    if (p && p.dev !== devId && !(acc.syncAt && p.at <= acc.syncAt)) {
+      const remote = p.z ? JSON.parse(await gunzipB64(p.z)) : p.d;
+      if (remote && Array.isArray(remote.babies) && remote.onboarded) return syncAskWhich(remote, p);
+    }
+    if (acc.sync === true) return syncStart();
+    if (state.onboarded) syncAskConsent();
+  };
   const accSignOut = () => {
     const hint = acc.idToken;
     accForget();
@@ -741,6 +829,7 @@
         pixTrack('CompleteRegistration', { content_name: 'conta-app' });
         if (inWelcome) obStep = saved.ob; else tab = 'settings';
         render(); toast(entitled ? t().accPremiumOn : t().accSignedIn);
+        accSyncCheck(true).catch(() => { /* tenta outra vez ao abrir */ });
       } catch { if (inWelcome) obStep = saved.ob - 1; render(); toast(t().accFail); }
       return;
     }
@@ -748,6 +837,7 @@
       try { await accRefresh(); render(); } catch { /* fica com o que estava guardado */ }
       accUtm().catch(() => { /* fica pendente */ });
     }
+    if (signedIn() && state.onboarded) accSyncCheck(false).catch(() => { /* sem rede: tenta na próxima vez */ });
     // Convite a quem continuou sem conta: ao fim de 7 dias de uso e, depois, no máximo uma vez por semana.
     if (state.onboarded && !sheetShown() && inviteDue() && state.since && (parse(todayIso()) - parse(state.since)) / 864e5 >= 7) openInvite();
   };
@@ -772,6 +862,11 @@
     return el('div', { class: 'card' }, el('h2', {}, t().accTitle),
       acc.email && el('p', { class: 'muted' }, t().accAs(acc.email)),
       el('p', { style: 'margin-top:6px;font-weight:600' }, entitled ? t().accPremiumUntil(longDate(acc.until)) : t().accNoPremium),
+      el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: acc.sync === true, onchange: e => {
+        const on = e.target.checked, box = e.target;
+        (on ? syncStart(true) : syncOff()).then(() => { render(); toast(on ? t().syncSaved : t().syncDeleted); }).catch(() => { box.checked = !on; if (on) { acc.sync = undefined; accSave(); } toast(t().accOffline); });
+      } }), t().syncLabel),
+      el('p', { class: 'fine', style: 'margin-top:4px' }, acc.sync !== true ? t().syncNote : acc.syncBig ? t().syncBig : acc.syncAt ? t().syncLast(longDate(acc.syncAt)) : t().syncNote),
       newsBox(acc.news, e => {
         const on = e.target.checked, box = e.target;
         accNews(on).then(() => toast(on ? t().newsOn : t().newsOff)).catch(() => { box.checked = !on; toast(t().newsFail); });
@@ -1193,6 +1288,7 @@
     openSheet(sheetHead('', t().backupTitle), el('p', { class: 'muted' }, t().backupLead),
       el('p', { class: 'fine', style: 'margin-top:8px' }, state.backupAt ? t().backupLast(longDay(state.backupAt)) : t().backupNever),
       el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); doBackup(); } }, t().backupNow)),
+      accOn() && !signedIn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => accSignIn({}).catch(() => toast(t().accFail)) }, t().syncBackupBtn)),
       el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().backupLater)));
   };
   // ---------- pontos de «tens algo por fazer» nos separadores ----------
@@ -2493,6 +2589,7 @@
           el('span', {}, e.title || e.text.slice(0, 140) || t().voiceNote))),
         ),
       startCard(),
+      syncCard(),
       due.length ? el('button', { class: 'card nudge', onclick: () => { tab = 'allergens'; render(); window.scrollTo(0, 0); } },
         el('span', { class: 'eyebrow' }, t().algTitle), el('span', { class: 'rname' }, t().algDueCard(due.length)),
         el('span', { class: 'muted' }, due.map(x => t().allergenName[x.id]).join(', '))) : null,
@@ -2822,6 +2919,16 @@
     return el('div', { class: 'card startcard' },
       el('div', { class: 'alghead' }, el('h2', {}, t().startTitle), el('button', { class: 'linkish', onclick: () => { state.hideStart = true; save(); render(); } }, t().startHide)),
       el('div', { class: 'startlinks' }, links.slice(0, 5).map(([label, fn]) => el('button', { class: 'startlink', onclick: fn }, el('span', {}, label), el('span', { 'aria-hidden': 'true' }, '›')))));
+  };
+
+  // Cartão no Hoje para quem usa a app sem conta: a partir do dia seguinte ao primeiro registo, no máximo de 14 em 14 dias.
+  const syncCard = () => {
+    if (!accOn() || signedIn() || !state.onboarded || !recordCount() || Date.now() - state.syncAsk < 14 * 864e5) return null;
+    const first = firstRecord();
+    if (!first || first >= parse(todayIso()).getTime()) return null;
+    return el('div', { class: 'card synccard' }, el('h2', {}, t().syncCardTitle), el('p', { class: 'muted' }, t().syncCardLead),
+      el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => accSignIn({}).catch(() => toast(t().accFail)) }, t().accSignIn)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { state.syncAsk = Date.now(); save(); render(); } }, t().accLater)));
   };
 
   // ---------- shell ----------

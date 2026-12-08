@@ -16,7 +16,7 @@ window.DiaryLegal.fr = {
     "h": "Quelles données, et où elles sont conservées",
     "p": [
      "L'application enregistre ce que vous saisissez : le prénom du bébé (facultatif), sa date de naissance, les aliments goûtés, s'il les a aimés ou non, les réactions suspectées, des notes libres, les entrées du journal, avec les enregistrements vocaux et les photos que vous y ajoutez, le planning hebdomadaire des repas et la liste de courses.",
-     "Tout cela est conservé uniquement dans le stockage local du navigateur, sur votre appareil. Vos notes ne sont envoyées à aucun serveur : nous ne pouvons ni les voir ni les récupérer."
+     "Tout cela est conservé dans le stockage local du navigateur, sur votre appareil. Sans compte, vos notes ne sont envoyées à aucun serveur : nous ne pouvons ni les voir ni les récupérer. Si vous vous connectez et acceptez de garder le journal dans votre compte, une copie est aussi conservée dans votre fiche client de la boutique (voir « Compte et Premium »)."
     ]
    },
    {
@@ -24,8 +24,9 @@ window.DiaryLegal.fr = {
     "p": [
      "Vous pouvez utiliser l'application sans compte. Si vous choisissez de vous connecter, la connexion se fait avec votre compte client de la boutique Petit Nuvem, un service fourni par Shopify : vous êtes dirigé vers la page de connexion de la boutique, vous recevez un code par e-mail et vous revenez à l'application.",
      "Une fois connecté, l'application lit, à partir de ce compte, votre adresse e-mail et vos commandes dans la boutique, uniquement pour savoir si vous avez acheté Premium et jusqu'à quand il est actif.",
-     "Votre e-mail, la date jusqu'à laquelle Premium est actif et les clés de session sont conservés sur votre appareil. L'application n'envoie pas les notes du journal à la boutique ni à aucun serveur.",
-     "Si vous cochez la case « Je souhaite recevoir les conseils et les nouveautés de Petit Nuvem par e-mail », l'application enregistre ce consentement dans votre compte client de la boutique, et la boutique peut alors vous envoyer des e-mails marketing. La case est décochée par défaut. Vous pouvez retirer votre consentement à tout moment, dans les Réglages de l'application ou via le lien présent dans chaque e-mail. L'application n'envoie à la boutique ni l'âge de bébé ni aucune note du journal.",
+     "Votre e-mail, la date jusqu'à laquelle Premium est actif et les clés de session sont conservés sur votre appareil. L'application n'envoie les notes du journal à la boutique que si vous acceptez de garder le journal dans votre compte (voir le paragraphe suivant).",
+     "Journal gardé dans le compte : si vous acceptez (l'application le demande après la connexion), l'application garde une copie du journal dans votre fiche client de la boutique Petit Nuvem, service fourni par Shopify. La copie contient le profil de bébé (prénom, date de naissance et les options choisies), les aliments notés, les réactions notées, vos notes, le plan, la liste de courses et les textes du journal de bébé. Les photos et les enregistrements vocaux n'y figurent pas. La copie est mise à jour quand vous modifiez quelque chose et sert uniquement à récupérer le journal sur un autre téléphone, en vous connectant avec le même compte : nous ne l'utilisons pour rien d'autre, ni pour le marketing. La base légale est votre consentement explicite, que vous pouvez retirer à tout moment en désactivant « Garder une copie du journal dans mon compte » dans Réglages, ce qui supprime la copie du compte.",
+     "Si vous cochez la case « Je souhaite recevoir les conseils et les nouveautés de Petit Nuvem par e-mail », l'application enregistre ce consentement dans votre compte client de la boutique, et la boutique peut alors vous envoyer des e-mails marketing. La case est décochée par défaut. Vous pouvez retirer votre consentement à tout moment, dans les Réglages de l'application ou via le lien présent dans chaque e-mail. Les e-mails de marketing n'utilisent ni l'âge de bébé ni les notes du journal.",
      "Les données du compte et des commandes sont traitées par la boutique Petit Nuvem, conformément à la politique de confidentialité de la boutique. Pour fermer la session, utilisez « Se déconnecter » dans les Réglages."
     ]
    },
@@ -40,7 +41,7 @@ window.DiaryLegal.fr = {
    {
     "h": "Ce que nous ne faisons pas",
     "p": [
-     "Nous n'affichons pas de publicité dans l'application. Nous n'utilisons le pixel Meta que si tu l'autorises dans l'avis « Mesure des publicités » (voir « Mesure des publicités » ci-dessous) ; sans cette autorisation, il n'y a pas de cookies de suivi, et le seul comptage est celui, anonyme, de GoatCounter décrit ci-dessous.",
+     "Nous n'affichons pas de publicité dans l'application. Nous n'utilisons le pixel Meta que si vous l'autorisez dans l'avis « Mesure des publicités » (voir « Mesure des publicités » ci-dessous) ; sans cette autorisation, il n'y a pas de cookies de suivi, et le seul comptage est celui, anonyme, de GoatCounter décrit ci-dessous.",
      "Nous ne recevons, ne vendons et ne partageons pas les notes que vous saisissez dans l'application."
     ]
    },
@@ -50,8 +51,8 @@ window.DiaryLegal.fr = {
      "Pour ouvrir l'application, votre navigateur envoie des requêtes techniques à des tiers, qui peuvent enregistrer votre adresse IP : l'hébergeur qui fournit les fichiers de l'application et le réseau de contenus de Shopify (image du logo de la marque).",
      "Si vous vous connectez avec votre compte, le navigateur contacte aussi le service de comptes clients de la boutique (account.petitnuvem.com), fourni par Shopify.",
      "L'application utilise GoatCounter, un compteur de visites anonyme et sans cookies, qui n'enregistre aucune donnée personnelle ni le contenu du journal, uniquement pour compter les visites.",
-     "Mesure des publicités : si tu acceptes l'avis « Mesure des publicités », l'application charge le pixel Meta (Meta Platforms Ireland), le même que celui de la boutique petitnuvem.com, qui utilise des cookies et ton adresse IP. Il n'envoie que cinq événements : la visite, la fin du démarrage (profil du bébé créé), le premier aliment noté, la création du compte et l'ouverture de l'écran Premium. Chacun ne contient que le nom de l'événement : il n'envoie jamais le prénom ni l'âge du bébé, les aliments ou les entrées du journal. La base légale est ton consentement, que tu peux retirer à tout moment dans Réglages › Mesure des publicités. Si tu refuses, le pixel n'est pas chargé.",
-     "Origine de la visite : quand tu arrives par un lien avec des étiquettes de campagne (utm_source, utm_medium et utm_campaign, par exemple depuis une publicité ou une invitation), l'application les garde sur ton appareil. Si tu te connectes avec ton compte, elle les enregistre, avec la date, dans ta fiche client de la boutique, pour savoir quelles campagnes apportent de nouveaux comptes. Cela n'inclut pas les données du journal.",
+     "Mesure des publicités : si vous acceptez l'avis « Mesure des publicités », l'application charge le pixel Meta (Meta Platforms Ireland), le même que celui de la boutique petitnuvem.com, qui utilise des cookies et votre adresse IP. Il n'envoie que cinq événements : la visite, la fin du démarrage (profil du bébé créé), le premier aliment noté, la création du compte et l'ouverture de l'écran Premium. Chacun ne contient que le nom de l'événement : il n'envoie jamais le prénom ni l'âge du bébé, les aliments ou les entrées du journal. La base légale est votre consentement, que vous pouvez retirer à tout moment dans Réglages › Mesure des publicités. Si vous refusez, le pixel n'est pas chargé.",
+     "Origine de la visite : quand vous arrivez par un lien avec des étiquettes de campagne (utm_source, utm_medium et utm_campaign, par exemple depuis une publicité ou une invitation), l'application les garde sur votre appareil. Si vous vous connectez avec votre compte, elle les enregistre, avec la date, dans votre fiche client de la boutique, pour savoir quelles campagnes apportent de nouveaux comptes. Cela n'inclut pas les données du journal.",
      "Ces requêtes ne contiennent pas les données du journal."
     ]
    },
@@ -59,7 +60,7 @@ window.DiaryLegal.fr = {
     "h": "Données d'enfants et de santé",
     "p": [
      "Les données concernent un enfant et comprennent des informations relatives à la santé (réactions alimentaires suspectées), saisies par le parent ou la personne qui s'occupe de l'enfant.",
-     "Comme ces données ne quittent jamais l'appareil, nous ne les traitons pas."
+     "Sans compte, ces données ne quittent jamais l'appareil et nous ne les traitons pas. Si vous acceptez de garder le journal dans votre compte, la copie (qui contient les réactions notées) est conservée dans votre fiche client de la boutique, uniquement pour que vous puissiez la récupérer, sur la base de votre consentement explicite, que vous pouvez retirer dans Réglages."
     ]
    },
    {
@@ -105,7 +106,7 @@ window.DiaryLegal.fr = {
    {
     "h": "Contenu et propriété intellectuelle",
     "p": [
-     "Ce que vous écrivez dans le journal vous appartient et reste sur votre appareil.",
+     "Ce que vous écrivez dans le journal vous appartient. Il reste sur votre appareil et, si vous le demandez, dans une copie dans votre compte.",
      "L'application, ses textes et son design, le nom et le logo Petit Nuvem appartiennent à {controller} ou à ses concédants de licence. Vous ne pouvez pas les copier, les redistribuer ni les utiliser à des fins commerciales sans autorisation."
     ]
    },
@@ -120,7 +121,7 @@ window.DiaryLegal.fr = {
     "h": "Disponibilité et conservation des données",
     "p": [
      "Nous ne garantissons pas que l'application sera toujours disponible ni qu'elle fonctionnera sans erreur.",
-     "Les données existent uniquement sur votre appareil : nous ne garantissons pas leur conservation et nous ne pouvons pas les récupérer. Effacer les données du navigateur ou désinstaller l'application les supprime. Exportez régulièrement des sauvegardes."
+     "Sans la copie dans le compte, les données existent uniquement sur votre appareil : nous ne garantissons pas leur conservation et nous ne pouvons pas les récupérer. Effacer les données du navigateur ou désinstaller l'application les supprime. La copie dans le compte ne contient ni photos ni enregistrements et ne remplace pas les sauvegardes : exportez-les régulièrement."
     ]
    },
    {

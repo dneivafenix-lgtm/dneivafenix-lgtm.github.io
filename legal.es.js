@@ -16,7 +16,7 @@ window.DiaryLegal.es = {
     "h": "Qué datos hay y dónde se guardan",
     "p": [
      "La aplicación registra lo que tú escribes: el nombre de pila del bebé (opcional), la fecha de nacimiento, los alimentos probados, si le gustaron o no, las reacciones sospechosas, las notas libres, las entradas del diario, con las grabaciones de voz y las fotos que añadas, el plan semanal de comidas y la lista de la compra.",
-     "Todo esto se guarda únicamente en el almacenamiento local del navegador, en tu propio dispositivo. Los registros no se envían a ningún servidor: no podemos verlos ni recuperarlos."
+     "Todo esto se guarda en el almacenamiento local del navegador, en tu propio dispositivo. Sin cuenta, los registros no se envían a ningún servidor: no podemos verlos ni recuperarlos. Si entras con la cuenta y aceptas guardar el diario en la cuenta, queda también una copia en tu ficha de cliente de la tienda (ver «Cuenta y Premium»)."
     ]
    },
    {
@@ -24,8 +24,9 @@ window.DiaryLegal.es = {
     "p": [
      "Puedes usar la aplicación sin cuenta. Si quieres entrar, el inicio de sesión se hace con tu cuenta de cliente de la tienda Petit Nuvem, un servicio prestado por Shopify: se te lleva a la página de inicio de sesión de la tienda, recibes un código por correo y vuelves a la aplicación.",
      "Después de entrar, la aplicación lee, desde esa cuenta, tu dirección de correo y tus pedidos en la tienda, solo para reconocer si has comprado Premium y hasta cuándo está activo.",
-     "En tu dispositivo se guardan el correo, la fecha hasta la que Premium está activo y las claves de la sesión. La aplicación no envía los registros del diario a la tienda ni a ningún servidor.",
-     "Si marcas la casilla «Quiero recibir consejos y novedades de Petit Nuvem por correo», la aplicación registra ese consentimiento en tu cuenta de cliente de la tienda, y la tienda podrá enviarte correos de marketing. La casilla viene desmarcada. Puedes retirar el consentimiento en cualquier momento, en los Ajustes de la aplicación o en el enlace incluido en cada correo. La aplicación no envía a la tienda la edad del bebé ni ningún registro del diario.",
+     "En tu dispositivo se guardan el correo, la fecha hasta la que Premium está activo y las claves de la sesión. La aplicación solo envía los registros del diario a la tienda si aceptas guardar el diario en la cuenta (ver el párrafo siguiente).",
+     "Diario guardado en la cuenta: si aceptas (la aplicación lo pregunta después de entrar), la aplicación guarda una copia del diario en tu ficha de cliente de la tienda Petit Nuvem, cuyo servicio presta Shopify. La copia incluye el perfil del bebé (nombre, fecha de nacimiento y las opciones que elegiste), los alimentos registrados, las reacciones anotadas, las notas, el plan, la lista de la compra y los textos del Diario del bebé. Las fotos y las grabaciones de voz no se incluyen. La copia se actualiza cuando cambias algo y sirve solo para recuperar el diario en otro móvil, entrando con la misma cuenta: no la usamos para nada más, ni para marketing. La base legal es tu consentimiento explícito, que puedes retirar en cualquier momento desactivando «Guardar una copia del diario en la cuenta» en Ajustes, lo que borra la copia de la cuenta.",
+     "Si marcas la casilla «Quiero recibir consejos y novedades de Petit Nuvem por correo», la aplicación registra ese consentimiento en tu cuenta de cliente de la tienda, y la tienda podrá enviarte correos de marketing. La casilla viene desmarcada. Puedes retirar el consentimiento en cualquier momento, en los Ajustes de la aplicación o en el enlace incluido en cada correo. Los correos de marketing no usan la edad del bebé ni los registros del diario.",
      "Los datos de la cuenta y de los pedidos los trata la tienda Petit Nuvem, conforme a la política de privacidad de la tienda. Para cerrar la sesión, usa «Salir» en Ajustes."
     ]
    },
@@ -59,7 +60,7 @@ window.DiaryLegal.es = {
     "h": "Datos de menores y de salud",
     "p": [
      "Los datos se refieren a un menor e incluyen información relacionada con la salud (reacciones sospechosas a alimentos), introducida por el padre, la madre o la persona cuidadora.",
-     "Como estos datos nunca salen del dispositivo, nosotros no los tratamos."
+     "Sin cuenta, estos datos nunca salen del dispositivo y nosotros no los tratamos. Si aceptas guardar el diario en la cuenta, la copia (que incluye las reacciones anotadas) queda en tu ficha de cliente de la tienda, solo para que la recuperes, con base en tu consentimiento explícito, que puedes retirar en Ajustes."
     ]
    },
    {
@@ -105,7 +106,7 @@ window.DiaryLegal.es = {
    {
     "h": "Contenido y propiedad intelectual",
     "p": [
-     "Lo que escribes en el diario es tuyo y se queda en tu dispositivo.",
+     "Lo que escribes en el diario es tuyo. Se queda en tu dispositivo y, si lo pides, en una copia en tu cuenta.",
      "La aplicación, sus textos y su diseño, el nombre y el logotipo Petit Nuvem pertenecen a {controller} o a sus licenciantes. No puedes copiarlos, redistribuirlos ni usarlos comercialmente sin autorización."
     ]
    },
@@ -120,7 +121,7 @@ window.DiaryLegal.es = {
     "h": "Disponibilidad y conservación de los datos",
     "p": [
      "No garantizamos que la aplicación esté siempre disponible ni que funcione sin errores.",
-     "Los datos existen solo en tu dispositivo: no garantizamos su conservación y no podemos recuperarlos. Borrar los datos del navegador o desinstalar la aplicación los elimina. Exporta copias de seguridad con regularidad."
+     "Sin la copia en la cuenta, los datos existen solo en tu dispositivo: no garantizamos su conservación y no podemos recuperarlos. Borrar los datos del navegador o desinstalar la aplicación los elimina. La copia en la cuenta no incluye fotos ni grabaciones y no sustituye las copias de seguridad: expórtalas con regularidad."
     ]
    },
    {
