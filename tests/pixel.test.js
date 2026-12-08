@@ -1,5 +1,5 @@
 // Medição dos anúncios: o pixel só carrega depois de aceitar; origem da visita (utm) guardada e gravada na conta.
-const { open, state, ok } = require('./lib');
+const { open, state, ok, saved } = require('./lib');
 
 const fbq = p => p.evaluate(() => (window.fbq && window.fbq.queue || []).map(a => [...a].slice(0, 2).join(':')));
 // Conta com sessão iniciada e a API de contas de cliente simulada (encomendas vazias, ficha sem origem).
@@ -60,5 +60,63 @@ module.exports = async ({ browser, base }) => {
   ok(sent.length === 1 && b.includes('utm_source') && b.includes('\\"meta\\"') && b.includes('lusofonia-pt') && b.includes('utm_date'), 'com conta: grava origem, meio, campanha e data na ficha de cliente');
   ok(await p.evaluate(() => JSON.parse(localStorage.getItem('pn-account')).utmSent === true), 'fica marcado como enviado (não repete)');
   ok(!p.errs.length, 'sem erros ' + p.errs.join(' | '));
+  await p.context().close();
+
+  // Primeiros passos de uso (com consentimento): «Lead» ao criar o perfil do bebé, «PrimeiroRegisto» com o 1.º alimento.
+  p = await open(browser, base, { consent: 'yes', st: null });
+  const nx = () => p.locator('.obnav .primary').click();
+  const pause = ms => p.waitForTimeout(ms);
+  await nx(); await pause(300);                                   // 0: «Sim»
+  await nx(); await pause(300);                                   // 1: objetivos (opcional)
+  await p.locator('.obopt.big').first().click(); await pause(300); // 2: já começou?
+  await p.locator('.obopt').first().click(); await pause(300);     // 3: método
+  await p.locator('main input[type=text]').fill('Tomás');          // 4: nome e data
+  await p.locator('main input[type=date]').fill('2026-03-25');
+  await p.locator('main input[type=date]').dispatchEvent('change');
+  await nx(); await pause(3200);                                  // 5: «a criar o plano» avança sozinho
+  await nx(); await pause(300);                                   // 6: plano pronto
+  if (await p.locator('main .linkish').count()) { await p.locator('main .linkish').last().click(); await pause(300); } // 7: conta (saltar)
+  let ev = await fbq(p);
+  ok(!ev.includes('track:Lead'), 'a meio do arranque ainda sem «Lead»');
+  await p.locator('main input[type=checkbox]').check();            // 8: aviso
+  await nx(); await pause(500);
+  ev = await fbq(p);
+  ok(await p.locator('#tabs').isVisible() && ev.filter(x => x === 'track:Lead').length === 1, 'fim do arranque (perfil do bebé criado): «Lead» uma vez');
+  ok(!ev.includes('trackCustom:PrimeiroRegisto'), 'ainda sem alimento: sem «PrimeiroRegisto»');
+  const logFood = async i => {
+    await p.locator('#tabs button', { hasText: 'Alimentos' }).click(); await pause(300);
+    if (!await p.locator('main .tile').count()) { await p.locator('main .cathead').first().click(); await pause(300); }
+    await p.locator('main .tile').nth(i).click(); await pause(300);
+    await p.locator('#sheet .primary').first().click(); await pause(300);
+    await p.locator('#sheet .primary').last().click(); await pause(400);
+  };
+  await logFood(0);
+  ev = await fbq(p);
+  ok((await saved(p)).babies[0].log.length === 1 && ev.filter(x => x === 'trackCustom:PrimeiroRegisto').length === 1, '1.º alimento registado: «PrimeiroRegisto» uma vez');
+  await logFood(1);
+  ev = await fbq(p);
+  ok((await saved(p)).babies[0].log.length === 2 && ev.filter(x => x === 'trackCustom:PrimeiroRegisto').length === 1 && ev.filter(x => x === 'track:Lead').length === 1, 'o 2.º alimento não repete nenhum evento');
+  ok(!(await p.evaluate(() => JSON.stringify(window.fbq.queue))).match(/Tomás|carrot|cenoura|2026-03/), 'os eventos não levam nome, alimentos nem datas');
+  ok(!p.errs.length, 'sem erros ' + p.errs.join(' | '));
+  // Ao voltar a abrir a app, nada se repete.
+  await p.reload(); await pause(1200);
+  ev = await fbq(p);
+  ok(!ev.includes('track:Lead') && !ev.includes('trackCustom:PrimeiroRegisto'), 'ao reabrir a app não repete');
+  await p.context().close();
+
+  // Quem já usava a app (perfil e registos de antes) não envia nada ao aceitar.
+  p = await open(browser, base, { consent: 'yes' });
+  await p.locator('#tabs button', { hasText: 'Alimentos' }).click(); await p.waitForTimeout(300);
+  await p.locator('main .cathead').first().click(); await p.waitForTimeout(300);
+  await p.locator('main .tile').last().click(); await p.waitForTimeout(300);
+  await p.locator('#sheet .primary').first().click(); await p.waitForTimeout(300);
+  await p.locator('#sheet .primary').last().click(); await p.waitForTimeout(300);
+  ev = await fbq(p);
+  ok(!ev.includes('track:Lead') && !ev.includes('trackCustom:PrimeiroRegisto'), 'quem já tinha perfil e registos não conta como novo');
+  await p.context().close();
+
+  // Sem consentimento: nada.
+  p = await open(browser, base, { consent: 'no', st: null });
+  ok(!p.fb.length && !(await p.evaluate(() => !!window.fbq)), 'sem consentimento: nenhum evento');
   await p.context().close();
 };
