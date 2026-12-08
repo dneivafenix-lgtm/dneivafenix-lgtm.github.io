@@ -555,6 +555,61 @@
   // Início de sessão OAuth com PKCE, sem segredo. A app guarda os tokens neste dispositivo e lê as encomendas
   // da própria pessoa para saber se comprou o Premium. A verificação é feita no dispositivo: serve para
   // reconhecer quem comprou, não é uma barreira contra quem altere os dados do browser.
+  // ---------- origem da visita (utm) ----------
+  // Guarda utm_source / utm_medium / utm_campaign da visita que trouxe a pessoa (só no telemóvel, «pn-utm»).
+  // Fica a primeira origem; uma origem nova só a substitui passados 30 dias. Quando a pessoa entra com a conta,
+  // a app grava-a na ficha de cliente da loja (metafields petit_app.*), para contar contas por campanha sem pixel.
+  const UTM_KEY = 'pn-utm';
+  const utmClean = v => String(v || '').replace(/[^\w .\-|+:]/g, '').trim().slice(0, 100);
+  let utm = (() => { try { return JSON.parse(localStorage.getItem(UTM_KEY)) || null; } catch { return null; } })();
+  (() => {
+    const q = new URLSearchParams(location.search), s = utmClean(q.get('utm_source'));
+    if (!s) return;
+    if (utm && utm.d && Date.now() - new Date(utm.d).getTime() < 30 * 864e5) return;
+    utm = { s, m: utmClean(q.get('utm_medium')), c: utmClean(q.get('utm_campaign')), d: new Date().toISOString().slice(0, 10) };
+    try { localStorage.setItem(UTM_KEY, JSON.stringify(utm)); } catch { /* sem armazenamento */ }
+  })();
+
+  // ---------- medição dos anúncios (pixel da Meta) ----------
+  // Nada é carregado nem enviado antes de a pessoa aceitar no aviso («pn-consent» = yes/no). Pode mudar nas Definições.
+  // Os dados do diário nunca vão para o pixel: só três acontecimentos (visita, conta criada, Premium aberto).
+  const PIX = Object.assign({ enabled: false, id: '' }, CFG.pixel);
+  const CONSENT_KEY = 'pn-consent';
+  const consent = () => { try { return localStorage.getItem(CONSENT_KEY) || ''; } catch { return ''; } };
+  const pixOn = () => !!PIX.enabled && !!PIX.id && consent() === 'yes';
+  let pixLoaded = false;
+  const pixLoad = () => {
+    if (pixLoaded || !pixOn()) return;
+    pixLoaded = true;
+    /* eslint-disable */
+    !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+    /* eslint-enable */
+    window.fbq('init', PIX.id);
+    window.fbq('track', 'PageView');
+  };
+  const pixTrack = (ev, data) => { if (!pixOn()) return; pixLoad(); try { window.fbq('track', ev, data || {}); } catch { /* sem pixel */ } };
+  const setConsent = v => {
+    try { localStorage.setItem(CONSENT_KEY, v); } catch { /* sem armazenamento */ }
+    if (v === 'yes') pixLoad();
+    else if (pixLoaded) location.reload(); // retirar o consentimento: recarrega sem o pixel
+  };
+  const consentBar = () => {
+    const old = $('consent');
+    if (!PIX.enabled || !PIX.id || consent()) { if (old) old.remove(); document.body.classList.remove('consent-open'); return; }
+    if (old) return;
+    const bar = el('div', { id: 'consent', class: 'consent', role: 'region', 'aria-label': t().consentTitle },
+      el('p', {}, el('strong', {}, t().consentTitle), ' ', t().consentText, ' ',
+        el('button', { class: 'linkish', onclick: () => openLegal('privacy') }, t().consentMore)),
+      el('div', { class: 'consentbtns' },
+        el('button', { class: 'ghost', onclick: () => { setConsent('no'); consentBar(); } }, t().consentNo),
+        el('button', { class: 'ghost', onclick: () => { setConsent('yes'); consentBar(); } }, t().consentYes)));
+    document.body.append(bar);
+    document.body.classList.add('consent-open');
+  };
+  const consentCard = () => PIX.enabled && PIX.id ? el('div', { class: 'card' }, el('h2', {}, t().consentTitle),
+    el('p', { class: 'muted' }, t().consentText),
+    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: consent() === 'yes', onchange: e => { setConsent(e.target.checked ? 'yes' : 'no'); toast(e.target.checked ? t().consentOn : t().consentOff); } }), t().consentLabel)) : null;
+
   const ACC = Object.assign({ enabled: false }, CFG.account);
   const ACC_KEY = 'pn-account', OAUTH_KEY = 'pn-oauth';
   let acc = (() => { try { return JSON.parse(localStorage.getItem(ACC_KEY)) || {}; } catch { return {}; } })();
@@ -632,6 +687,21 @@
     accSave(); syncEntitled();
     if (acc.newsWanted && !acc.news) await accNews(true).catch(() => { /* fica pendente */ });
   };
+  // Grava na ficha de cliente da loja a origem da visita guardada no telemóvel (só se a ficha ainda não tiver origem).
+  // Precisa dos metafields petit_app.utm_* com acesso de escrita para contas de cliente (criados no admin a 8/12).
+  const accUtm = async () => {
+    if (!utm || !utm.s || acc.utmSent) return;
+    const d = await accGraphql('query { customer { id metafield(namespace: "petit_app", key: "utm_source") { value } } }');
+    const c = d.customer || {};
+    if (!c.id) return;
+    if (!(c.metafield && c.metafield.value)) {
+      const f = (key, type, value) => value ? `{ ownerId: ${JSON.stringify(c.id)}, namespace: "petit_app", key: "${key}", type: "${type}", value: ${JSON.stringify(value)} }` : '';
+      const list = [f('utm_source', 'single_line_text_field', utm.s), f('utm_medium', 'single_line_text_field', utm.m), f('utm_campaign', 'single_line_text_field', utm.c), f('utm_date', 'date', utm.d)].filter(Boolean).join(', ');
+      const r = await accGraphql(`mutation { metafieldsSet(metafields: [${list}]) { userErrors { code message } } }`);
+      if (((r.metafieldsSet || {}).userErrors || []).length) throw new Error('utm');
+    }
+    acc.utmSent = true; accSave();
+  };
   const accSignOut = () => {
     const hint = acc.idToken;
     accForget();
@@ -653,6 +723,8 @@
         await accToken({ grant_type: 'authorization_code', redirect_uri: ACC.redirect, code, code_verifier: saved.verifier });
         if (saved.news) { acc.newsWanted = true; accSave(); }
         await accRefresh();
+        accUtm().catch(() => { /* tenta outra vez na próxima verificação */ });
+        pixTrack('CompleteRegistration', { content_name: 'conta-app' });
         if (inWelcome) obStep = saved.ob; else tab = 'settings';
         render(); toast(entitled ? t().accPremiumOn : t().accSignedIn);
       } catch { if (inWelcome) obStep = saved.ob - 1; render(); toast(t().accFail); }
@@ -660,6 +732,7 @@
     }
     if (signedIn() && navigator.onLine !== false && (!acc.checked || Date.now() - acc.checked > 12 * 36e5)) {
       try { await accRefresh(); render(); } catch { /* fica com o que estava guardado */ }
+      accUtm().catch(() => { /* fica pendente */ });
     }
     // Convite a quem continuou sem conta: ao fim de 7 dias de uso e, depois, no máximo uma vez por semana.
     if (state.onboarded && !sheetShown() && inviteDue() && state.since && (parse(todayIso()) - parse(state.since)) / 864e5 >= 7) openInvite();
@@ -708,6 +781,7 @@
   const launchOn = () => { const L = SUB.launch || {}; return L.yearly > 0 && L.yearly < SUB.yearly && (!DATE.test(L.until) || todayIso() <= L.until); };
   const yearPrice = () => launchOn() ? SUB.launch.yearly : SUB.yearly;
   const openPaywall = () => {
+    pixTrack('ViewContent', { content_name: 'premium', content_category: 'app' });
     const hasMonthly = SUB.monthly > 0, launch = launchOn(), year = yearPrice(), trial = SUB.trialDays > 0;
     const short = SUB.showPrice ? (SUB.short || []).filter(x => x.price > 0 && SUB.checkout && SUB.checkout[x.id]) : [];
     let pick = ((short.find(x => x.best) || {}).id) || 'yearly';
@@ -2572,6 +2646,7 @@
             ? el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { const e = installEvt; installEvt = null; e.prompt(); } }, t().installBtn))
             : isIos() ? el('ol', { class: 'installsteps' }, ...t().installIosSteps.map(x => el('li', {}, x))) : el('p', { class: 'fine', style: 'margin-top:6px' }, t().installAndroid)
         ]),
+      consentCard(),
       (window.DiaryLegal || {})[state.lang] ? el('div', { class: 'card' }, el('h2', {}, t().legalTitle), legalLinks()) : null,
       el('div', { class: 'card links' }, inviteRow('definicoes')),
       accountCard(),
@@ -2976,6 +3051,7 @@
     }
     if (!welcome) checkMarcos();
     nuvemSync();
+    consentBar();
   };
   // Marca: tenta a imagem do logótipo; se falhar fica a nuvem com o nome.
   $('brandName').textContent = CFG.brand.name;
@@ -2993,6 +3069,7 @@
     else appBadge(Object.keys(dotReasons()).filter(id => TABS.some(x => x[0] === id)).length);
   });
   render();
+  pixLoad();
   Promise.resolve(accInit()).catch(() => {}).then(backupRemind).then(() => state.onboarded && afterBuy());
   window.addEventListener('pageshow', e => { if (e.persisted && state.onboarded) afterBuy(); });
 

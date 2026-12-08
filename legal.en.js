@@ -40,7 +40,7 @@ window.DiaryLegal.en = {
    {
     "h": "What we do not do",
     "p": [
-     "We do not use advertising or tracking cookies, or analytics that identify people, apart from the anonymous GoatCounter visit count described below.",
+     "We do not show ads inside the app. We only use the Meta pixel if you allow it in the “Ad measurement” notice (see “Ad measurement” below); without that permission there are no tracking cookies, and the only count is the anonymous GoatCounter one described below.",
      "We do not receive, sell or share the records you enter in the app."
     ]
    },
@@ -50,6 +50,8 @@ window.DiaryLegal.en = {
      "To open the app, your browser sends technical requests to third parties, who may log your IP address: the hosting provider that serves the app's files and the Shopify content network (the brand logo image).",
      "If you sign in with your account, your browser also contacts the shop's customer account service (account.petitnuvem.com), provided by Shopify.",
      "The app uses GoatCounter, an anonymous cookieless visit counter that stores no personal data or diary content, only to count visits.",
+     "Ad measurement: if you accept the “Ad measurement” notice, the app loads the Meta pixel (Meta Platforms Ireland), the same one used by the petitnuvem.com shop, which uses cookies and your IP address. It only sends three events: the visit, account creation and opening the Premium screen. It never sends your diary entries. The legal basis is your consent, which you can withdraw at any time in Settings › Ad measurement. If you decline, the pixel is not loaded.",
+     "Visit source: when you arrive through a link with campaign tags (utm_source, utm_medium and utm_campaign, for example from an ad or an invitation), the app stores them on your device. If you sign in with your account, it saves them, with the date, in your customer record at the shop, so we know which campaigns bring new accounts. It does not include your diary data.",
      "These requests do not include your diary data."
     ]
    },

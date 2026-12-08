@@ -40,7 +40,7 @@ window.DiaryLegal.es = {
    {
     "h": "Lo que no hacemos",
     "p": [
-     "No usamos publicidad ni cookies de rastreo, ni analítica que identifique a las personas, aparte del recuento anónimo de visitas de GoatCounter descrito abajo.",
+     "No mostramos publicidad dentro de la aplicación. Solo usamos el píxel de Meta si lo autorizas en el aviso «Medir los anuncios» (ver «Medición de los anuncios» abajo); sin esa autorización no hay cookies de rastreo, y el único recuento es el anónimo de GoatCounter descrito abajo.",
      "No recibimos, no vendemos y no compartimos los registros que introduces en la aplicación."
     ]
    },
@@ -50,6 +50,8 @@ window.DiaryLegal.es = {
      "Para abrir la aplicación, tu navegador envía peticiones técnicas a terceros, que pueden registrar tu dirección IP: el proveedor de alojamiento que sirve los archivos de la aplicación y la red de contenidos de Shopify (imagen del logotipo de la marca).",
      "Si entras con tu cuenta, el navegador contacta también con el servicio de cuentas de cliente de la tienda (account.petitnuvem.com), prestado por Shopify.",
      "La aplicación usa GoatCounter, un contador de visitas anónimo y sin cookies, que no guarda datos personales ni el contenido del diario, solo para contar visitas.",
+     "Medición de los anuncios: si aceptas el aviso «Medir los anuncios», la aplicación carga el píxel de Meta (Meta Platforms Ireland), el mismo de la tienda petitnuvem.com, que usa cookies y tu dirección IP. Solo envía tres acontecimientos: la visita, la creación de la cuenta y la apertura de la pantalla del Premium. Nunca envía los registros del diario. La base legal es tu consentimiento, que puedes retirar en cualquier momento en Ajustes › Medir los anuncios. Si lo rechazas, el píxel no se carga.",
+     "Origen de la visita: cuando llegas por un enlace con etiquetas de campaña (utm_source, utm_medium y utm_campaign, por ejemplo de un anuncio o de una invitación), la aplicación las guarda en tu dispositivo. Si entras con tu cuenta, las graba con la fecha en tu ficha de cliente de la tienda, para saber qué campañas traen cuentas nuevas. No incluye los datos del diario.",
      "Esas peticiones no incluyen los datos del diario."
     ]
    },
