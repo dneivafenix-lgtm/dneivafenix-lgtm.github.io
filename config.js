@@ -67,7 +67,10 @@ window.DiaryConfig = {
   // Sobre o conteúdo: quem reviu (vazio até haver um profissional), quando, e as fontes usadas como base.
   content: { reviewedBy: '', reviewedOn: '', sources: ['SPP', 'OMS', 'NHS', 'HSE'] },
   // Páginas legais: entidade responsável, contacto e data da última atualização (AAAA-MM-DD).
-  legal: { controller: 'Bárbara Simão Lopes (Petit Nuvem), NIF 262889609, Rua Padre Cabanita 9A, Fonte de Boliqueime, 8100-069 Boliqueime', contact: 'ola.petitnuvem@gmail.com', updated: '2026-11-30' },
+  // Medição dos anúncios (pixel da Meta, o mesmo da loja). Só carrega depois de a pessoa aceitar no aviso.
+  // Conta apenas: visita, conta criada (CompleteRegistration) e Premium aberto (ViewContent, sem preços).
+  pixel: { enabled: true, id: '1644241814093984' },
+  legal: { controller: 'Bárbara Simão Lopes (Petit Nuvem), NIF 262889609, Rua Padre Cabanita 9A, Fonte de Boliqueime, 8100-069 Boliqueime', contact: 'ola.petitnuvem@gmail.com', updated: '2026-12-08' },
   // Programa de alergénios. A REVER POR PROFISSIONAL DE SAÚDE
   // introducedAfter: número de vezes sem reação para a app dar o alergénio como introduzido.
   // remindAfterDays: dias sem oferecer um alergénio já introduzido até a app lembrar.

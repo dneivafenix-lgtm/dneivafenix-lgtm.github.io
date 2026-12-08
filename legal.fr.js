@@ -40,7 +40,7 @@ window.DiaryLegal.fr = {
    {
     "h": "Ce que nous ne faisons pas",
     "p": [
-     "Nous n'utilisons ni publicité, ni cookies de suivi, ni mesure d'audience qui identifie les personnes, hormis le comptage anonyme des visites de GoatCounter décrit ci-dessous.",
+     "Nous n'affichons pas de publicité dans l'application. Nous n'utilisons le pixel Meta que si tu l'autorises dans l'avis « Mesure des publicités » (voir « Mesure des publicités » ci-dessous) ; sans cette autorisation, il n'y a pas de cookies de suivi, et le seul comptage est celui, anonyme, de GoatCounter décrit ci-dessous.",
      "Nous ne recevons, ne vendons et ne partageons pas les notes que vous saisissez dans l'application."
     ]
    },
@@ -50,6 +50,8 @@ window.DiaryLegal.fr = {
      "Pour ouvrir l'application, votre navigateur envoie des requêtes techniques à des tiers, qui peuvent enregistrer votre adresse IP : l'hébergeur qui fournit les fichiers de l'application et le réseau de contenus de Shopify (image du logo de la marque).",
      "Si vous vous connectez avec votre compte, le navigateur contacte aussi le service de comptes clients de la boutique (account.petitnuvem.com), fourni par Shopify.",
      "L'application utilise GoatCounter, un compteur de visites anonyme et sans cookies, qui n'enregistre aucune donnée personnelle ni le contenu du journal, uniquement pour compter les visites.",
+     "Mesure des publicités : si tu acceptes l'avis « Mesure des publicités », l'application charge le pixel Meta (Meta Platforms Ireland), le même que celui de la boutique petitnuvem.com, qui utilise des cookies et ton adresse IP. Il n'envoie que trois événements : la visite, la création du compte et l'ouverture de l'écran Premium. Il n'envoie jamais les entrées du journal. La base légale est ton consentement, que tu peux retirer à tout moment dans Réglages › Mesure des publicités. Si tu refuses, le pixel n'est pas chargé.",
+     "Origine de la visite : quand tu arrives par un lien avec des étiquettes de campagne (utm_source, utm_medium et utm_campaign, par exemple depuis une publicité ou une invitation), l'application les garde sur ton appareil. Si tu te connectes avec ton compte, elle les enregistre, avec la date, dans ta fiche client de la boutique, pour savoir quelles campagnes apportent de nouveaux comptes. Cela n'inclut pas les données du journal.",
      "Ces requêtes ne contiennent pas les données du journal."
     ]
    },

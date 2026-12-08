@@ -40,7 +40,7 @@ window.DiaryLegal.pt = {
    {
     "h": "O que não fazemos",
     "p": [
-     "Não usamos publicidade nem cookies de rastreio, nem ferramentas de análise que identifiquem pessoas, para além da contagem anónima de visitas do GoatCounter descrita abaixo.",
+     "Não mostramos publicidade dentro da aplicação. Só usamos o pixel da Meta se o autorizares no aviso «Medir os anúncios» (ver «Medição dos anúncios» abaixo); sem essa autorização não há cookies de rastreio, e a única contagem é a anónima do GoatCounter descrita abaixo.",
      "Não recebemos, não vendemos e não partilhamos os registos que introduzes na aplicação."
     ]
    },
@@ -50,6 +50,8 @@ window.DiaryLegal.pt = {
      "Para abrir a aplicação, o teu navegador faz pedidos técnicos a terceiros, que podem registar o teu endereço IP: o fornecedor de alojamento que serve os ficheiros da aplicação e a rede de conteúdos da Shopify (imagem do logótipo da marca).",
      "Se entrares com a tua conta, o navegador contacta também o serviço de contas de cliente da loja (account.petitnuvem.com), prestado pela Shopify.",
      "A aplicação usa o GoatCounter, um contador de visitas anónimo e sem cookies, que não guarda dados pessoais nem o conteúdo do diário, apenas para contar visitas.",
+     "Medição dos anúncios: se aceitares no aviso «Medir os anúncios», a aplicação carrega o pixel da Meta (Meta Platforms Ireland), o mesmo da loja petitnuvem.com, que usa cookies e o teu endereço IP. Envia apenas três acontecimentos: a visita, a criação da conta e a abertura do ecrã do Premium. Nunca envia os registos do diário. A base legal é o teu consentimento, que podes retirar a qualquer momento em Definições › Medir os anúncios. Se recusares, o pixel não é carregado.",
+     "Origem da visita: quando chegas por uma ligação com etiquetas de campanha (utm_source, utm_medium e utm_campaign, por exemplo de um anúncio ou de um convite), a aplicação guarda-as no teu dispositivo. Se entrares com a tua conta, grava-as na tua ficha de cliente da loja, com a data, para sabermos que campanhas trazem contas novas. Não inclui os dados do diário.",
      "Esses pedidos não incluem os dados do diário."
     ]
    },
