@@ -1042,7 +1042,80 @@ Object.assign(window.DiaryI18n.fr, { weekKicker: 'Résumé de la semaine', weekT
   weekRepeat: 'Cette semaine, on a répété les aliments connus, et c’est aussi apprendre. La semaine prochaine, il y en aura d’autres.',
   weekPhrases: ['Encore une semaine de découvertes. C’est grâce à vous 💛', 'Chaque nouvel aliment a demandé un peu de courage, le sien et le vôtre.', 'Tous les repas ne se sont pas bien passés, et ce n’est pas grave. L’important, c’est de continuer.', 'Une semaine à la fois. Vous faites un très beau travail.', 'Regardez tout ce que vous avez goûté ensemble cette semaine. Soyez fière.'] });
 // 08/12 (pixel-utm): aviso de consentimento para a medição dos anúncios (pixel da Meta).
-Object.assign(window.DiaryI18n.pt, {"consentTitle": "Medir os anúncios", "consentText": "Com a tua autorização, usamos o pixel da Meta para saber se os nossos anúncios trazem visitas, contas novas e interesse no Premium. Os registos do diário nunca saem do telemóvel.", "consentMore": "Saber mais", "consentYes": "Aceitar", "consentNo": "Recusar", "consentLabel": "Autorizo a medição dos anúncios", "consentOn": "Medição dos anúncios ligada", "consentOff": "Medição dos anúncios desligada"});
-Object.assign(window.DiaryI18n.en, {"consentTitle": "Ad measurement", "consentText": "With your permission, we use the Meta pixel to know whether our ads bring visits, new accounts and interest in Premium. Your diary entries never leave your phone.", "consentMore": "Learn more", "consentYes": "Accept", "consentNo": "Decline", "consentLabel": "I allow ad measurement", "consentOn": "Ad measurement on", "consentOff": "Ad measurement off"});
-Object.assign(window.DiaryI18n.es, {"consentTitle": "Medir los anuncios", "consentText": "Con tu permiso, usamos el píxel de Meta para saber si nuestros anuncios traen visitas, cuentas nuevas e interés en el Premium. Los registros del diario nunca salen del móvil.", "consentMore": "Saber más", "consentYes": "Aceptar", "consentNo": "Rechazar", "consentLabel": "Autorizo la medición de los anuncios", "consentOn": "Medición de los anuncios activada", "consentOff": "Medición de los anuncios desactivada"});
-Object.assign(window.DiaryI18n.fr, {"consentTitle": "Mesure des publicités", "consentText": "Avec ton accord, nous utilisons le pixel Meta pour savoir si nos publicités apportent des visites, de nouveaux comptes et de l’intérêt pour le Premium. Les entrées du journal ne quittent jamais ton téléphone.", "consentMore": "En savoir plus", "consentYes": "Accepter", "consentNo": "Refuser", "consentLabel": "J’autorise la mesure des publicités", "consentOn": "Mesure des publicités activée", "consentOff": "Mesure des publicités désactivée"});
+Object.assign(window.DiaryI18n.pt, {"consentTitle": "Medir os anúncios", "consentText": "Com a tua autorização, usamos o pixel da Meta para saber se os nossos anúncios trazem visitas, contas novas e interesse no Premium. Os registos do diário nunca vão para a Meta.", "consentMore": "Saber mais", "consentYes": "Aceitar", "consentNo": "Recusar", "consentLabel": "Autorizo a medição dos anúncios", "consentOn": "Medição dos anúncios ligada", "consentOff": "Medição dos anúncios desligada"});
+Object.assign(window.DiaryI18n.en, {"consentTitle": "Ad measurement", "consentText": "With your permission, we use the Meta pixel to know whether our ads bring visits, new accounts and interest in Premium. Your diary entries are never sent to Meta.", "consentMore": "Learn more", "consentYes": "Accept", "consentNo": "Decline", "consentLabel": "I allow ad measurement", "consentOn": "Ad measurement on", "consentOff": "Ad measurement off"});
+Object.assign(window.DiaryI18n.es, {"consentTitle": "Medir los anuncios", "consentText": "Con tu permiso, usamos el píxel de Meta para saber si nuestros anuncios traen visitas, cuentas nuevas e interés en el Premium. Los registros del diario nunca se envían a Meta.", "consentMore": "Saber más", "consentYes": "Aceptar", "consentNo": "Rechazar", "consentLabel": "Autorizo la medición de los anuncios", "consentOn": "Medición de los anuncios activada", "consentOff": "Medición de los anuncios desactivada"});
+Object.assign(window.DiaryI18n.fr, {"consentTitle": "Mesure des publicités", "consentText": "Avec votre accord, nous utilisons le pixel Meta pour savoir si nos publicités apportent des visites, de nouveaux comptes et de l’intérêt pour le Premium. Les notes du journal ne sont jamais envoyées à Meta.", "consentMore": "En savoir plus", "consentYes": "Accepter", "consentNo": "Refuser", "consentLabel": "J’autorise la mesure des publicités", "consentOn": "Mesure des publicités activée", "consentOff": "Mesure des publicités désactivée"});
+// 08/12 (diario-na-conta): cópia do diário na conta, para o recuperar noutro telemóvel.
+Object.assign(window.DiaryI18n.pt, {
+  accStepLead: 'Guarda o diário na tua conta e não o perdes se mudares de telemóvel. É a mesma conta da loja Petit Nuvem. Se quiseres, recebes por email dicas sobre a alimentação do bebé.',
+  accLead: 'Entra com a tua conta da loja Petit Nuvem para guardar o diário e o recuperares noutro telemóvel. Recebes um código por email, sem palavra-passe.',
+  obPrivacy: 'Sem publicidade. A conta é opcional: sem conta, os registos ficam apenas neste dispositivo.',
+  syncLabel: 'Guardar uma cópia do diário na conta', syncNote: 'Para não perderes o diário se mudares de telemóvel. As fotos e as gravações ficam só neste telemóvel.',
+  syncLast: d => `Última cópia na conta: ${d}. As fotos e as gravações ficam só neste telemóvel.`,
+  syncBig: 'O diário ficou grande demais para a conta. Continua a guardar cópias de segurança nos Ficheiros ou na nuvem.',
+  syncSaved: 'Diário guardado na conta.', syncDeleted: 'Cópia apagada da conta. O diário continua neste telemóvel.', syncNo: 'Está bem. Podes ligar a cópia nas Definições quando quiseres.',
+  syncRestored: n => `Diário recuperado: ${n} ${n === 1 ? 'registo' : 'registos'}.`,
+  syncFoundTitle: 'Recuperar o diário?', syncFoundLead: (d, n) => `A tua conta tem um diário guardado a ${d}, com ${n} ${n === 1 ? 'registo' : 'registos'}.`, syncFoundBtn: 'Recuperar o diário',
+  syncWhichTitle: 'Que diário queres usar?', syncWhichLead: (d, n, h) => `A conta tem um diário guardado noutro telemóvel a ${d}, com ${n} ${n === 1 ? 'registo' : 'registos'}. Este telemóvel tem ${h}.`,
+  syncUseAccount: 'Usar o da conta', syncKeepHere: 'Manter o deste telemóvel',
+  syncWhichFine: 'O diário que não escolheres é substituído. Na dúvida, guarda primeiro uma cópia de segurança nas Definições.',
+  syncAskTitle: 'Guardar o diário na conta?', syncAskLead: 'Fica uma cópia do diário na tua conta da loja Petit Nuvem. Se mudares de telemóvel, entras com a conta e o diário volta.',
+  syncAskFine: 'A cópia leva o perfil do bebé, os alimentos, as reações que anotaste, as notas e os textos do Diário do bebé. As fotos e as gravações ficam só neste telemóvel. Podes desligar nas Definições, o que apaga a cópia.',
+  syncAskYes: 'Sim, guardar na conta',
+  syncCardTitle: 'Guarda o diário na tua conta', syncCardLead: 'Cria conta para não perderes o diário se mudares de telemóvel. É a conta da loja Petit Nuvem, sem palavra-passe.',
+  syncBackupBtn: 'Guardar na minha conta' });
+Object.assign(window.DiaryI18n.en, {
+  accStepLead: "Save your journal to your account so you do not lose it if you change phone. It is the same account as the Petit Nuvem shop. If you like, you get tips about your baby's food by email.",
+  accLead: 'Sign in with your Petit Nuvem shop account to save your journal and get it back on another phone. You get a code by email, no password.',
+  obPrivacy: 'No ads. The account is optional: without one, your records stay on this device only.',
+  syncLabel: 'Save a copy of the journal to my account', syncNote: 'So you do not lose the journal if you change phone. Photos and recordings stay on this phone only.',
+  syncLast: d => `Last copy in your account: ${d}. Photos and recordings stay on this phone only.`,
+  syncBig: 'The journal is now too big for the account. Keep saving backups to Files or to the cloud.',
+  syncSaved: 'Journal saved to your account.', syncDeleted: 'Copy deleted from your account. The journal is still on this phone.', syncNo: 'OK. You can turn the copy on in Settings whenever you like.',
+  syncRestored: n => `Journal restored: ${n} ${n === 1 ? 'entry' : 'entries'}.`,
+  syncFoundTitle: 'Restore your journal?', syncFoundLead: (d, n) => `Your account has a journal saved on ${d}, with ${n} ${n === 1 ? 'entry' : 'entries'}.`, syncFoundBtn: 'Restore the journal',
+  syncWhichTitle: 'Which journal do you want to use?', syncWhichLead: (d, n, h) => `Your account has a journal saved on another phone on ${d}, with ${n} ${n === 1 ? 'entry' : 'entries'}. This phone has ${h}.`,
+  syncUseAccount: 'Use the one in my account', syncKeepHere: "Keep this phone's",
+  syncWhichFine: 'The journal you do not choose is replaced. If unsure, save a backup first in Settings.',
+  syncAskTitle: 'Save your journal to your account?', syncAskLead: 'A copy of the journal is kept in your Petit Nuvem shop account. If you change phone, sign in and the journal comes back.',
+  syncAskFine: "The copy includes your baby's profile, the foods, the reactions you noted, your notes and the texts of the baby journal. Photos and recordings stay on this phone only. You can turn it off in Settings, which deletes the copy.",
+  syncAskYes: 'Yes, save to my account',
+  syncCardTitle: 'Save your journal to your account', syncCardLead: 'Create an account so you do not lose your journal if you change phone. It is the Petit Nuvem shop account, no password.',
+  syncBackupBtn: 'Save to my account' });
+Object.assign(window.DiaryI18n.es, {
+  accStepLead: 'Guarda el diario en tu cuenta y no lo pierdes si cambias de móvil. Es la misma cuenta de la tienda Petit Nuvem. Si quieres, recibes por correo consejos sobre la alimentación del bebé.',
+  accLead: 'Entra con tu cuenta de la tienda Petit Nuvem para guardar el diario y recuperarlo en otro móvil. Recibes un código por correo, sin contraseña.',
+  obPrivacy: 'Sin publicidad. La cuenta es opcional: sin cuenta, los registros se quedan solo en este dispositivo.',
+  syncLabel: 'Guardar una copia del diario en la cuenta', syncNote: 'Para no perder el diario si cambias de móvil. Las fotos y las grabaciones se quedan solo en este móvil.',
+  syncLast: d => `Última copia en la cuenta: ${d}. Las fotos y las grabaciones se quedan solo en este móvil.`,
+  syncBig: 'El diario es ya demasiado grande para la cuenta. Sigue guardando copias de seguridad en Archivos o en la nube.',
+  syncSaved: 'Diario guardado en la cuenta.', syncDeleted: 'Copia borrada de la cuenta. El diario sigue en este móvil.', syncNo: 'Vale. Puedes activar la copia en Ajustes cuando quieras.',
+  syncRestored: n => `Diario recuperado: ${n} ${n === 1 ? 'registro' : 'registros'}.`,
+  syncFoundTitle: '¿Recuperar el diario?', syncFoundLead: (d, n) => `Tu cuenta tiene un diario guardado el ${d}, con ${n} ${n === 1 ? 'registro' : 'registros'}.`, syncFoundBtn: 'Recuperar el diario',
+  syncWhichTitle: '¿Qué diario quieres usar?', syncWhichLead: (d, n, h) => `La cuenta tiene un diario guardado en otro móvil el ${d}, con ${n} ${n === 1 ? 'registro' : 'registros'}. Este móvil tiene ${h}.`,
+  syncUseAccount: 'Usar el de la cuenta', syncKeepHere: 'Mantener el de este móvil',
+  syncWhichFine: 'El diario que no elijas se sustituye. Si dudas, guarda antes una copia de seguridad en Ajustes.',
+  syncAskTitle: '¿Guardar el diario en la cuenta?', syncAskLead: 'Queda una copia del diario en tu cuenta de la tienda Petit Nuvem. Si cambias de móvil, entras con la cuenta y el diario vuelve.',
+  syncAskFine: 'La copia incluye el perfil del bebé, los alimentos, las reacciones que anotaste, las notas y los textos del Diario del bebé. Las fotos y las grabaciones se quedan solo en este móvil. Puedes desactivarla en Ajustes, lo que borra la copia.',
+  syncAskYes: 'Sí, guardar en la cuenta',
+  syncCardTitle: 'Guarda el diario en tu cuenta', syncCardLead: 'Crea una cuenta para no perder el diario si cambias de móvil. Es la cuenta de la tienda Petit Nuvem, sin contraseña.',
+  syncBackupBtn: 'Guardar en mi cuenta' });
+Object.assign(window.DiaryI18n.fr, {
+  accStepLead: "Gardez le journal dans votre compte pour ne pas le perdre si vous changez de téléphone. C'est le même compte que celui de la boutique Petit Nuvem. Si vous le souhaitez, vous recevez par e-mail des conseils sur l'alimentation de bébé.",
+  accLead: 'Connectez-vous avec votre compte de la boutique Petit Nuvem pour garder le journal et le retrouver sur un autre téléphone. Vous recevez un code par e-mail, sans mot de passe.',
+  obPrivacy: 'Sans publicité. Le compte est facultatif : sans compte, vos notes restent uniquement sur cet appareil.',
+  syncLabel: 'Garder une copie du journal dans mon compte', syncNote: 'Pour ne pas perdre le journal si vous changez de téléphone. Les photos et les enregistrements restent sur ce téléphone.',
+  syncLast: d => `Dernière copie dans le compte : ${d}. Les photos et les enregistrements restent sur ce téléphone.`,
+  syncBig: 'Le journal est devenu trop volumineux pour le compte. Continuez à faire des copies de sauvegarde dans Fichiers ou dans le cloud.',
+  syncSaved: 'Journal enregistré dans votre compte.', syncDeleted: 'Copie supprimée du compte. Le journal reste sur ce téléphone.', syncNo: "D'accord. Vous pouvez activer la copie dans Réglages quand vous voulez.",
+  syncRestored: n => `Journal récupéré : ${n} ${n === 1 ? 'note' : 'notes'}.`,
+  syncFoundTitle: 'Récupérer le journal ?', syncFoundLead: (d, n) => `Votre compte contient un journal enregistré le ${d}, avec ${n} ${n === 1 ? 'note' : 'notes'}.`, syncFoundBtn: 'Récupérer le journal',
+  syncWhichTitle: 'Quel journal voulez-vous utiliser ?', syncWhichLead: (d, n, h) => `Votre compte contient un journal enregistré sur un autre téléphone le ${d}, avec ${n} ${n === 1 ? 'note' : 'notes'}. Ce téléphone en a ${h}.`,
+  syncUseAccount: 'Utiliser celui du compte', syncKeepHere: 'Garder celui de ce téléphone',
+  syncWhichFine: "Le journal que vous ne choisissez pas est remplacé. En cas de doute, faites d'abord une copie de sauvegarde dans Réglages.",
+  syncAskTitle: 'Garder le journal dans votre compte ?', syncAskLead: 'Une copie du journal est gardée dans votre compte de la boutique Petit Nuvem. Si vous changez de téléphone, connectez-vous et le journal revient.',
+  syncAskFine: "La copie contient le profil de bébé, les aliments, les réactions notées, vos notes et les textes du journal de bébé. Les photos et les enregistrements restent sur ce téléphone. Vous pouvez la désactiver dans Réglages, ce qui supprime la copie.",
+  syncAskYes: 'Oui, garder dans mon compte',
+  syncCardTitle: 'Gardez le journal dans votre compte', syncCardLead: 'Créez un compte pour ne pas perdre le journal si vous changez de téléphone. C’est le compte de la boutique Petit Nuvem, sans mot de passe.',
+  syncBackupBtn: 'Garder dans mon compte' });
