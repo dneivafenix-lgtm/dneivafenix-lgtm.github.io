@@ -85,7 +85,7 @@
   // Se o dispositivo não deixar guardar (armazenamento cheio ou bloqueado), avisa em vez de falhar em silêncio.
   let saveWarned = false;
   const save = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); saveWarned = false; }
+    try { localStorage.setItem(KEY, JSON.stringify(state)); saveWarned = false; if (save.after) save.after(); }
     catch { if (!saveWarned) { saveWarned = true; try { toast(t().saveFail); } catch { /* ainda sem interface */ } } }
   };
   // Pede ao browser para não apagar os registos quando precisar de espaço (não mostra nada à pessoa na maioria dos browsers).
@@ -592,6 +592,20 @@
     try { localStorage.setItem(CONSENT_KEY, v); } catch { /* sem armazenamento */ }
     if (v === 'yes') pixLoad();
     else if (pixLoaded) location.reload(); // retirar o consentimento: recarrega sem o pixel
+  };
+  // Primeiros passos de uso (sem dados pessoais nem do diário): «Lead» quando o perfil do bebé fica criado pela
+  // primeira vez (fim do arranque) e «PrimeiroRegisto» (evento personalizado) com o primeiro alimento ou refeição.
+  // Cada um só uma vez por telemóvel («pn-pix-first»). Quem já usava a app antes desta versão fica marcado sem enviar nada.
+  const FIRST_KEY = 'pn-pix-first';
+  const firsts = (() => { try { return JSON.parse(localStorage.getItem(FIRST_KEY)) || {}; } catch { return {}; } })();
+  const hasLog = () => (state.babies || []).some(b => b && b.log && b.log.length);
+  const firstMark = k => { firsts[k] = 1; try { localStorage.setItem(FIRST_KEY, JSON.stringify(firsts)); } catch { /* sem armazenamento */ } };
+  if (!firsts.lead && state.onboarded) firstMark('lead');
+  if (!firsts.reg && hasLog()) firstMark('reg');
+  const pixCustom = ev => { if (!pixOn()) return; pixLoad(); try { window.fbq('trackCustom', ev); } catch { /* sem pixel */ } };
+  save.after = () => {
+    if (!firsts.lead && state.onboarded) { firstMark('lead'); pixTrack('Lead', { content_name: 'perfil-bebe' }); }
+    if (!firsts.reg && state.onboarded && hasLog()) { firstMark('reg'); pixCustom('PrimeiroRegisto'); }
   };
   const consentBar = () => {
     const old = $('consent');
