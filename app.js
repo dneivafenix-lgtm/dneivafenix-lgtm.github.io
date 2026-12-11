@@ -2405,7 +2405,8 @@
       panel.classList.add('up'); setTimeout(() => input.focus(), 250);
     };
     const nameBtn = el('button', { class: 'nvround nvnamebtn', 'aria-label': t().nvNameTitle, onclick: nameCard }, '✎');
-    const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
+    let asleep = false; // primeira vez: a nuvem dorme até a mãe a acordar com o dedo (ver wakeGate)
+    const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: e => { if (!asleep) listen(e); } }, char);
     stage.append(el('div', { class: 'nvsky' },
       el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, voiceBtn, nameBtn, nuvemTest ? aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
       el('div', { class: 'nvscene' }, bubble, el('div', { class: 'nvwho' }, nameTag, bigBtn), heard, aiNote),
@@ -2437,7 +2438,33 @@
         i < steps.length - 1 ? el('button', { class: 'ghost', onclick: end }, t().nvSkip) : null,
         el('button', { class: 'primary', onclick: () => i < steps.length - 1 ? step(i + 1) : end() }, i < steps.length - 1 ? t().nvNext : t().nvStart),
         el('p', { class: 'fine nvsteps' }, `${i + 1} / ${steps.length}`))]);
-      heard.textContent = ''; step(0);
+      heard.textContent = '';
+      // «Carregar e manter»: a nuvem está a dormir; a mãe mantém o dedo nela (ou usa o botão, ou Enter) e ela acorda e apresenta-se.
+      const W = NV.PHRASES.wake, HOLD = 1100;
+      const hint = el('p', { class: 'nvwake', 'aria-live': 'polite' }, W.hint);
+      const ring = el('span', { class: 'nvring', 'aria-hidden': 'true' });
+      ring.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><ellipse cx="50" cy="50" rx="48" ry="48" pathLength="100"/></svg>';
+      let timer = 0;
+      const wake = () => {
+        if (!asleep) return;
+        asleep = false; clearTimeout(timer); bigBtn.classList.remove('holding'); box.remove(); ring.remove(); stage.classList.remove('asleep');
+        bigBtn.setAttribute('aria-label', t().nvListen);
+        try { if (navigator.vibrate) navigator.vibrate(20); } catch { /* sem vibração */ }
+        const played = !NV_CALM && nvClip(char, 'acordar');
+        if (!played) setMood(char, 'happy', 1200);
+        setTimeout(() => { if (stage.open) step(0); }, played ? 1500 : 500);
+      };
+      const box = el('div', { class: 'nvwakebox' }, hint, el('button', { class: 'linkish nvwakebtn', onclick: wake }, W.button));
+      asleep = true; stage.classList.add('asleep'); setMood(char, 'sleep'); nvAnimFetch('acordar');
+      bigBtn.setAttribute('aria-label', W.button); bigBtn.append(ring);
+      stage.querySelector('.nvscene').append(box);
+      bigBtn.addEventListener('pointerdown', e => { if (!asleep) return; e.preventDefault(); bigBtn.classList.add('holding'); clearTimeout(timer); timer = setTimeout(wake, HOLD); });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) bigBtn.addEventListener(ev, () => {
+        if (!asleep || !bigBtn.classList.contains('holding')) return;
+        clearTimeout(timer); bigBtn.classList.remove('holding'); hint.textContent = W.more;
+      });
+      bigBtn.addEventListener('keydown', e => { if (asleep && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); wake(); } });
+      bigBtn.addEventListener('contextmenu', e => { if (asleep) e.preventDefault(); });
     } else if (!nightNow()) {
       // Acena antes de falar. Na primeira vez o clipe ainda não está no telemóvel: espera por ele até 1,5 s.
       const wave = () => { if (!stage.open) return; if (nvClip(char, 'acenar')) { heard.textContent = t().nvHint; setTimeout(() => { if (stage.open) greet(); }, 1300); } else greet(); };

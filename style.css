@@ -934,3 +934,16 @@ dialog .card.links{border:0;padding:0}
 /* Sem filas que deslizam de lado: as etiquetas quebram de linha e a tabela do relatório cabe no ecrã. */
 .report table{width:100%;table-layout:auto}
 .report th{overflow-wrap:anywhere}
+
+/* ---------- A nuvem como companhia ---------- */
+/* Primeira vez: a nuvem dorme; manter o dedo nela enche o anel e acorda-a. */
+.nvstage.asleep .nvsay,.nvstage.asleep .nvleft{visibility:hidden}
+.nvstage.asleep .nvbig{position:relative;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .3s var(--ease-drawer)}
+.nvstage.asleep .nvbig.holding{transform:scale(1.06);transition-duration:1.1s}
+.nvring{position:absolute;inset:-7% -5%;pointer-events:none}
+.nvring svg{display:block;width:100%;height:100%;overflow:visible;transform:rotate(-90deg)}
+.nvring ellipse{fill:none;stroke:var(--brand);stroke-width:3;stroke-linecap:round;vector-effect:non-scaling-stroke;stroke-dasharray:100;stroke-dashoffset:100;opacity:.75}
+.nvbig.holding .nvring ellipse{stroke-dashoffset:0;transition:stroke-dashoffset 1.1s linear}
+.nvwakebox{display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:14px;text-align:center}
+.nvwake{margin:0;max-width:300px;font-family:var(--title);font-size:19px;line-height:1.35;color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.nvstage.asleep .nvbig,.nvbig.holding .nvring ellipse{transition:none}.nvstage.asleep .nvbig.holding{transform:none}}
