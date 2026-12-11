@@ -2153,7 +2153,9 @@
       // Guarda as últimas trocas (só as palavras da pessoa e o que a nuvem disse) e as notas novas, com data e tom.
       lsSet(AI_CHAT, [...history, { role: 'user', content: text }, { role: 'assistant', content: say }].slice(-12));
       const add = (Array.isArray(meta.remember) ? meta.remember : []).map(x => String(x).trim().slice(0, 140)).filter(Boolean);
-      if (add.length) { const m = memGet(); m.notes.push(...add.map(t => ({ d: todayIso(), t, mood: route ? route.tone : '' }))); memSave(m); }
+      // Notas quase iguais a outra de hoje (o modelo rápido às vezes repete o que já guardou) não entram.
+      const same = (a, b) => { a = NV.norm(a).replace(/[^a-z0-9 ]/g, ''); b = NV.norm(b).replace(/[^a-z0-9 ]/g, ''); return a === b || a.includes(b) || b.includes(a); };
+      if (add.length) { const m = memGet(), today = todayIso(); for (const t of add) if (!m.notes.some(n => n.d === today && same(n.t, t))) m.notes.push({ d: today, t, mood: route ? route.tone : '' }); memSave(m); }
       return { say, shown, mood: meta.mood, log: meta.log || null, journal: meta.journal || null, remember: add, times: tm };
     } finally { clearTimeout(timer); }
   };

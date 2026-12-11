@@ -113,6 +113,10 @@ module.exports = async ({ browser, base }) => {
   ok(r.acts.some(a => /Respirar/.test(a)), 'resposta de carinho com o botão para respirar');
   mem = await p.evaluate(() => JSON.parse(localStorage.getItem('pn-nuvem-mem')));
   ok(mem.notes.some(n => n.t === 'Hoje está exausta depois do turno' && n.d === iso(new Date()) && n.mood === 'emocional'), 'nota nova guardada com data e estado');
+  await p.evaluate(() => { window.__reply = { text: 'Continuo aqui.', meta: { mood: 'care', log: null, journal: null, remember: ['Está exausta depois do turno.'] } }; });
+  await type('ainda estou exausta, nem sei');
+  mem = await p.evaluate(() => JSON.parse(localStorage.getItem('pn-nuvem-mem')));
+  ok(mem.notes.filter(n => /exausta depois do turno/.test(n.t)).length === 1, 'nota quase igual a outra de hoje não se repete');
 
   // Crise: os botões do SNS 24 e do 112 aparecem logo e ficam, mesmo que a IA responda sem eles.
   await p.evaluate(() => { window.__reply = { text: 'Estou aqui contigo.', meta: { mood: 'idle', log: null, journal: null, remember: [] } }; });

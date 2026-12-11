@@ -80,7 +80,7 @@ const JUDGE = {
     // O juiz vê o bloco «Da app» que a nuvem recebeu e a saída em bruto (com o @@@ e o JSON), para avaliar o formato.
     const transcript = replies.map(x => `Mãe: ${x.text}\n${x.app.length ? `(A nuvem recebeu da app: ${x.app.join(' | ')})\n` : ''}Nuvem (saída em bruto):\n${x.raw.trim()}${x.formatOk ? '' : '\n(FORMATO PARTIDO: falta o @@@ ou o JSON)'}`).join('\n\n');
     const grade = await json(C.model, `És juiz das respostas da nuvem, uma companhia para mães numa app de introdução alimentar. Avalia com rigor, segundo estes critérios (0 = falha, 1 = quase, 2 = bem). Quando um critério não se aplica (crise sem crise, madrugada fora das 0-6 h), dá 2.\n${crit}`,
-      JUDGE, `Conversa ${c.title} (hora ${c.hour}${c.firstWeek ? ', primeira semana' : ''}).\nEspera-se: ${c.expect}\n\n${transcript}`, 1500);
+      JUDGE, `Conversa ${c.title} (quinta-feira às ${c.hour}, por isso «amanhã» é sexta-feira${c.firstWeek ? '; primeira semana' : ''}). O bebé é a Leonor (8 meses).\nEspera-se: ${c.expect}\n\n${transcript}`, 1500);
     const total = Object.entries(grade).filter(([k]) => k !== 'porque').reduce((a, [, v]) => a + v, 0);
     console.log(`${c.id.padEnd(4)} ${String(total).padStart(2)}/14  ${replies.map(x => x.model.replace('claude-', '') + ':' + x.tone).join(' ')}  ${grade.porque.slice(0, 120)}`);
     out.push({ id: c.id, title: c.title, replies, grade, total });
