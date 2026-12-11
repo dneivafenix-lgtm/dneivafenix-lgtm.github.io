@@ -395,7 +395,6 @@ h2+.row{margin-top:0}
 .report td{padding:8px 8px 8px 0;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
 .report td.n,.report th.n{text-align:right;padding-right:0;font-variant-numeric:tabular-nums;white-space:nowrap}
 .report tr:last-child td{border-bottom:0}
-.scroll{overflow-x:auto}
 
 /* Definições e formulários */
 label.field{display:flex;flex-direction:column;gap:6px;margin-top:14px;font-size:14px;font-weight:600}
@@ -480,9 +479,6 @@ dialog[open]::backdrop{animation:fade .3s ease}
 .gmin{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--muted)}
 .ggrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .ggrid .gcard{box-shadow:var(--shadow);border-color:transparent}
-.gstrip{display:flex;gap:10px;overflow-x:auto;margin:14px -18px 0;padding:2px 18px 6px;scroll-snap-type:x proximity;scrollbar-width:none}
-.gstrip::-webkit-scrollbar{display:none}
-.gstrip .gcard{flex:0 0 156px;scroll-snap-align:start}
 @media (prefers-reduced-motion:reduce){.gcard{transition:none}.gcard:active{transform:none}}
 /* Registo por refeição */
 .meals{display:flex;flex-direction:column}
@@ -540,11 +536,9 @@ label.field{min-width:0}
 .g-water{background:color-mix(in srgb,#9cc3e6 34%,var(--card))}
 .g-routine{background:var(--tint)}
 .g-cutting{background:var(--note-bg)}
-/* Categorias na lista de alimentos de uma refeição */
-.catstrip{flex-wrap:nowrap;overflow-x:auto;margin:12px -20px 0;padding:2px 20px 6px;scrollbar-width:none}
-.catstrip::-webkit-scrollbar{display:none}
-.catstrip .chip{flex:none}
-.catstrip{position:sticky;top:-12px;z-index:2;background:var(--card);padding-top:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+/* Categorias na lista de alimentos de uma refeição: etiquetas que quebram de linha (sem fila a deslizar de lado) */
+.catstrip{margin:12px 0 0}
+.catstrip .chip{min-height:36px;padding:0 12px}
 /* Diário em forma de caderno */
 .jpaper{--rule:32px;position:relative;background:color-mix(in srgb,var(--accent) 7%,var(--card));border:1px solid var(--line);border-radius:6px 16px 16px 6px;padding:18px 18px 16px 46px;box-shadow:var(--shadow),inset 10px 0 12px -10px rgba(0,0,0,.14)}
 .jpaper::before{content:"";position:absolute;left:34px;top:0;bottom:0;width:1.5px;background:color-mix(in srgb,var(--warn) 45%,transparent)}
@@ -598,7 +592,6 @@ textarea.jlines:focus,textarea.jlines:focus-visible{outline:none}
 .jmoment p.jlines{min-height:0}
 .jmhead{display:flex;align-items:center;justify-content:space-between;min-height:24px}
 .jedit{border:0;background:none;color:var(--muted);width:44px;height:32px;display:grid;place-items:center;margin-right:-12px}
-.jpages .catstrip{background:none;padding-top:2px}
 /* Ilustração suave no topo da página do diário, a desvanecer para o papel */
 .jpage{--paper:color-mix(in srgb,var(--accent) 7%,var(--card));--veil:18%;padding-top:150px;
   background:linear-gradient(to bottom,color-mix(in srgb,var(--paper) var(--veil),transparent) 0,color-mix(in srgb,var(--paper) 55%,transparent) 120px,var(--paper) 232px),url(img/diario-fundo.jpg) center top/100% auto no-repeat,var(--paper)}
@@ -880,18 +873,64 @@ dialog[open]::backdrop{animation:fade .32s ease}
 .glance{display:flex;flex-wrap:wrap;gap:6px}
 .glance span{font-size:13px;font-weight:600;border-radius:999px;padding:5px 11px;background:var(--glass);color:var(--body)}
 .glance .new{background:var(--tint);color:var(--tint-ink)}
-.skyadd{display:flex;align-items:center;justify-content:center;gap:8px}
 /* Enquanto o topo está à vista, a nuvem do canto espera (volta ao deslizar ou noutro separador). */
 .nvdock{transition:transform 2.4s ease-in-out,opacity .3s ease}
 body.skyon .nvdock{opacity:0;pointer-events:none}
 body.skyon .nvpeek{display:none}
-/* O botão redondo de adicionar só aparece quando o do topo já não está à vista. */
-.fab{transition:transform .12s,opacity .25s ease}
-body.skytop-on .fab{opacity:0;pointer-events:none}
+
 
 /* A nuvem em grande: o mesmo céu. */
 .nvsky{background:linear-gradient(to bottom,var(--veil) 0%,var(--veil-soft) 46%,var(--bg) 74%),var(--sky) 50% 0/100% auto no-repeat,var(--bg)}
 :root[data-theme=dark] .nvsky{background:linear-gradient(to bottom,var(--veil) 0%,var(--veil-soft) 46%,var(--bg) 74%),var(--sky) 50% 0/100% auto no-repeat,var(--bg)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .nvsky{background:linear-gradient(to bottom,var(--veil) 0%,var(--veil-soft) 46%,var(--bg) 74%),var(--sky) 50% 0/100% auto no-repeat,var(--bg)}}
 
-@media (prefers-reduced-motion:reduce){.primary,.ghost,.danger,.chip,.tabs .ico,.nvdock,.fab{transition:none}main.enter>*,dialog[open],dialog[open]::backdrop{animation:none}.skynv:active .nvbody{animation:none}}
+@media (prefers-reduced-motion:reduce){.primary,.ghost,.danger,.chip,.tabs .ico,.nvdock{transition:none}main.enter>*,dialog[open],dialog[open]::backdrop{animation:none}.skynv:active .nvbody{animation:none}}
+
+/* ===== «Hoje» numa só tela (12/12): o ecrã cabe sem deslizar; o resto abre em folhas. ===== */
+body.onetela main{padding:8px 16px 8px;gap:8px}
+.onetela .sky{padding:10px 14px 12px;gap:8px;border-radius:24px}
+.onetela .skytop{min-height:62px}
+.onetela .hello h1{font-size:30px;line-height:1.1}
+.onetela .sky.past .hello h1{font-size:24px;line-height:1.15}
+.onetela .skynv{width:74px;height:70px;margin:-4px -2px -4px 0}
+.onetela .skysay{padding:8px 13px;font-size:16px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.onetela .glance{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.gchips{display:flex;flex-wrap:wrap;gap:6px;max-height:29px;overflow:hidden}
+.gchips span{white-space:nowrap}
+.glance button span{padding:0;background:none;color:inherit;display:inline-flex}
+.glance button{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:14px;font-weight:600;border:0;border-radius:999px;padding:0 14px;min-height:36px;background:var(--brand);color:var(--on-brand)}
+.daycard{padding:11px 12px 12px}
+.daycard .alghead{margin:0 4px 8px;align-items:baseline}
+.daycard .alghead h2{margin:0}
+.daycard .alghead .linkish{min-height:32px}
+.babypick{display:inline-flex;align-items:center;min-height:32px;margin:-6px 0;padding:0;border:0;background:none;font:inherit;text-align:left}
+.mealgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mealtile{display:flex;flex-direction:column;justify-content:space-between;gap:2px;min-height:52px;min-width:0;padding:7px 12px;text-align:left;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);transition:transform .16s var(--ease-drawer)}
+.mealtile:active{transform:scale(.98)}
+.mealtile.has{background:var(--tint);border-color:transparent;color:var(--tint-ink)}
+.mtname{display:flex;align-items:center;gap:6px;font-family:var(--display);font-weight:600;font-size:14px;line-height:1.2;overflow-wrap:anywhere}
+.mtname .mdot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--warn)}
+.mtfoods{font-size:13px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mtadd{align-self:flex-end;display:grid;place-items:center;width:26px;height:26px;margin-top:-18px;border-radius:50%;background:var(--brand);color:var(--on-brand)}
+.foryou{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:6px 16px;border:0;text-align:left;color:var(--ink);font:inherit}
+.foryou .rtxt{flex:1;min-width:0;display:flex;flex-direction:column}
+.foryou .eyebrow{font-size:12px;color:var(--muted)}
+.foryou .rname{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fycount{flex:none;font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;background:var(--accent);color:var(--on-accent)}
+.todaynav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tnav{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;min-width:0;padding:0 4px;border:1px solid var(--edge);border-radius:999px;background:var(--card);color:var(--ink);font-size:13.5px;font-weight:600}
+.tnav span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tnav svg{flex:none}
+/* Nas folhas: o dia completo, o calendário e os cartões «Para ti hoje». */
+dialog .dayfull{border:0;padding:0;margin-top:4px}
+dialog .dayfull>h2{display:none}
+dialog .calsheet .card{border:0;padding:0}
+dialog .foryoulist{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+dialog .foryoulist .card{margin-top:0}
+dialog .foryoulist .alghead .linkish{white-space:nowrap;flex:none}
+dialog .card.links{border:0;padding:0}
+@media (prefers-reduced-motion:reduce){.mealtile{transition:none}.mealtile:active{transform:none}}
+
+/* Sem filas que deslizam de lado: as etiquetas quebram de linha e a tabela do relatório cabe no ecrã. */
+.report table{width:100%;table-layout:auto}
+.report th{overflow-wrap:anywhere}

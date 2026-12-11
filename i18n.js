@@ -963,6 +963,11 @@ Object.assign(window.DiaryI18n.pt, {
   nvAiRefused: 'o pedido não foi aceite.', nvAiOffline: 'sem ligação à IA.'
 });
 
+// «Hoje» numa só tela: títulos das folhas e dos botões.
+Object.assign(window.DiaryI18n.pt, { forYou: 'Para ti hoje', calTitle: 'Calendário', moreTitle: 'Mais', dayOpen: 'Ver o dia' });
+Object.assign(window.DiaryI18n.en, { forYou: 'For you today', calTitle: 'Calendar', moreTitle: 'More', dayOpen: 'See the day' });
+Object.assign(window.DiaryI18n.es, { forYou: 'Para ti hoy', calTitle: 'Calendario', moreTitle: 'Más', dayOpen: 'Ver el día' });
+Object.assign(window.DiaryI18n.fr, { forYou: "Pour vous aujourd'hui", calTitle: 'Calendrier', moreTitle: 'Plus', dayOpen: 'Voir la journée' });
 Object.assign(window.DiaryI18n.pt, { calMonth: 'Ver o mês', calWeek: 'Ver a semana', nextWeek: 'Semana seguinte' });
 Object.assign(window.DiaryI18n.en, { calMonth: 'See month', calWeek: 'See week', nextWeek: 'Next week' });
 Object.assign(window.DiaryI18n.es, { calMonth: 'Ver el mes', calWeek: 'Ver la semana', nextWeek: 'Semana siguiente' });
