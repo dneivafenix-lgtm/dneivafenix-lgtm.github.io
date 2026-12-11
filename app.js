@@ -2023,7 +2023,7 @@
       notes.length && `Notas (data · como a mãe estava):\n${notes.map(n => `${n.d}${n.mood ? ' · ' + n.mood : ''}: ${n.t}`).join('\n')}`,
       fromApp.length && `Da app (só como servir, nunca quando começar):\n${fromApp.join('\n')}`,
       `\nA pessoa diz: ${text}`,
-      NV.AI.remind
+      NV.AI.refuseRe.test(NV.norm(text)) ? NV.AI.remindRefuse : NV.AI.remind
     ].filter(Boolean).join('\n');
   };
   // Pedido à API do Claude (direto do browser: só aceitável porque a chave é de quem testa).
@@ -2060,7 +2060,8 @@
   };
   const routeModel = route => {
     const c = CFG.nuvem || {}, deep = c.deep || ['emocional', 'crise', 'duvida', 'primeira-semana'];
-    return deep.includes(route.tone) || (route.firstWeek && deep.includes('primeira-semana')) ? (c.model || 'claude-opus-5-5') : (c.fastModel || c.model || 'claude-haiku-5-5');
+    // Uma recusa contada pela mãe também vai para o modelo grande: é frustração, não só um registo.
+    return deep.includes(route.tone) || route.refuse || (route.firstWeek && deep.includes('primeira-semana')) ? (c.model || 'claude-opus-5-5') : (c.fastModel || c.model || 'claude-haiku-5-5');
   };
   // Arrumação diária (na primeira vez que a nuvem abre em cada dia), com o modelo rápido: junta, resolve
   // contradições, deita fora o ruído e passa para o perfil o que já está confirmado. Se falhar, tenta amanhã.
@@ -2471,6 +2472,7 @@
       let live = null, started = false, lastVis = '';
       nuvemRoute(text, r, before).then(route => {
         if (my !== turn) return null;
+        route.refuse = NV.AI.refuseRe.test(NV.norm(text));
         if (route.tone === 'crise' && !sayActions.querySelector('.nvcall')) sayActions.replaceChildren(helpBtns());
         try { if (state.nuvemVoice && nuvemVoiceOk() && ptVoices().length) { speechSynthesis.cancel(); live = curLive = streamTalk(['emocional', 'crise'].includes(route.tone)); } } catch { live = null; }
         return nuvemAsk(text, { route, t0, onText: vis => {

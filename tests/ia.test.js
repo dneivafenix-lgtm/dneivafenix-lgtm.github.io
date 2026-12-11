@@ -139,6 +139,13 @@ module.exports = async ({ browser, base }) => {
   ok(dq && dq.model === 'claude-opus-5-5', 'dúvida → modelo grande');
   ok(/como servir/.test(dctx) && !/\(aos \d/.test(dctx) && /@@@ e o JSON\.\)$/.test(dctx), 'dúvida: bloco «Da app» sem idade de início e lembrete do formato no fim');
   ok(/nunca dizes quando começar/.test(dq.system[0].text) && /Boa pergunta/.test(dq.system[0].text) && /App Store/.test(dq.system[0].text), 'instruções: alergénios, «Boa pergunta» e lojas');
+
+  // Recusa contada pela mãe: vai para o modelo grande e o lembrete pede para a acolher, sem dicas.
+  await p.evaluate(() => { window.__tone = { tone: 'registo', about: ['brocolos'] }; window.__reply = { text: 'Ai, os brócolos. Vê se percebi bem.', meta: { mood: 'care', log: null, journal: null, remember: [] } }; });
+  r = await type('ao jantar cuspiu os brócolos todos');
+  const rq = r.api.find(b => b.stream), rctx = rq ? rq.messages[rq.messages.length - 1].content : '';
+  ok(rq && rq.model === 'claude-opus-5-5' && /acolhe a mãe primeiro/.test(rctx), 'recusa → modelo grande, com o lembrete de acolher sem dicas');
+  ok(/"unknown" a não ser que a pessoa diga/.test(rq.system[0].text) && /nunca «o seu»/.test(rq.system[0].text), 'instruções: gostos não inventados e sempre por tu');
   await p.evaluate(() => { window.__tone = { tone: 'leve', about: [] }; });
 
   // «Sim» solto, sem a nuvem ter perguntado nada: é a mãe a acompanhar a conversa; não vai para a IA.

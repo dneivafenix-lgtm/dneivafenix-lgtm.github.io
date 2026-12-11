@@ -49,7 +49,7 @@ const context = (c, text, tone) => {
   const items = fromApp(text);
   return [`Estado (quinta-feira, ${c.hour})`, 'Bebé: 8 meses. Já provou 14 alimentos diferentes.', 'Hoje: nada registado.',
     `Tom: ${tone}${c.firstWeek ? ' · primeira semana da mãe na app' : ''}.`,
-    items.length && `Da app (só como servir, nunca quando começar):\n${items.join('\n')}`, `\nA pessoa diz: ${text}`, AI.remind].filter(Boolean).join('\n');
+    items.length && `Da app (só como servir, nunca quando começar):\n${items.join('\n')}`, `\nA pessoa diz: ${text}`, AI.refuseRe.test(NV.norm(text)) ? AI.remindRefuse : AI.remind].filter(Boolean).join('\n');
 };
 const PROFILE = 'Perfil (o que já sabes e é estável):\n- A nuvem chama-se: a nuvem (a mãe ainda não te deu nome)\n- O bebé: Leonor';
 const JUDGE = {
@@ -67,7 +67,7 @@ const JUDGE = {
       const r = NV.parse(text, F.foods);
       const tone = r.mood === 'help' ? 'crise' : NV.CARE.includes(r.mood) ? 'emocional'
         : (await json(C.routerModel, AI.router, AI.routerSchema, `A mãe diz: ${text}`, 200)).tone;
-      const model = C.deep.includes(tone) || (c.firstWeek && C.deep.includes('primeira-semana')) ? C.model : C.fastModel;
+      const model = C.deep.includes(tone) || AI.refuseRe.test(NV.norm(text)) || (c.firstWeek && C.deep.includes('primeira-semana')) ? C.model : C.fastModel;
       const body = { model, max_tokens: 4000, output_config: { effort: 'low' },
         system: [{ type: 'text', text: AI.system(F.foods), cache_control: { type: 'ephemeral' } }, { type: 'text', text: PROFILE, cache_control: { type: 'ephemeral' } }],
         messages: [...history, { role: 'user', content: context(c, text, tone) }] };
