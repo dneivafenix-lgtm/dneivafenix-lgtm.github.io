@@ -183,6 +183,8 @@
     settings: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    calendar: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+    more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     photo: '<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',
     journal: '<path d="M6 4h10a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z"/><path d="M6 17a2 2 0 0 1 2-2h10M10 8h4"/>',
@@ -210,6 +212,19 @@
   const openSheet = (...kids) => {
     if (sheetOut) { const a = sheetOut; sheetOut = null; a.cancel(); sheet.style.transition = ''; sheet.style.transform = ''; }
     $('sheetBody').replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); if (!sheet.open) sheet.showModal(); $('sheetBody').scrollTop = 0;
+  };
+  // Folhas do «Hoje» (calendário, dia, «Para ti hoje», mais): refazem-se quando o ecrã se redesenha, para não ficarem com dados antigos.
+  let todaySheets = null, liveKey = '', liveMark = null;
+  const openLive = k => {
+    const kids = todaySheets && todaySheets[k] && todaySheets[k](); if (!kids) return;
+    liveKey = k; liveMark = el('span', { hidden: true }); openSheet(liveMark, kids);
+  };
+  const liveSync = keep => {
+    if (!liveMark || !liveMark.isConnected || !sheetShown()) { liveMark = null; return; }
+    const kids = keep && todaySheets && todaySheets[liveKey] ? todaySheets[liveKey]() : null;
+    if (!kids) { liveMark = null; closeSheet(); return; }
+    const top = $('sheetBody').scrollTop; liveMark = el('span', { hidden: true });
+    $('sheetBody').replaceChildren(liveMark, ...kids.flat(Infinity).filter(k => k != null && k !== false)); $('sheetBody').scrollTop = top;
   };
   const closeSheet = () => {
     if (!sheet.open || sheetOut) return;
@@ -1527,7 +1542,7 @@
         el('button', { class: 'ghost jarrow', disabled: at >= days.length - 1, 'aria-label': t().jNext, onclick: () => go(days[at + 1]) }, '›')),
       page,
       el('div', { class: 'jpages' }, el('p', { class: 'eyebrow' }, t().jPages),
-        el('div', { class: 'chips catstrip', style: 'position:static;border:0;margin-top:6px' }, [...days].reverse().map(d => el('button', { class: 'chip', 'aria-pressed': String(d === jday), onclick: () => go(d) }, d === today ? t().jToday : short(d)))),
+        el('div', { class: 'chips', style: 'margin-top:6px' }, [...days].reverse().slice(0, 8).map(d => el('button', { class: 'chip', 'aria-pressed': String(d === jday), onclick: () => go(d) }, d === today ? t().jToday : short(d)))),
         el('label', { class: 'field' }, t().jGoTo, jump)),
       written ? el('div', { class: 'card' }, el('h2', {}, t().jExportTitle), el('p', { class: 'muted' }, t().jExportHint),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary withtag', onclick: gate('journalBook', () => { tab = 'jbook'; render(); window.scrollTo(0, 0); }) }, t().jExportOpen, gtag('journalBook')))) : null
@@ -1727,6 +1742,7 @@
   const setMood = (node, mood, ms) => {
     if (!node) return;
     node.dataset.mood = mood; delete node.dataset.wait; clearTimeout(node.moodT); clearTimeout(node.talkT); clearInterval(node.ampT); node.gen = (node.gen || 0) + 1;
+    nvVoice(node, false);
     // A falar, o corpo todo acompanha a voz: pequenos impulsos irregulares, como sílabas.
     if (mood === 'talk' && !NV_CALM) node.ampT = setInterval(() => node.style.setProperty('--amp', (Math.random() ** 1.6).toFixed(2)), 110);
     else node.style.removeProperty('--amp');
@@ -1748,26 +1764,109 @@
     s.classList.remove(...NV_GESTS.map(x => 'g-' + x)); void s.offsetWidth; s.classList.add('g-' + g);
     clearTimeout(s.gT); s.gT = setTimeout(() => s.classList.remove('g-' + g), 1500);
   };
+  // ---------- Movimento vivo: molas ----------
+  // Cada nuvem no ecrã tem um pequeno corpo com molas: achatar/esticar (s), inclinação (tilt), posição (px, py), olhar
+  // (ex, ey) e voz (amp). Os gestos dão um alvo ou um empurrão e a mola faz o resto, com inércia e assentamento.
+  // Um único requestAnimationFrame para todas; só corre enquanto alguma mola se mexe (ou a nuvem fala) e pára sozinho,
+  // também quando o separador fica escondido ou a nuvem sai do ecrã. Só mexe em transform e em variáveis de transform.
+  // Com «reduzir movimento» nada disto liga.
+  const NV_SPR = { s: [300, 13, .0006], tilt: [130, 8, .02], px: [210, 15, .05], py: [150, 12, .05], ex: [200, 25, .01], ey: [200, 25, .01], amp: [420, 34, .004] }; // rigidez, atrito, repouso
+  const NV_ENV = window.DiaryNuvemEnv || { step: .05, clips: {} };
+  const nvBodies = new Map();
+  let nvRaf = 0, nvLastT = 0;
+  const nvZero = () => ({ s: 0, tilt: 0, px: 0, py: 0, ex: 0, ey: 0, amp: 0 });
+  const nvBody = node => {
+    let b = nvBodies.get(node);
+    if (!b) { b = { x: nvZero(), v: nvZero(), to: nvZero(), lean: 0, voice: false, mouthT: 0 }; nvBodies.set(node, b); node.classList.add('live'); }
+    return b;
+  };
+  const nvTick = now => {
+    nvRaf = 0;
+    const dt = Math.min(.032, nvLastT ? (now - nvLastT) / 1000 : .016); nvLastT = now;
+    let busy = false;
+    for (const [node, b] of nvBodies) {
+      if (!node.isConnected) { nvBodies.delete(node); continue; }
+      let moving = b.voice;
+      if (b.voice) {
+        // A voz: o volume da gravação que está a tocar, lido de nuvem-env.js pelo tempo do áudio.
+        const id = nvAudio && !nvAudio.paused && (String(nvAudio.src).match(/([^/]+)\.mp3/) || [])[1], env = id && NV_ENV.clips[id];
+        const lvl = env ? (+env[Math.floor(nvAudio.currentTime / NV_ENV.step)] || 0) / 9 : 0;
+        b.to.amp = lvl;
+        if (now > b.mouthT) { node.style.setProperty('--mouth', lvl > .28 ? '1' : '0'); b.mouthT = now + 70; } // a boca não troca mais depressa do que 70 ms
+      }
+      for (const k in NV_SPR) {
+        const [K, C, rest] = NV_SPR[k], to = k === 'tilt' ? b.to.tilt + b.lean : b.to[k];
+        b.v[k] += ((to - b.x[k]) * K - b.v[k] * C) * dt; b.x[k] += b.v[k] * dt;
+        if (Math.abs(b.v[k]) > rest * 20 || Math.abs(to - b.x[k]) > rest) moving = true; else { b.x[k] = to; b.v[k] = 0; }
+      }
+      const x = b.x, s = Math.max(-.3, Math.min(.3, x.s)), a = node.classList.contains('clipping') ? x.amp : 0; // no clipe «falar» é o corpo todo que acompanha a voz
+      node.style.transform = `translate(${x.px.toFixed(2)}px,${(x.py - a * 3).toFixed(2)}px) rotate(${x.tilt.toFixed(2)}deg) scale(${(1 + s + a * .02).toFixed(4)},${(1 - s - a * .02).toFixed(4)})`;
+      node.style.setProperty('--ex', x.ex.toFixed(2) + '%'); node.style.setProperty('--ey', x.ey.toFixed(2) + '%');
+      if (b.voice) node.style.setProperty('--amp', x.amp.toFixed(3));
+      if (moving) busy = true;
+    }
+    if (busy && !document.hidden) nvRaf = requestAnimationFrame(nvTick); else nvLastT = 0;
+  };
+  const nvRun = () => { if (!nvRaf && !NV_CALM && !document.hidden && nvBodies.size) nvRaf = requestAnimationFrame(nvTick); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) nvRun(); });
+  // Alvo (to) e empurrão (kick, em velocidade) para as molas de uma nuvem.
+  const nvAim = (node, to, kick) => {
+    if (!node || NV_CALM) return;
+    const b = nvBody(node);
+    if (to) Object.assign(b.to, to);
+    if (kick) for (const k in kick) b.v[k] += kick[k];
+    nvRun();
+  };
+  // Saltinho com molas: encolhe-se (antecipação), salta e assenta com um achatar pequeno.
+  const nvHop = (node, power = 1) => {
+    if (!node || NV_CALM) return;
+    nvAim(node, { s: .09 });
+    setTimeout(() => nvAim(node, { s: 0 }, { py: -560 * power, s: -3.2 }), 110);
+    setTimeout(() => nvAim(node, null, { s: 2.4 }), 520);
+  };
+  // A gravação começou a tocar para esta nuvem: a boca e o corpo passam a seguir o volume (em vez do ritmo ao acaso).
+  const nvVoice = (node, on) => {
+    if (!node || NV_CALM) return;
+    const b = nvBody(node);
+    if (on === b.voice) return;
+    b.voice = on; node.classList.toggle('env', on);
+    if (on) { clearInterval(node.ampT); nvRun(); } else { b.to.amp = 0; node.style.removeProperty('--mouth'); nvRun(); }
+  };
   let nvLookT = 0, nvLookRaf = 0;
   const nvLook = (x, y) => {
     document.querySelectorAll('.nvchar').forEach(c => {
       const r = c.getBoundingClientRect(); if (!r.width) return;
-      if (x == null) { c.style.removeProperty('--ex'); c.style.removeProperty('--ey'); return; }
+      if (x == null) { nvAim(c, { ex: 0, ey: 0 }); return; }
       const dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height * .45), d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
-      c.style.setProperty('--ex', (dx / d * k * 4).toFixed(2) + '%'); c.style.setProperty('--ey', (dy / d * k * 6).toFixed(2) + '%');
+      nvAim(c, { ex: dx / d * k * 4, ey: dy / d * k * 6 });
     });
   };
+  const nvLookAt = (x, y, ms) => { nvLook(x, y); clearTimeout(nvLookT); nvLookT = setTimeout(() => nvLook(null), ms); };
   if (!NV_CALM) {
     const follow = e => {
       if (nvLookRaf) return;
-      nvLookRaf = requestAnimationFrame(() => { nvLookRaf = 0; nvLook(e.clientX, e.clientY); clearTimeout(nvLookT); nvLookT = setTimeout(() => nvLook(null), 2200); });
+      nvLookRaf = requestAnimationFrame(() => { nvLookRaf = 0; nvLookAt(e.clientX, e.clientY, 2200); });
     };
     document.addEventListener('pointerdown', e => {
       follow(e);
-      const hit = e.target.closest && e.target.closest('.nvdock, .nvbig');
-      if (hit) nvGesture(hit.querySelector('.nvchar'), 'squish');
+      const hit = e.target.closest && e.target.closest('.nvdock, .skynv');
+      if (hit) nvAim(hit.querySelector('.nvchar'), null, { s: 3.4 }); // achata-se ao toque e volta com um balanço (a nuvem grande tem os gestos dela)
     }, { passive: true });
     document.addEventListener('pointermove', follow, { passive: true });
+    // Ao deslizar a página, olha para onde o ecrã vai.
+    let lastY = scrollY, scrollRaf = 0;
+    addEventListener('scroll', () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; const dy = scrollY - lastY; lastY = scrollY; if (Math.abs(dy) > 6) nvLookAt(innerWidth / 2, dy > 0 ? innerHeight * 1.4 : -innerHeight * .4, 700); });
+    }, { passive: true });
+    // Pestanejar com ritmo variado (2,4 a 6,2 s), às vezes duas vezes seguidas, como quem está mesmo a olhar.
+    const blink = () => {
+      setTimeout(blink, 2400 + Math.random() * 3800);
+      if (document.hidden) return;
+      const all = document.querySelectorAll('.nvchar'), shut = () => { all.forEach(c => c.classList.add('blink')); setTimeout(() => all.forEach(c => c.classList.remove('blink')), 120); };
+      shut(); if (Math.random() < .22) setTimeout(shut, 280);
+    };
+    setTimeout(blink, 2000);
     // Gestos sozinha, de 9 em 9 a 18 em 18 segundos, só quando está parada (não a falar nem a ouvir).
     const idle = () => {
       setTimeout(idle, 9000 + Math.random() * 9000);
@@ -1780,12 +1879,105 @@
         const g = ['wiggle', 'hop', 'spin', 'peek', 'look', 'look'][Math.floor(Math.random() * 6)];
         if (g !== 'look') return nvGesture(c, g);
         const r = c.getBoundingClientRect();
-        nvLook(r.left + r.width / 2 + (Math.random() - .5) * 400, r.top + (Math.random() - .3) * 300);
-        clearTimeout(nvLookT); nvLookT = setTimeout(() => nvLook(null), 1600);
+        nvLookAt(r.left + r.width / 2 + (Math.random() - .5) * 400, r.top + (Math.random() - .3) * 300, 1600);
       });
     };
     setTimeout(idle, 6000);
   }
+  // Toque com sítio, na nuvem grande. Reconhece: festa na cabeça («pat»), festas contínuas de um lado para o outro («pet»:
+  // derrete-se), dedo parado na barriga («tickle»: riso), dois toques («double»: saltinho) e deslizar rápido («flick»:
+  // cambalhota). Enquanto o dedo está nela, achata-se e segue-o com atraso; ao largar, volta com balanço.
+  // Um toque simples continua a ser «falar». O último gesto fica em char.dataset.touch. Devolve eat(): se o toque foi um
+  // gesto, o clique que vem a seguir não deve começar a ouvir.
+  const nvTouch = (btn, char, { blocked, onGesture }) => {
+    let d = null, eaten = false, lastTap = 0, holdT = 0;
+    if (NV_CALM) return () => false;
+    const zone = y => { const r = char.getBoundingClientRect(), k = (y - r.top) / (r.height || 1); return k < .42 ? 'head' : k > .5 ? 'belly' : 'face'; };
+    const did = g => { char.dataset.touch = g; if (d) d.did = g; if (onGesture) onGesture(g); };
+    btn.addEventListener('pointerdown', e => {
+      if (blocked()) return;
+      d = { x: e.clientX, y: e.clientY, t: performance.now(), lx: e.clientX, lt: performance.now(), dir: 0, seg: 0, turns: 0, travel: 0, moved: false, zone: zone(e.clientY), did: '' };
+      try { btn.setPointerCapture(e.pointerId); } catch { /* sem captura */ }
+      nvAim(char, { s: .08 });
+      clearTimeout(holdT);
+      // Dedo parado na barriga: cócegas.
+      if (d.zone === 'belly') holdT = setTimeout(() => {
+        if (!d || d.moved || d.did) return;
+        did('tickle'); char.dataset.joy = 'rir'; setMood(char, 'happy', 1900);
+        [0, 140, 280, 420].forEach((ms, i) => setTimeout(() => nvAim(char, null, { tilt: i % 2 ? -150 : 150, s: 1.6 }), ms));
+      }, 380);
+    });
+    btn.addEventListener('pointermove', e => {
+      if (!d) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y, now = performance.now(), step = e.clientX - d.lx;
+      if (!d.moved && Math.hypot(dx, dy) < 8) return;
+      d.moved = true; clearTimeout(holdT);
+      d.travel += Math.abs(step);
+      const dir = Math.sign(step);
+      if (dir && dir !== d.dir) { if (d.dir && d.seg > 14) d.turns++; d.dir = dir; d.seg = 0; }
+      d.seg += Math.abs(step);
+      const vx = now > d.lt ? step / (now - d.lt) : 0; d.lx = e.clientX; d.lt = now;
+      // Segue o dedo com atraso (a mola) e inclina-se para o lado para onde é puxada.
+      const lim = (v, m) => Math.max(-m, Math.min(m, v));
+      nvAim(char, { px: lim(dx * .32, 34), py: lim(dy * .32, 26), tilt: lim(vx * 9 + dx * .05, 14) });
+      // Vai-e-vem: festas. Derrete-se (mais baixa e larga) e fica com a cara de carinho.
+      if (d.did !== 'pet' && d.turns >= 2 && d.travel > 90) { did('pet'); setMood(char, 'care', 2600); }
+      if (d.did === 'pet') { nvAim(char, { s: .07 }); clearTimeout(char.moodT); }
+    });
+    btn.addEventListener('dragstart', e => e.preventDefault()); // (no computador, arrastar com o rato não «pega» na imagem)
+    const up = e => {
+      if (!d) return;
+      clearTimeout(holdT);
+      const now = performance.now(), dx = e.clientX - d.x, dy = e.clientY - d.y, dist = Math.hypot(dx, dy), ms = now - d.t;
+      if (e.type === 'pointerup' && !d.did) {
+        if (d.moved && ms < 380 && dist > 70 && dist / ms > .7) {
+          // Deslizar rápido: cambalhota (o clipe, se já estiver no telemóvel; senão, uma voltinha).
+          did('flick');
+          if (!nvClip(char, 'cambalhota', () => nvClipMood(char, char.dataset.mood))) nvGesture(char, 'spin');
+        } else if (d.moved && d.zone === 'head') {
+          did('pat'); setMood(char, 'happy', 1500); nvAim(char, null, { s: 2.2 });
+        } else if (!d.moved && ms < 380) {
+          if (now - lastTap < 340) { did('double'); nvHop(char); lastTap = 0; } else lastTap = now;
+        }
+      }
+      if (d.did === 'pet') setMood(char, 'care', 1800);
+      eaten = !!d.did && d.did !== 'double';
+      // Largar: volta ao sítio com balanço (a inclinação e a posição oscilam um pouco antes de assentar).
+      nvAim(char, { s: 0, px: 0, py: 0, tilt: 0 }, d.did === 'double' ? null : { s: -2.6 });
+      d = null;
+    };
+    btn.addEventListener('pointerup', up); btn.addEventListener('pointercancel', up);
+    return () => { const v = eaten; eaten = false; return v; };
+  };
+  // O telemóvel: inclinar faz a nuvem inclinar-se (como se pendesse de um fio); abanar deixa-a tonta. Só com a nuvem
+  // grande aberta. No iPhone é preciso autorização, pedida uma única vez e só depois de um gesto da mãe (dois toques).
+  const MOTION_KEY = 'pn-nuvem-motion';
+  const nvMotion = char => {
+    if (NV_CALM || !window.DeviceOrientationEvent) return { ask() {}, stop() {} };
+    let on = false, dizzyAt = 0;
+    const tilt = e => { if (e.gamma == null) return; const b = nvBody(char), lean = Math.max(-12, Math.min(12, -e.gamma * .3)); if (Math.abs(lean - b.lean) > .4) { b.lean = lean; nvRun(); } };
+    const shake = e => {
+      const a = e.acceleration; if (!a || a.x == null) return;
+      const now = Date.now();
+      if (Math.hypot(a.x, a.y, a.z) < 17 || now - dizzyAt < 3000) return;
+      dizzyAt = now; char.dataset.touch = 'dizzy';
+      // Tonta: balança muito e os olhos andam à roda um bocadinho.
+      nvAim(char, null, { tilt: 420, s: 2 });
+      const r = char.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * .45;
+      [0, 1, 2, 3, 4, 5, 6, 7].forEach(i => setTimeout(() => { if (char.isConnected) nvLookAt(cx + Math.cos(i * 1.57) * 300, cy + Math.sin(i * 1.57) * 300, 400); }, i * 170));
+    };
+    const start = () => { if (on) return; on = true; addEventListener('deviceorientation', tilt); addEventListener('devicemotion', shake); };
+    const needsAsk = typeof DeviceOrientationEvent.requestPermission === 'function';
+    if (!needsAsk || lsGet(MOTION_KEY) === 'granted') start();
+    return {
+      ask() {
+        if (on || !needsAsk || lsGet(MOTION_KEY)) return;
+        lsSet(MOTION_KEY, 'asked');
+        try { DeviceOrientationEvent.requestPermission().then(r => { lsSet(MOTION_KEY, r); if (r === 'granted') start(); }).catch(() => {}); } catch { /* sem sensores */ }
+      },
+      stop() { if (on) { removeEventListener('deviceorientation', tilt); removeEventListener('devicemotion', shake); on = false; } }
+    };
+  };
   // Fala: põe o boneco a mexer a boca enquanto fala (com voz, até acabar; sem voz, pelo tamanho da frase).
   // Voz: a do próprio telemóvel. Para soar calma e não a robô, escolhe a melhor voz portuguesa instalada (as
   // «melhoradas» ou «naturais» primeiro), fala devagar, num tom suave, e frase a frase, com uma pausa entre elas.
@@ -1848,7 +2040,8 @@
     const ids = clips || (NV.clip(text) ? [NV.clip(text)] : null);
     if (ids && ids.length) {
       let tries = 0;
-      const go = () => { try { playClips(ids, done, () => { if (node.gen !== gen) return; if (++tries < 2) setTimeout(() => { if (node.gen === gen) go(); }, 250); else quiet(); }); } catch { quiet(); } };
+      nvVoice(node, true);
+      const go = () => { try { playClips(ids, done, () => { if (node.gen !== gen) return; if (++tries < 2) setTimeout(() => { if (node.gen === gen) go(); }, 250); else { nvVoice(node, false); quiet(); } }); } catch { nvVoice(node, false); quiet(); } };
       go(); return;
     }
     tts();
@@ -1884,7 +2077,7 @@
     const when = n => n === 1 ? 'Ontem' : n === 2 ? 'Anteontem' : 'No outro dia';
     for (const n of [1, 2, 3]) {
       const mood = (m.moods || {})[ago(n)];
-      if (NV_FEEL[mood] || mood === 'proud') return { text: NV.PHRASES.recall[mood] };
+      if (NV_FEEL[mood] || mood === 'proud' || (mood === 'ok' && NV.clip(NV.PHRASES.recall.ok))) return { text: NV.PHRASES.recall[mood] }; // «estavas bem» só quando tiver gravação
     }
     const baby = state.baby.name || 'o bebé';
     const recent = state.log.filter(e => e.date >= ago(3) && e.date < today).sort((a, b) => b.date.localeCompare(a.date));
@@ -1983,7 +2176,7 @@
   };
 
   // A nuvem solta: fica num canto em todos os ecrãs, arrasta-se com o dedo e salta quando se regista uma refeição.
-  let dock = null, peekNode = null, lastLogCount = -1;
+  let dock = null, peekNode = null, lastLogCount = -1, lastKinds = 0;
   const dockPos = () => { try { return JSON.parse(localStorage.getItem('pn-nuvem-pos')) || {}; } catch { return {}; } };
   const placeDock = () => {
     const p = dockPos(), side = p.side === 'r' ? 'r' : 'l', y = Math.max(0, +p.y || 0);
@@ -2001,13 +2194,15 @@
       moved = true; dock.classList.add('drag'); hidePeek(); nvRest();
       const vx = e.clientX - (dock.lastX ?? e.clientX); dock.lastX = e.clientX;
       const now = performance.now(); if (dock.lastT && now > dock.lastT) dock.vx = vx / (now - dock.lastT); dock.lastT = now;
-      dock.firstChild.style.setProperty('--tilt', Math.max(-16, Math.min(16, vx * 1.6)).toFixed(1) + 'deg');
+      if (NV_CALM) dock.firstChild.style.setProperty('--tilt', Math.max(-16, Math.min(16, vx * 1.6)).toFixed(1) + 'deg');
+      else nvAim(dock.firstChild, { tilt: Math.max(-20, Math.min(20, vx * 2)), s: -.04 }); // inclina-se para onde vai, um nadinha esticada
       dock.style.right = ''; dock.style.left = Math.min(innerWidth - start.width, Math.max(0, start.left + dx)) + 'px';
       dock.style.top = Math.min(innerHeight - start.height, Math.max(60, start.top + dy)) + 'px'; dock.style.bottom = 'auto';
     });
     const end = e => {
       if (!start) return;
       const r = dock.getBoundingClientRect(); start = null; dock.classList.remove('drag'); dock.lastX = null; dock.firstChild.style.removeProperty('--tilt');
+      nvAim(dock.firstChild, { tilt: 0, s: 0 }, moved ? { tilt: (dock.vx || 0) * 90, s: 2.6 } : null); // largada: balança e assenta
       dock.style.top = ''; dock.style.bottom = '';
       if (moved) {
         const tabsH = ($('tabs').getBoundingClientRect().height || 0);
@@ -2040,11 +2235,63 @@
     setTimeout(() => { if (dock) { nvRest(); nvGesture(dock.firstChild, 'hop'); } }, 7000 + Math.random() * 6000);
   };
   const hidePeek = () => { if (peekNode) { peekNode.remove(); peekNode = null; } };
+  // Visual 2.0: topo do «Hoje» sobre o céu. A nuvem e a frase do dia ficam em destaque (só onde a nuvem existe: em português),
+  // com o dia num relance (alimentos de hoje, novos, próximo marco) e o registo à mão. Enquanto este topo está à vista,
+  // a nuvem do canto esconde-se (classe «skyon» no body), para não haver duas nuvens no ecrã. O registo faz-se nos mosaicos das refeições e no botão redondo.
+  const skyHero = (hello, { foods, fresh, isToday, back, add }) => {
+    const on = nuvemOn() && state.onboarded && isToday;
+    const dayNum = Math.floor(parse(todayIso()).getTime() / 864e5);
+    const next = CFG.milestones.find(m => m > new Set(state.log.map(e => e.food)).size);
+    let nv = null;
+    if (on) {
+      const art = nuvemArt(); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
+      nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => openStage() }, art);
+    }
+    // Pergunta do dia (uma vez por dia, fora da noite): três respostas de um toque. A nuvem guarda a resposta em pn-nuvem-me
+    // e lembra-se dela no dia seguinte, aqui («Ontem estavas cansada. E hoje?») e ao abrir (nvRecall). Depois de responder,
+    // e à noite, fica a frase do dia. Tocar no balão abre a nuvem em grande.
+    const sayBox = () => {
+      const C = NV.PHRASES.checkin, m = nvMe(), today = todayIso();
+      const open = e => { if (!e.target.closest('button')) openStage(); };
+      if (m.checkin === today || nightNow() || !lsGet('pn-nuvem-intro'))
+        return el('p', { class: 'skysay', onclick: open }, NV.pick(NV.PHRASES.daily, dayNum));
+      const y = iso((d => (d.setDate(d.getDate() - 1), d))(parse(today)));
+      const text = el('p', {}, (m.checkin === y && C.again[(m.moods || {})[y]]) || C.ask);
+      const box = el('div', { class: 'skysay skyask', onclick: open }, text);
+      const answer = mood => {
+        nvMark(mood);
+        const n = nvMe(); n.checkin = today; n.moods = n.moods || {}; if (n.moods[today] !== 'help') n.moods[today] = mood; nvMeSave(n);
+        box.classList.remove('skyask'); box.replaceChildren(el('p', {}, C.reply[mood]));
+        if (nv) speak(nv.firstChild, C.reply[mood], mood === 'ok' ? 'happy' : 'care');
+      };
+      box.append(el('div', { class: 'ciopts', role: 'group', 'aria-label': C.ask }, C.opts.map(([mood, label]) => el('button', { onclick: () => answer(mood) }, label))));
+      return box;
+    };
+    const hero = el('section', { class: 'sky' + (on ? ' hasnv' : '') + (isToday ? '' : ' past') },
+      el('div', { class: 'skytop' }, hello, nv),
+      on ? sayBox() : null,
+      el('div', { class: 'glance' },
+        el('div', { class: 'gchips' },
+          el('span', {}, t().sumFoods(foods)),
+          fresh ? el('span', { class: 'new' }, t().sumNew(fresh)) : null,
+          isToday && next ? el('span', {}, t().nextMilestone(next)) : null),
+        isToday ? el('button', { class: 'skyadd', onclick: add }, icon('plus', 16), t().add)
+          : el('button', { onclick: back }, '‹ ' + t().today)));
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(es => {
+        const seen = hero.isConnected && es[es.length - 1].intersectionRatio > .45;
+        document.body.classList.toggle('skyon', seen && on);
+        if (!hero.isConnected) io.disconnect();
+      }, { threshold: [0, .45, 1] });
+      io.observe(hero);
+    }
+    return hero;
+  };
   // Uma vez por dia, a nuvem aparece com uma frase de incentivo.
   const maybePeek = () => {
     const today = todayIso();
     let seen = ''; try { seen = localStorage.getItem('pn-nuvem-peek') || ''; } catch { /* sem armazenamento */ }
-    if (seen === today || tab !== 'today' || nightNow()) return;
+    if (seen === today || tab !== 'today' || nightNow() || document.querySelector('.skysay')) return; // no topo do «Hoje» a frase do dia já está à vista
     try { localStorage.setItem('pn-nuvem-peek', today); } catch { /* só não fica lembrado */ }
     const dayNum = Math.floor(parse(today).getTime() / 864e5);
     setTimeout(() => {
@@ -2060,9 +2307,16 @@
     if (!on) { if (dock) { dock.remove(); dock = null; } hidePeek(); return; }
     if (!dock) makeDock();
     const n = state.log.length;
-    if (lastLogCount >= 0 && n > lastLogCount) { setMood(dock.firstChild, 'happy', 2200); }
+    const kinds = new Set(state.log.map(e => e.food)).size;
+    if (lastLogCount >= 0 && n > lastLogCount) {
+      setMood(dock.firstChild, 'happy', 2200);
+      // Alimento novo: fica entusiasmada (dois saltinhos) e olha para o céu, onde nasce a estrela.
+      const hero = document.querySelector('.skynv .nvchar');
+      if (kinds > lastKinds) for (const c of [dock.firstChild, hero]) if (c) { if (c === hero) setMood(c, 'happy', 2400); nvHop(c, 1); setTimeout(() => nvHop(c, .7), 700); }
+      if (kinds > lastKinds && hero) { const r = hero.getBoundingClientRect(); nvLookAt(r.left - 120, r.top - 60, 2200); }
+    }
     else if (dock.firstChild.dataset.mood !== 'happy') setMood(dock.firstChild, nightNow() ? 'sleep' : 'idle');
-    lastLogCount = n;
+    lastLogCount = n; lastKinds = kinds;
     // Primeira vez: a nuvem apresenta-se sozinha (uma vez por telemóvel), no ecrã Hoje.
     if (!lsGet('pn-nuvem-intro') && tab === 'today' && !document.querySelector('.nvstage') && !sheetShown()) {
       lsSet('pn-nuvem-intro', '1'); setTimeout(() => { if (dock && !document.querySelector('.nvstage') && !sheetShown()) openStage({ intro: true }); }, 900);
@@ -2201,7 +2455,18 @@
       const acts = id === 'sing' || id === 'cry' ? [breathBtn()] : id === 'can' && /ajuda/.test(s) ? [helpBtns()] : null; // «preciso de ajuda»: os botões do SNS 24 e do 112 ficam à mão
       say(hit ? c.say[hit[1]] : pickNew(c.say), c.mood, acts);
     };
+    // Tira-dúvidas: a nuvem não responde à dúvida; leva à ficha do alimento ou ao guia da app. Saúde é com o pediatra.
+    const doubtReply = d => {
+      const D = NV.PHRASES.doubt, guides = (window.DiaryGuides || {}).pt || [];
+      const gBtn = id => { const g = guides.find(x => x.id === id); return g ? el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title)) : null; };
+      const food = d.kind === 'food' && F.byId.get(d.food);
+      if (d.kind === 'health') { char.dataset.joy = 'abracar'; say(D.health, 'care', [gBtn(d.guide), helpBtns()].filter(Boolean)); }
+      else if (food) { char.dataset.joy = 'pensar'; say(D.food, 'idle', [el('button', { class: 'ghost small', onclick: () => openFoodDetail(food) }, t().nvReadGuide(fname(food)))]); }
+      else if (d.kind === 'guide' && gBtn(d.guide)) { char.dataset.joy = 'pensar'; say(D.guide, 'idle', [gBtn(d.guide)]); }
+      else { char.dataset.joy = 'pensar'; say(D.unknown, 'idle', [el('button', { class: 'ghost small', onclick: () => { closeStage(); tab = 'guides'; render(); window.scrollTo(0, 0); } }, t().guidesTitle)]); }
+    };
     const localReply = r => {
+      if (r.doubt) { doubtReply(r.doubt); return; }
       if (r.journal && r.mood !== 'help') { journalCard(r.journal, true); return; }
       if (r.chat && r.chatFirst && r.mood !== 'help' && !r.items.length) { chatReply(r.chat); return; }
       if (r.mood === 'help') say(NV.PHRASES.help, 'care', [helpBtns()]);
@@ -2236,6 +2501,7 @@
       const named = text.match(NAME_RE);
       if (named && cleanName(named[1])) { closePanel(); setName(cleanName(named[1])); return; }
       const r = NV.parse(text, F.foods);
+      if (!pending) r.doubt = NV.doubt(text, F.foods, r);
       if (r.mood) nvMark(r.mood);
       if (pending && !r.journal && !r.items.length && (r.yes || r.no)) {
         if (r.yes) pending.save(); else { closePanel(); char.dataset.joy = 'nao'; say(NV.PHRASES.notSaved, 'idle'); }
@@ -2266,7 +2532,7 @@
         hush(); if (aiNote.dataset.cut) { aiNote.textContent = ''; delete aiNote.dataset.cut; }
         rec = new SR();
         rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-        rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; };
+        rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; nvAim(char, null, { s: -1.4, tilt: -40 }); }; // cada bocadinho que ouve: inclina-se e estica-se para a mãe
         rec.onerror = e => { failed = true; byVoice = false; if (!auto) say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
         rec.onend = () => {
           listening = false; micBtn.classList.remove('on'); micLabel.textContent = t().nvListen;
@@ -2326,7 +2592,7 @@
       stage.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.6)' }], { duration: 200, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' })
         .finished.then(() => stage.close()).catch(() => stage.close());
     };
-    stage.addEventListener('close', () => { stop(); stopBreath(); if (nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice); stage.remove(); nuvemSync(); });
+    stage.addEventListener('close', () => { stop(); stopBreath(); motion.stop(); if (nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice); stage.remove(); nuvemSync(); });
     stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
     // Nome da nuvem: dado pela mãe (por voz, «chama-te…», ou no botão do nome). Aparece por cima da nuvem.
     const nameTag = el('p', { class: 'nvname' }, nvName());
@@ -2346,7 +2612,13 @@
       panel.classList.add('up'); setTimeout(() => input.focus(), 250);
     };
     const nameBtn = el('button', { class: 'nvround nvnamebtn', 'aria-label': t().nvNameTitle, onclick: nameCard }, '✎');
-    const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
+    let asleep = false; // primeira vez: a nuvem dorme até a mãe a acordar com o dedo (ver wakeGate)
+    const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: e => { if (!asleep && !touched()) listen(e); } }, char);
+    const motion = nvMotion(char);
+    // Dois toques: saltinho (pára de ouvir, se o primeiro toque a pôs a ouvir) e, no iPhone, o pedido para sentir o telemóvel.
+    const touched = nvTouch(bigBtn, char, { blocked: () => asleep, onGesture: g => { if (g === 'double') { byVoice = false; stop(); motion.ask(); } } });
+    // Quando a mãe escreve, a nuvem olha para o texto.
+    typeInput.addEventListener('input', () => { const r = typeInput.getBoundingClientRect(); nvLookAt(r.left + Math.min(r.width - 20, 24 + typeInput.value.length * 7), r.top + r.height / 2, 1400); });
     stage.append(el('div', { class: 'nvsky' },
       el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, voiceBtn, nameBtn, nuvemTest ? aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
       el('div', { class: 'nvscene' }, bubble, el('div', { class: 'nvwho' }, nameTag, bigBtn), heard, aiNote),
@@ -2378,9 +2650,38 @@
         i < steps.length - 1 ? el('button', { class: 'ghost', onclick: end }, t().nvSkip) : null,
         el('button', { class: 'primary', onclick: () => i < steps.length - 1 ? step(i + 1) : end() }, i < steps.length - 1 ? t().nvNext : t().nvStart),
         el('p', { class: 'fine nvsteps' }, `${i + 1} / ${steps.length}`))]);
-      heard.textContent = ''; step(0);
+      heard.textContent = '';
+      // «Carregar e manter»: a nuvem está a dormir; a mãe mantém o dedo nela (ou usa o botão, ou Enter) e ela acorda e apresenta-se.
+      const W = NV.PHRASES.wake, HOLD = 1100;
+      const hint = el('p', { class: 'nvwake', 'aria-live': 'polite' }, W.hint);
+      const ring = el('span', { class: 'nvring', 'aria-hidden': 'true' });
+      ring.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><ellipse cx="50" cy="50" rx="48" ry="48" pathLength="100"/></svg>';
+      let timer = 0;
+      const wake = () => {
+        if (!asleep) return;
+        asleep = false; clearTimeout(timer); bigBtn.classList.remove('holding'); box.remove(); ring.remove(); stage.classList.remove('asleep');
+        bigBtn.setAttribute('aria-label', t().nvListen);
+        try { if (navigator.vibrate) navigator.vibrate(20); } catch { /* sem vibração */ }
+        const played = !NV_CALM && nvClip(char, 'acordar');
+        if (!played) setMood(char, 'happy', 1200);
+        setTimeout(() => { if (stage.open) step(0); }, played ? 1500 : 500);
+      };
+      const box = el('div', { class: 'nvwakebox' }, hint, el('button', { class: 'linkish nvwakebtn', onclick: wake }, W.button));
+      asleep = true; stage.classList.add('asleep'); setMood(char, 'sleep'); nvAnimFetch('acordar');
+      bigBtn.setAttribute('aria-label', W.button); bigBtn.append(ring);
+      stage.querySelector('.nvscene').append(box);
+      bigBtn.addEventListener('pointerdown', e => { if (!asleep) return; e.preventDefault(); bigBtn.classList.add('holding'); clearTimeout(timer); timer = setTimeout(wake, HOLD); });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) bigBtn.addEventListener(ev, () => {
+        if (!asleep || !bigBtn.classList.contains('holding')) return;
+        clearTimeout(timer); bigBtn.classList.remove('holding'); hint.textContent = W.more;
+      });
+      bigBtn.addEventListener('keydown', e => { if (asleep && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); wake(); } });
+      bigBtn.addEventListener('contextmenu', e => { if (asleep) e.preventDefault(); });
     } else if (!nightNow()) {
       // Acena antes de falar. Na primeira vez o clipe ainda não está no telemóvel: espera por ele até 1,5 s.
+      // De manhã (6h–11h), na primeira vez do dia, espreguiça-se antes de cumprimentar.
+      const am = new Date().getHours() < 11 && lsGet('pn-nuvem-am') !== todayIso();
+      if (am && !NV_CALM) { lsSet('pn-nuvem-am', todayIso()); nvGesture(char, 'yawn'); nvAim(char, { s: -.12 }); setTimeout(() => nvAim(char, { s: 0 }), 650); }
       const wave = () => { if (!stage.open) return; if (nvClip(char, 'acenar')) { heard.textContent = t().nvHint; setTimeout(() => { if (stage.open) greet(); }, 1300); } else greet(); };
       if (nvAnimBlobs.acenar || NV_CALM) wave();
       else { let went = false; const go = () => { if (!went) { went = true; wave(); } }; nvAnimFetch('acenar').then(go); setTimeout(go, 1500); }
@@ -2419,22 +2720,34 @@
     return { from, end, count: inWeek.length, days: new Set(inWeek.map(e => e.date)).size, newFoods, fav: favId ? F.byId.get(favId[0]) : null,
       allergens: [...new Set(newFoods.filter(f => f.allergen).map(f => f.allergen))], marcos: CFG.milestones.filter(m => m > before && m <= after) };
   };
+  const weekTone = w => {
+    const moods = nvMe().moods || {};
+    if (Object.entries(moods).some(([d, m]) => d >= w.from && d <= w.end && (NV_FEEL[m] || m === 'help'))) return 'pesada';
+    return w.days >= 5 ? 'dias' : w.newFoods.length ? 'novos' : w.count >= 3 ? 'repetir' : 'calma';
+  };
   const weekRange = w => `${fmtDate(w.from, { day: 'numeric', month: 'short' })} – ${fmtDate(w.end, { day: 'numeric', month: 'short' })}`;
   const openWeek = end => {
     const w = weekSummary(end), name = state.baby.name;
     try { localStorage.setItem(WEEK_SEEN, end); } catch { /* nada */ }
-    const phrases = t().weekPhrases, phrase = w.newFoods.length ? phrases[parse(end).getDate() % phrases.length] : t().weekRepeat;
+    const phrases = t().weekPhrases;
+    // Em português é a nuvem que conta a semana: uma observação sobre a mãe, só com factos (dias pesados que ela lhe contou,
+    // dias com registos, sabores novos). Diz-a em voz alta quando a folha abre (se tiver gravação e o som estiver ligado).
+    const told = nuvemOn() && w.count ? NV.PHRASES.week[weekTone(w)] : '';
+    const phrase = told || (w.newFoods.length ? phrases[parse(end).getDate() % phrases.length] : t().weekRepeat);
     const art = nuvemArt(); art.dataset.mood = 'happy';
-    openSheet(sheetHead('', name ? t().weekOf(name) : t().weekTitle), el('p', { class: 'muted' }, weekRange(w)),
+    if (told) setTimeout(() => { if (art.isConnected) speak(art, told, 'happy'); }, 600);
+    const nvBox = el('div', { class: 'weeknv' + (told ? ' told' : '') }, el('span', { class: 'weeknvart', 'aria-hidden': 'true' }, art), el('p', {}, phrase));
+    openSheet(sheetHead('', name ? t().weekOf(name) : t().weekTitle), el('p', { class: 'muted' }, weekRange(w)), told ? nvBox : null,
       el('div', { class: 'stats' }, [[w.newFoods.length, t().weekNew], [w.count, t().statLogs], [w.days, t().statDays]].map(([n, label]) =>
         el('div', { class: 'card stat' }, el('b', {}, String(n)), el('span', {}, label(n))))),
       w.newFoods.length ? [el('h3', { class: 'sub' }, t().weekNewTitle), el('p', {}, w.newFoods.map(fname).join(', ') + '.')] : null,
       w.fav && [el('h3', { class: 'sub' }, t().weekFav), el('p', {}, fname(w.fav))],
       w.allergens.length ? [el('h3', { class: 'sub' }, t().weekAllergens), el('p', {}, w.allergens.map(a => t().allergenName[a]).join(', ') + '.')] : null,
       w.marcos.length ? [el('h3', { class: 'sub' }, t().weekMarcos), el('p', {}, w.marcos.map(m => t().marcoTitle(m)).join(' · '))] : null,
-      el('div', { class: 'weeknv' }, el('span', { class: 'weeknvart', 'aria-hidden': 'true' }, art), el('p', {}, phrase)),
+      told ? null : nvBox,
       w.count ? [el('div', { class: 'btnrow' }, storyBtn(() => storyCanvas({ kicker: name ? t().weekOf(name) : t().weekTitle, big: w.newFoods.length, line: t().weekStoryLine(w.newFoods.length),
         when: weekRange(w), extra: w.fav ? t().weekStoryFav(fname(w.fav)) : '' }), `petit-nuvem-semana-${end}.jpg`)), storyNote()] : null);
+    if (told) document.getElementById('sheet').addEventListener('close', hush, { once: true });
   };
   const weekCardToday = () => {
     const end = weekEnd(); if (!end) return null;
@@ -2536,13 +2849,18 @@
     const pool = hasRecipes() && day === today ? eligible() : [];
     const daily = pool.length ? pool[dayNum % pool.length] : null;
 
-    return [
-      babySwitch(),
-      el('div', { class: 'hello' },
-        el('p', { class: 'muted' }, state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
-          : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint)),
-        el('h1', {}, day === today ? t().today : long(day))),
-      calWide ?       el('div', { class: 'card cal' },
+    const who = state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
+      : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint);
+    // Com mais de um bebé, a troca faz-se ao tocar no nome (abre uma folha), para não gastar uma linha do ecrã.
+    const hello = el('div', { class: 'hello' },
+      state.babies.length > 1 ? el('button', { class: 'muted babypick', 'aria-label': `${t().babies}: ${who}`,
+        onclick: () => openSheet(sheetHead('', t().babies), el('div', { onclick: e => { if (e.target.closest && e.target.closest('.chip')) closeSheet(); } }, babySwitch())) }, who, ' ▾')
+        : el('p', { class: 'muted' }, who),
+      el('h1', {}, day === today ? t().today : long(day)));
+
+    // «Hoje» numa só tela: no ecrã ficam o topo, as refeições do dia em resumo, uma linha «Para ti hoje» e três botões.
+    // O calendário, o dia completo, os cartões (lembretes, conta, semana do bebé, sugestões) e as ligações abrem em folhas.
+    const calNode = calWide ?       el('div', { class: 'card cal' },
         el('div', { class: 'calhead' },
           el('button', { 'aria-label': t().prevMonth, onclick: () => shiftMonth(-1) }, '‹'),
           el('strong', {}, monthTitle),
@@ -2557,8 +2875,8 @@
           Array.from({ length: daysInMonth }, (_, i) => cell(i + 1))),
         el('div', { class: 'callegend' },
           [['df', t().legendFoods], hasRecipes() && ['dp', t().legendPlan], ['dn', t().legendNotes], ['dr', t().legendReactions]].filter(Boolean).map(([c, label]) =>
-            el('span', {}, el('i', { class: c }), label)))) : weekCard,
-      weekCardToday(),
+            el('span', {}, el('i', { class: c }), label)))) : weekCard;
+    const forYou = [
       pending.map(e => el('div', { class: 'card watch' },
         el('p', { class: 'eyebrow' }, t().checkEyebrow),
         el('h2', {}, t().checkTitle(fname(F.byId.get(e.food)))),
@@ -2566,7 +2884,8 @@
         el('div', { class: 'btnrow' },
           el('button', { class: 'ghost', onclick: () => answer(e, false) }, t().checkNone),
           el('button', { class: 'danger', onclick: () => answer(e, true) }, t().checkYes)))),
-      el('div', { class: 'card' },
+      weekCardToday()].flat(Infinity).filter(Boolean);
+    const dayCard = el('div', { class: 'card dayfull' },
         el('p', { class: 'eyebrow daytitle' }, long(day)),
         el('h2', {}, t().daySummary),
         (entries.length || planned.length || note || dayJournal.length) ? el('div', { class: 'sumchips' },
@@ -2587,7 +2906,8 @@
         note && el('button', { class: 'daynote', 'aria-label': t().editNote, onclick: openNote }, icon('note', 18), el('span', {}, note)),
         dayJournal.map(e => el('button', { class: 'daynote', 'aria-label': t().edit, onclick: () => openJournalForm(e) }, icon(e.audio ? 'mic' : 'journal', 18),
           el('span', {}, e.title || e.text.slice(0, 140) || t().voiceNote))),
-        ),
+        );
+    forYou.push(...[
       startCard(),
       syncCard(),
       due.length ? el('button', { class: 'card nudge', onclick: () => { tab = 'allergens'; render(); window.scrollTo(0, 0); } },
@@ -2601,8 +2921,8 @@
           el('span', { class: 'rtxt' }, nextFoods.length && el('span', { class: 'eyebrow' }, t().recipeOfDay), el('span', { class: 'rname' }, rx(daily).t), el('span', { class: 'muted' }, recipeMeta(daily))),
           el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))) : null,
       planned.length ? el('div', { class: 'card' }, el('h2', {}, t().planDay), el('div', { class: 'rlist' }, planned.map(recipeRow))) : null,
-      // Diário e guias: uma linha cada, para o ecrã Hoje caber quase sem deslizar.
-      el('div', { class: 'card links' },
+      phaseCard()].filter(Boolean));
+    const linksCard = el('div', { class: 'card links' },
         el('button', { class: 'rowlink jrow', onclick: () => { tab = 'journal'; render(); window.scrollTo(0, 0); } }, icon('journal', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname hand' }, state.baby.name ? t().journalOf(state.baby.name) : t().journalYours),
             el('span', { class: 'muted' }, state.baby.journal.length ? t().memories(state.baby.journal.length) : t().optJournalHint)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
@@ -2611,10 +2931,41 @@
         // Clube das mães (parceria): uma linha, com a ligação.
         partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener' }, icon('heart', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
-        inviteRow('hoje')),
-      phaseCard(),
+        inviteRow('hoje'));
 
-      el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
+    todaySheets = {
+      cal: () => [sheetHead('', t().calTitle), el('div', { class: 'calsheet', onclick: e => { if (e.target.closest && e.target.closest('.cday')) closeSheet(); } }, calNode)],
+      day: () => [sheetHead('', t().daySummary), dayCard],
+      foryou: () => forYou.length ? [sheetHead('', t().forYou), el('div', { class: 'foryoulist' }, forYou)] : null,
+      more: () => [sheetHead('', t().moreTitle), linksCard]
+    };
+    const names = rows => [...new Set(rows.map(e => fname(F.byId.get(e.food))))].join(', ');
+    const mealTile = m => {
+      const rows = entries.filter(e => e.meal === m), late = day === todayIso() && mealsLate().includes(m);
+      return el('button', { class: 'mealtile' + (rows.length ? ' has' : ''), 'aria-label': rows.length ? `${t().meals[m]}: ${names(rows)}` : t().addToMeal(t().meals[m]) + (late ? `, ${t().mealLate}` : ''),
+        onclick: () => rows.length ? openLive('day') : openPicker(day, m) },
+        el('span', { class: 'mtname' }, t().meals[m], late && el('i', { class: 'mdot', 'aria-hidden': 'true' })),
+        rows.length ? el('span', { class: 'mtfoods' }, names(rows)) : el('span', { class: 'mtadd', 'aria-hidden': 'true' }, icon('plus', 18)));
+    };
+    const extra = entries.filter(e => !e.meal).length + (note ? 1 : 0) + dayJournal.length;
+    const first = forYou[0] && forYou[0].querySelector('h2, .rname');
+    const nav = (ic, label, fn) => el('button', { class: 'tnav', onclick: fn }, icon(ic, 18), el('span', {}, label));
+
+    return [
+      skyHero(hello, { foods: entries.length, fresh, isToday: day === today, back: () => go(today), add: openAdd }),
+      el('div', { class: 'card daycard' },
+        el('div', { class: 'alghead' }, el('h2', {}, t().daySummary),
+          el('button', { class: 'linkish', onclick: () => openLive('day') }, t().dayOpen, extra ? ` (+${extra})` : '')),
+        el('div', { class: 'mealgrid' }, MEALS.map(mealTile))),
+      forYou.length ? el('button', { class: 'card foryou', onclick: () => openLive('foryou') },
+        el('span', { class: 'rtxt' }, el('span', { class: 'eyebrow' }, t().forYou), el('span', { class: 'rname' }, first ? first.textContent : '')),
+        forYou.length > 1 ? el('span', { class: 'fycount', 'aria-hidden': 'true' }, '+' + (forYou.length - 1)) : null,
+        el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
+      el('div', { class: 'todaynav' },
+        nav('calendar', t().calTitle, () => openLive('cal')),
+        nav('journal', t().journalTitle, () => { tab = 'journal'; render(); window.scrollTo(0, 0); }),
+        nav('more', t().moreTitle, () => openLive('more'))),
+      day === today ? null : el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
     ];
   };
 
@@ -3166,6 +3517,8 @@
     const view = welcome ? viewWelcome : EXTRA[tab] ? EXTRA[tab][0] : TABS.find(x => x[0] === tab)[2];
     const main = $('view'), key = welcome ? 'welcome' : tab;
     main.replaceChildren(...view().flat(Infinity).filter(Boolean));
+    document.body.classList.toggle('onetela', key === 'today');
+    liveSync(key === 'today');
     if (key !== shown) {
       if (shown && window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: '/' + key, title: key, event: false });
       shown = key; main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter');

@@ -410,6 +410,62 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     },
     streak: n => `Já são ${n} dias seguidos a conversarmos. Gosto muito destes bocadinhos contigo 💛`
   });
+  // Companhia (11/12): acordar a nuvem, a semana contada por ela, a pergunta do dia e o tira-dúvidas.
+  // As frases ditas em voz alta têm id de gravação em TODO (mais abaixo): enquanto não forem gravadas, ficam só no balão.
+  Object.assign(PHRASES, {
+    // Primeira vez: a nuvem está a dormir e a mãe acorda-a com o dedo (texto do ecrã, não é dito).
+    wake: { hint: 'A nuvem está a dormir. Mantém o dedo nela para a acordar.', more: 'Mais um bocadinho…', button: 'Acordar a nuvem' },
+    // «A semana do bebé» contada pela nuvem: uma observação sobre a mãe, só com factos do diário.
+    week: {
+      pesada: 'Sei que esta semana teve dias pesados. Mesmo assim, estiveste cá. Tenho muito orgulho em ti.',
+      dias: 'Esta semana estiveste cá quase todos os dias. Isso diz muito do teu carinho.',
+      novos: 'Esta semana houve sabores novos à mesa. Foste tu que os levaste até lá, com toda a paciência.',
+      repetir: 'Esta semana foi de repetir sabores. Repetir também é ensinar, e fizeste-o com carinho.',
+      calma: 'Foi uma semana mais calma por aqui, e está tudo bem. Um passo de cada vez.'
+    },
+    // Pergunta do dia, no topo do «Hoje»: três respostas de um toque. A pergunta é só texto; a resposta da nuvem é dita.
+    checkin: {
+      ask: 'Como estás hoje?',
+      again: { ok: 'Ontem estavas bem. E hoje?', tired: 'Ontem estavas cansada. E hoje?', sad: 'Ontem precisavas de colo. E hoje?' },
+      opts: [['ok', 'Bem'], ['tired', 'Cansada'], ['sad', 'Preciso de colo']],
+      reply: {
+        ok: 'Que bom saber isso. Guarda este bocadinho bom só para ti.',
+        tired: 'Obrigada por me dizeres. Hoje vale o mais simples, e chega.',
+        sad: 'Obrigada por me contares. Senta-te um bocadinho comigo, estou aqui.'
+      }
+    },
+    // Tira-dúvidas: a nuvem não responde, leva ao texto da app. Saúde é com o pediatra.
+    doubt: {
+      food: 'Isso está na ficha deste alimento, aqui na app. Toca em baixo para a leres com calma.',
+      guide: 'Há um guia na app sobre isso. Toca em baixo para o leres com calma.',
+      health: 'Isso é com o pediatra. Eu não dou conselhos de saúde, mas fico aqui contigo.',
+      unknown: 'Essa ainda não sei responder. Vê se algum guia da app te ajuda. Para a saúde, fala com o pediatra.'
+    }
+  });
+  PHRASES.recall.ok = 'Da última vez estavas bem, e fiquei contente. Hoje, como te sentes?';
+
+  // Dúvidas: perguntas sobre comida («como sirvo a cenoura?», «posso congelar a sopa?»). Devolve para onde levar a mãe:
+  // { kind: 'health' | 'food' | 'guide' | 'unknown', food, guide }. r = o resultado de parse() para a mesma frase.
+  const ASK = /^(e |mas |nuvem |ola |olha )*(como|quando|posso|pode|podem|podemos|devo|sera que|a partir de que|a partir de quando|com que idade|que idade|quanto|quantas|quantos|porque|qual|ja pode|ja posso|e normal|o que (e que )?(faco|posso|devo|dou))\b/;
+  const HEALTH = /febre|alergi|reac?cao|engasg|sufoc|vomit|diarreia|prisao de ventre|obstip|\bpeso\b|engord|emagrec|medicament|xarope|\bdose|sintoma|doente|borbulh|manch|urticaria|inchad|falta de ar|sangue|desidrat|colica|e normal/;
+  const URGENT = /febre|engasg|sufoc|falta de ar|vomit|diarreia|sangue|inchad/;
+  const GUIDE = [
+    ['gagging', /engasg|reflexo de vomito/], ['cutting', /cort(ar|o|e|es)\b|tamanho dos pedacos/], ['storage', /congel|conserv|reaquec|aquecer|frigorifico|guard(ar|o) a (comida|papa|sopa)|quantos dias dura/],
+    ['water', /\bagua\b|\bsumos?\b|bebidas?\b|\bcha\b|leite de vaca/], ['avoid', /evitar|nao pode comer|proibid|\bmel\b|\bsal\b|acucar/], ['textures', /textura|pure|pedacos|passad/],
+    ['routine', /rotina|horario|quantas refeicoes|quantas vezes|a que horas/], ['refusal', /recus|nao quer comer|rejeit|cospe/], ['ready', /pront[oa]|comec(ar|o|amos)|sinais|primeira papa|primeiros alimentos/]
+  ];
+  const doubt = (text, foods, r) => {
+    const s = norm(text), q = /\?/.test(String(text || '')) || ASK.test(s);
+    r = r || parse(text, foods);
+    if (r.mood === 'help' || r.journal) return null;
+    const guide = (GUIDE.find(([, re]) => re.test(s)) || [])[0] || null;
+    if (HEALTH.test(s) && (q || (URGENT.test(s) && !r.items.length))) return { kind: 'health', guide: guide === 'gagging' ? guide : null };
+    if (!q || r.chat || r.yes || r.no) return null;
+    if (r.items.length && r.items.every(x => x.like === null) && !r.meal) return { kind: 'food', food: r.items[0].id };
+    if (guide) return { kind: 'guide', guide };
+    return r.items.length || r.mood ? null : { kind: 'unknown' };
+  };
+
   const CLIPS = new Map();
   for (const k of ['daily', 'tired', 'work', 'sad', 'lonely', 'guilt', 'anxious', 'refusal', 'proud', 'ok', 'saved']) PHRASES[k].forEach((t, i) => CLIPS.set(t, `${k}-${i + 1}`));
   for (const k of ['morning', 'day', 'evening']) PHRASES.greet[k].forEach((t, i) => CLIPS.set(t, `greet-${k}-${i + 1}`));
@@ -425,7 +481,18 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
   const NAMES = { reencontro: 'reencontro', recusa: 'recusa', 'sem-registo': 'sem-registo', vitoria: 'vitoria', ajuda: 'ajuda', cozinha: 'cozinha', pausa: 'pausa', 'fim-dia': 'fim-dia', confianca: 'confianca', noite: 'noite', humor: 'humor', gratidao: 'gratidao' };
   for (const [k, list] of Object.entries(NEW)) list.forEach((t, i) => CLIPS.set(t, `${NAMES[k]}-${i + 1}`));
   for (const n of [3, 7, 14, 21, 30]) CLIPS.set(PHRASES.streak(n), 'streak-' + n);
-  const clip = text => CLIPS.get(text) || null;
+  // Semana contada pela nuvem, pergunta do dia e tira-dúvidas (gravadas a 11/12, voz Zara).
+  const WEEK_CLIPS = {
+    'semana-pesada': PHRASES.week.pesada, 'semana-dias': PHRASES.week.dias, 'semana-novos': PHRASES.week.novos, 'semana-repetir': PHRASES.week.repetir, 'semana-calma': PHRASES.week.calma,
+    'checkin-bem': PHRASES.checkin.reply.ok, 'checkin-cansada': PHRASES.checkin.reply.tired, 'checkin-colo': PHRASES.checkin.reply.sad, 'recall-ok': PHRASES.recall.ok,
+    'duvida-ficha': PHRASES.doubt.food, 'duvida-guia': PHRASES.doubt.guide, 'duvida-saude': PHRASES.doubt.health, 'duvida-nao-sei': PHRASES.doubt.unknown
+  };
+  for (const [id, text] of Object.entries(WEEK_CLIPS)) CLIPS.set(text, id);
+  // Frases novas à espera de gravação (voz Zara). O id já é o nome do ficheiro em audio/nuvem/<id>.mp3.
+  // Quando a gravação entrar no repositório, tira-se o id desta lista e a frase passa a ter voz; até lá fica só o balão.
+  const TODO = {};
+  for (const [id, text] of Object.entries(TODO)) CLIPS.set(text, id);
+  const clip = text => { const id = CLIPS.get(text); return id && !TODO[id] ? id : null; };
 
-  window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip };
+  window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip, doubt, todo: TODO };
 })();
