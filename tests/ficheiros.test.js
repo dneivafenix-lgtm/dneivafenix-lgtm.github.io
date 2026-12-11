@@ -41,6 +41,11 @@ module.exports = async () => {
   const noAudio = clips.filter(c => !exists(`audio/nuvem/${c}.mp3`));
   ok(clips.length > 100 && !noAudio.length, `nuvem: ${clips.length} frases com gravação, todas com .mp3 ${noAudio.join(' ')}`);
 
+  // Ritmo da voz: cada gravação tem o seu envelope em nuvem-env.js (feito por tests/nuvem-env.py).
+  const env = load('nuvem-env.js').DiaryNuvemEnv;
+  const noEnv = clips.filter(c => !/^\d+$/.test(env.clips[c] || ''));
+  ok(!noEnv.length, `nuvem: cada gravação tem o ritmo da voz em nuvem-env.js (correr python3 tests/nuvem-env.py) ${noEnv.join(' ')}`);
+
   // Frases à espera de gravação: ficam sem voz (só balão) e, quando o .mp3 entrar, têm de sair da lista TODO do nuvem.js.
   const todo = Object.entries(nv.todo || {});
   const stale = todo.filter(([id]) => exists(`audio/nuvem/${id}.mp3`)).map(([id]) => id);
