@@ -835,3 +835,35 @@ body.bare .consent{bottom:calc(12px + env(safe-area-inset-bottom))}
 .consentbtns{display:flex;gap:8px;margin-top:10px}
 .consentbtns button{flex:1;min-height:44px}
 body.consent-open .nvdock{display:none}
+
+/* O caderno da nuvem: folha com linhas de caderno, títulos à mão e a nuvem pequena no topo */
+.cdtop{display:flex;align-items:center;gap:12px;margin:12px 0 4px}
+.cdnv{width:76px;height:72px;flex:none}
+.cdsay{position:relative;flex:1;min-width:0;padding:10px 14px;border-radius:18px 18px 18px 6px;background:color-mix(in srgb,var(--tint) 70%,var(--card));color:var(--ink);font-size:15px;line-height:1.4}
+.cdsay p{margin:0}
+.cdsay.in{animation:nvpop .26s var(--ease-out)}
+.cdswitch{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+.cdswitch b{display:block;font-size:15px;color:var(--ink)}
+.cdswitch .fine{display:block;margin-top:2px}
+.cdpaper{--rule:30px;position:relative;margin-top:14px;padding:6px 14px 14px 34px;border:1px solid var(--line);border-radius:6px 16px 16px 6px;background:color-mix(in srgb,var(--accent) 7%,var(--card));box-shadow:inset 10px 0 12px -10px rgba(0,0,0,.14)}
+.cdpaper::before{content:"";position:absolute;left:24px;top:0;bottom:0;width:1.5px;background:color-mix(in srgb,var(--warn) 45%,transparent)}
+.cdpart + .cdpart{margin-top:6px}
+.cdh{margin:8px 0 0;font-family:Caveat,'Segoe Script','Bradley Hand',cursive;font-weight:700;font-size:26px;line-height:1.2;color:var(--brand)}
+.cdnote{margin:0 0 2px}
+.cdlist{list-style:none;margin:0;padding:0}
+.cdrow{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:6px 0;border-bottom:1px solid color-mix(in srgb,var(--brand) 22%,transparent)}
+.cdtxt{flex:1 1 120px;min-width:0}
+.cdmain{margin:0;font-size:16px;line-height:1.4;color:var(--ink);overflow-wrap:anywhere}
+.cdtxt .fine{margin:0}
+.cdacts{display:flex;flex-wrap:wrap;gap:0 14px;margin-left:auto}
+.cdbtn{min-height:40px}
+.cdempty{margin:0;padding:6px 0;font-size:15px;color:var(--muted);border-bottom:1px solid color-mix(in srgb,var(--brand) 22%,transparent)}
+.cdedit{display:flex;flex-direction:column;gap:8px;width:100%}
+.cdinput{width:100%;min-height:44px;border-radius:12px;border:1px solid var(--edge);padding:0 12px;font:inherit;font-size:16px;background:var(--card);color:var(--ink);box-sizing:border-box}
+.cdedit .cdacts{gap:8px}
+.cdall{margin-top:16px}
+.cdall .cdmain{margin-bottom:4px}
+.cdprivacy{margin:14px 0 0}
+.nvsettings .cdsettingsh{margin:12px 0 2px}
+.nvsettings .rowlink .muted{white-space:normal}
+@media (prefers-reduced-motion:reduce){.cdsay.in{animation:none}}

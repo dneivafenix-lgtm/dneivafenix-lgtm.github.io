@@ -35,6 +35,7 @@ window.DiaryLegal.en = {
     "p": [
      "The cloud is an assistant inside the app, available in Portuguese only. It is at an early stage. It answers with phrases prepared by us: it does not use artificial intelligence, and what you say or type to it is not sent to any server of ours.",
      "If you use the «Falar» (speak) button, your voice is turned into text by the speech recognition service of your phone or browser (for example, Apple's or Google's), under that service's terms. The app does not record or keep the audio; it only keeps the text, on your device, to fill in the entry you confirm.",
+     "The cloud remembers, only on your device, the name you gave it, the days you talked, how you were feeling and any food your baby refused, so it can ask about you the next day. You can see, correct and erase all of this in «O caderno da nuvem» (the cloud’s notebook, on the cloud screen or in Settings), or switch its memory off.",
      "The cloud keeps you company and helps you log. It does not give health advice and does not replace your paediatrician or psychological support."
     ]
    },

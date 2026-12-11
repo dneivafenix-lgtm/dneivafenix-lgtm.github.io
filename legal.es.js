@@ -35,6 +35,7 @@ window.DiaryLegal.es = {
     "p": [
      "La nube es una asistente dentro de la aplicación, disponible solo en portugués. Está en una fase inicial. Responde con frases preparadas por nosotros: no usa inteligencia artificial y lo que le dices o escribes no se envía a ningún servidor nuestro.",
      "Si usas el botón «Falar» (hablar), tu voz se convierte en texto mediante el servicio de reconocimiento de voz de tu teléfono o navegador (por ejemplo, de Apple o de Google), según las condiciones de ese servicio. La aplicación no graba ni guarda el audio; solo conserva el texto, en tu dispositivo, para rellenar el registro que confirmes.",
+     "La nube recuerda, solo en tu dispositivo, el nombre que le diste, los días en que hablasteis, cómo te sentías y algún alimento que el bebé rechazó, para preguntarte por ti al día siguiente. Puedes ver, corregir y borrar todo esto en «O caderno da nuvem» (el cuaderno de la nube, en la pantalla de la nube o en Ajustes), o desactivar su memoria.",
      "La nube hace compañía y ayuda a registrar. No da consejos de salud y no sustituye al pediatra ni al apoyo psicológico."
     ]
    },

@@ -24,6 +24,7 @@ Sai com erro (código 1) se algum teste falhar e lista os que falharam.
 | `arranque.test.js` | Primeira vez: aparece o arranque. Com registos, nos 4 idiomas: os separadores abrem sem erros, sem ficheiros em falta e sem «undefined». |
 | `instalar.test.js` | Pedido para pôr a app no ecrã principal (iPhone, Android, já instalada, menos de 3 registos, máximo de 3 pedidos) e a cópia de segurança aos 7 dias no iPhone sem a app. |
 | `nuvem.test.js` | A nuvem abre, responde com gravações que existem, só guarda uma refeição depois do «sim», não guarda depois do «não», mostra o SNS 24 e o 112 num pedido de ajuda, e fica parada com «reduzir movimento». |
+| `caderno.test.js` | «O caderno da nuvem» abre do ecrã da nuvem e das Definições; corrigir o nome fica guardado; esquecer o cansaço ou uma recusa faz a nuvem deixar de falar disso (a recusa fica no diário); «Esquecer tudo» pede confirmação; com a memória desligada não guarda nada nem fala de outros dias; notas do modo IA; «reduzir movimento» e sem deslizar de lado a 390 e 375 px. |
 
 ## Escrever um teste novo
 

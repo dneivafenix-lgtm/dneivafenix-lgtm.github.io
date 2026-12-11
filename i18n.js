@@ -1119,3 +1119,19 @@ Object.assign(window.DiaryI18n.fr, {
   syncAskYes: 'Oui, garder dans mon compte',
   syncCardTitle: 'Gardez le journal dans votre compte', syncCardLead: 'Créez un compte pour ne pas perdre le journal si vous changez de téléphone. C’est le compte de la boutique Petit Nuvem, sans mot de passe.',
   syncBackupBtn: 'Garder dans mon compte' });
+
+// O caderno da nuvem (só em português, como a nuvem): o que ela guarda da mãe, para ver, corrigir e esquecer.
+Object.assign(window.DiaryI18n.pt, {
+  nvCdTitle: 'O caderno da nuvem', nvCdSettings: 'A nuvem', nvCdLead: 'Vê, corrige ou apaga o que a nuvem guarda de ti.',
+  nvCdRemember: 'A nuvem pode lembrar-se de mim', nvCdRememberOn: 'Lembra-se de como estavas e dos dias em que falaram, para perguntar por ti.',
+  nvCdRememberOff: 'Não guarda nada de novo e não fala do que se passou noutros dias.',
+  nvCdName: 'O meu nome', nvCdNameIs: n => `Chamas-me ${n}.`, nvCdNameNone: 'Ainda não me deste um nome.',
+  nvCdMoods: 'Como andaste', nvCdMoodsNone: 'Ainda não me contaste como andas.', nvCdTalkedDay: 'Falámos um bocadinho.',
+  nvCdFoods: 'O que o bebé recusou', nvCdFoodsNote: 'Fica no diário do bebé. Aqui só escolhes se eu falo disso.', nvCdFoodsNone: 'Nada de que me lembre.',
+  nvCdDays: 'Desde quando falamos', nvCdMet: d => `Conhecemo-nos a ${d}.`, nvCdTalked: n => n === 1 ? 'Falámos 1 dia no último mês.' : `Falámos ${n} dias no último mês.`,
+  nvCdStreak: n => `${n} dias seguidos.`, nvCdDaysNone: 'Ainda estamos a conhecer-nos.',
+  nvCdNotes: 'As minhas notas (teste com IA)', nvCdNotesNote: 'O que guardei das conversas com IA.',
+  nvCdToday: 'Hoje', nvCdYesterday: 'Ontem', nvCdFix: 'Corrigir', nvCdForget: 'Esquecer', nvCdSave: 'Guardar',
+  nvCdAll: 'Esquecer tudo', nvCdAllAsk: 'Apagar tudo o que a nuvem guarda de ti? O diário do bebé fica como está.', nvCdAllYes: 'Sim, esquecer tudo',
+  nvCdPrivacy: 'Tudo isto fica só neste telemóvel, não vai para nenhum servidor. Se apagares os dados da app, também se apaga.'
+});
