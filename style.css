@@ -935,27 +935,36 @@ dialog .card.links{border:0;padding:0}
 .report table{width:100%;table-layout:auto}
 .report th{overflow-wrap:anywhere}
 
-/* ---------- O céu que cresce ---------- */
-/* Estrelas (uma por alimento novo) e elementos dos marcos, por trás do texto do topo. Desenhos simples; trocam-se por imagens em config.js > sky.images. */
-.skygrow{position:absolute;inset:0;pointer-events:none;z-index:0}
-.sky>:not(.skygrow){position:relative;z-index:1}
-.skyart{display:block;flex:none}
-.skyart svg{display:block;width:100%;height:100%}
-img.skyart{object-fit:contain}
-.skystar{position:absolute;opacity:.8;animation:skytwinkle 4.2s ease-in-out infinite}
-@keyframes skytwinkle{0%,100%{opacity:.8;transform:scale(1)}50%{opacity:.4;transform:scale(.82)}}
-.skyobjs{position:absolute;top:8px;right:12px;display:flex;flex-direction:row-reverse;gap:5px}
-.sky.hasnv .skyobjs{right:94px}
-.skyobjs .skyart{width:24px;height:24px;filter:drop-shadow(0 2px 3px rgba(70,51,43,.14))}
-.sky.skybig{display:block;height:200px;margin:6px 0 12px;padding:0;border-radius:22px}
-.skybig .skyobjs{top:auto;bottom:16px;right:50%;transform:translateX(50%);gap:12px}
-.skybig .skyobjs .skyart{width:46px;height:46px}
-.skybig .skystar{transform-origin:center}
-.skylist{display:grid;gap:8px;margin:12px 0}
-.skyrow{display:flex;align-items:center;gap:12px;color:var(--muted)}
-.skyrow .skyart{width:30px;height:30px;opacity:.35;filter:grayscale(1)}
-.skyrow.on{color:var(--ink)}
-.skyrow.on .skyart{opacity:1;filter:none}
-.skyrow small{font-size:inherit;color:var(--muted)}
-.skylink .skyart{width:22px;height:22px}
-@media (prefers-reduced-motion:reduce){.skystar{animation:none}}
+/* ---------- A ilha da nuvem ---------- */
+/* No «Hoje»: a ilha pequenina ao lado do «Adicionar». A estrelinha aparece quando nasceu alguma coisa desde a última visita. */
+.onetela .glance{grid-template-columns:minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:auto}
+.glance .islebtn{position:relative;display:grid;place-items:center;width:58px;min-height:40px;margin:-4px 0;padding:0;border:0;background:none;border-radius:14px;-webkit-tap-highlight-color:transparent}
+.islebtn img{display:block;width:56px;height:auto;filter:drop-shadow(0 4px 5px rgba(70,51,43,.16));animation:islebob 5s ease-in-out infinite}
+.islebtn:active img{transform:scale(.94)}
+.islebtn.new::after{content:'';position:absolute;top:1px;right:3px;width:11px;height:11px;background:#e7bd62;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);animation:islespark 2.4s ease-in-out infinite}
+@keyframes islebob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+@keyframes islespark{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.7);opacity:.6}}
+.islelink .islerowimg{width:44px;height:auto;flex:none}
+/* A folha: o céu por trás, a ilha ao centro e a horta em cima da relva. */
+.isle{position:relative;width:100%;aspect-ratio:1/1;max-width:440px;margin:4px auto 0;border-radius:24px;overflow:hidden;
+  background:linear-gradient(to bottom,var(--veil),var(--veil-soft)),var(--sky) 50% 20%/cover no-repeat,var(--card)}
+.isle.night{background:linear-gradient(to bottom,rgba(52,56,92,.78),rgba(92,86,120,.5) 55%,var(--veil-soft)),var(--sky) 50% 20%/cover no-repeat,#3b3550}
+.isle img{display:block;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.islestars{position:absolute;inset:0;pointer-events:none}
+.islestar{position:absolute;height:auto;opacity:.85;animation:skytwinkle 4.2s ease-in-out infinite}
+.isle.night .islestar{opacity:1;filter:drop-shadow(0 0 3px rgba(255,226,150,.6))}
+@keyframes skytwinkle{0%,100%{opacity:.85;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+.islesun{position:absolute;height:auto;filter:drop-shadow(0 3px 6px rgba(70,51,43,.12))}
+.islesky,.islething,.islenv{position:absolute;display:block;padding:0;border:0;background:none;-webkit-tap-highlight-color:transparent;transform-origin:50% 100%}
+.islesky img,.islething img{width:100%;height:auto;pointer-events:none;filter:drop-shadow(0 3px 3px rgba(70,51,43,.18))}
+.islesky.float img,.islething.float img{animation:islefloat 6s ease-in-out infinite}
+@keyframes islefloat{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-5%) rotate(2deg)}}
+.islebox{position:absolute;left:2%;right:2%;bottom:4%;aspect-ratio:845/426}
+.isleimg{width:100%;height:auto;filter:drop-shadow(0 14px 18px rgba(70,51,43,.16))}
+.islenv{aspect-ratio:663/629}
+.islenv .nvchar{filter:drop-shadow(0 6px 8px rgba(70,51,43,.14))}
+.isle .on img,.isle .islenv.on .nvchar{filter:drop-shadow(0 0 6px rgba(255,236,190,.95)) drop-shadow(0 3px 3px rgba(70,51,43,.18))}
+.islecap{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;min-height:44px;margin:10px 2px 0;font-size:15px;line-height:1.35;color:var(--body)}
+.islecap b{color:var(--ink);font-family:var(--title);font-weight:400;font-size:18px}
+.islelead{margin:6px 2px 8px}
+@media (prefers-reduced-motion:reduce){.islebtn img,.islebtn.new::after,.islestar,.islesky.float img,.islething.float img{animation:none}}

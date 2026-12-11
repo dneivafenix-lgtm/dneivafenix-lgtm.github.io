@@ -48,6 +48,9 @@
     avoid: (Array.isArray(b.avoid) ? b.avoid : []).filter(a => F.allergens.includes(a)),
     marcos: Array.isArray(b.marcos) ? b.marcos.filter(m => CFG.milestones.includes(m)) : null,
     sky: Math.max(0, Math.min(999, Math.round(+b.sky || 0))),
+    // A ilha da nuvem: grupos já nascidos (pela ordem) e o que a mãe já viu (para o que é novo brotar uma vez).
+    ilha: [...new Set(Array.isArray(b.ilha) ? b.ilha : [])].filter(g => window.DiaryIsle && g in window.DiaryIsle.GROUPS),
+    ilhaVista: { g: Math.max(0, Math.round(+b.ilhaVista?.g || 0)), n: Math.max(0, Math.round(+b.ilhaVista?.n || 0)) },
     prizes: (Array.isArray(b.prizes) ? b.prizes : []).filter(m => CFG.milestones.includes(m)),
     bought: { week: DATE.test(b.bought?.week) ? b.bought.week : '', lines: (Array.isArray(b.bought?.lines) ? b.bought.lines : []).filter(x => typeof x === 'string').slice(0, 300) }
   });
@@ -2056,71 +2059,105 @@
     setTimeout(() => { if (dock) { nvRest(); nvGesture(dock.firstChild, 'hop'); } }, 7000 + Math.random() * 6000);
   };
   const hidePeek = () => { if (peekNode) { peekNode.remove(); peekNode = null; } };
-  // Visual 2.0: topo do «Hoje» sobre o céu. A nuvem e a frase do dia ficam em destaque (só onde a nuvem existe: em português),
-  // com o dia num relance (alimentos de hoje, novos, próximo marco) e o registo à mão. Enquanto este topo está à vista,
-  // a nuvem do canto esconde-se (classe «skyon» no body), para não haver duas nuvens no ecrã. O registo faz-se nos mosaicos das refeições e no botão redondo.
-  // ---------- O céu que cresce ----------
-  // O céu do topo do «Hoje» ganha uma estrela por cada alimento novo e um elemento por cada marco (balão, passarinho,
-  // arco-íris, papagaio de papel, estrela cadente). É a imagem do caminho já feito: nunca murcha. Por isso conta o máximo
-  // de alimentos diferentes que o bebé já teve (state.baby.sky), mesmo que um registo seja apagado depois.
-  const SKY = CFG.sky || { things: [], images: {} };
-  const SKY_SVG = {
-    star: '<path fill="#e7bd62" d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6-2.6 7.9-2.6-7.9L1.5 12l7.9-2.6z"/>',
-    sun: '<g stroke="#eec067" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></g><circle cx="12" cy="12" r="5.2" fill="#f3cd7c"/>',
-    moon: '<path fill="#f1e2b8" d="M15.5 2.5a9.5 9.5 0 1 0 6 16.2A8 8 0 0 1 15.5 2.5z"/>',
-    balloon: '<path d="M12 16.5c.6 2-1.2 3-.4 5.5" fill="none" stroke="#b9a79b" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="12" cy="9" rx="6.2" ry="7.4" fill="#e7a59d"/><path d="M10.6 16l1.4 1.6 1.4-1.6z" fill="#d98f87"/><ellipse cx="9.6" cy="6.2" rx="1.4" ry="2.2" fill="#f4c9c3"/>',
-    bird: '<path fill="#9fc0e2" d="M3 13c0-4 3.2-6.5 7-6.5 2.2 0 3.6.8 4.6 2l4.9-1.3-2.9 3.6c.2 4-3 6.7-7 6.7-3.6 0-6.6-1.6-6.6-4.5z"/><path fill="#86abd3" d="M7 12.5c1.5-2 4.5-2 6 0-1 2.5-4.5 3-6 0z"/><circle cx="15.2" cy="10.3" r=".9" fill="#46332b"/><path fill="#e7bd62" d="M19.5 7.2l2.5.9-2.4.9z"/>',
-    rainbow: '<g fill="none" stroke-width="2.6" stroke-linecap="round"><path stroke="#e7a59d" d="M2.5 18a9.5 9.5 0 0 1 19 0"/><path stroke="#eec067" d="M5.5 18a6.5 6.5 0 0 1 13 0"/><path stroke="#9fc0e2" d="M8.5 18a3.5 3.5 0 0 1 7 0"/></g>',
-    kite: '<path d="M11 15c-1 2.5 2 3.5 0 7" fill="none" stroke="#b9a79b" stroke-width="1.2" stroke-linecap="round"/><path fill="#a9c7a3" d="M12 1.5l6 7-6.5 7.5L6 8.5z"/><path fill="#8fb489" d="M12 1.5l6 7H6z"/>',
-    comet: '<path d="M2 21L13 10" stroke="#eec067" stroke-width="2.4" stroke-linecap="round" opacity=".55"/><path d="M4 15l6-6M9 20l6-6" stroke="#eec067" stroke-width="1.4" stroke-linecap="round" opacity=".4"/><path fill="#e7bd62" d="M16 2.5l1.7 4.3 4.3 1.7-4.3 1.7L16 14.5l-1.7-4.3L10 8.5l4.3-1.7z"/>'
-  };
-  const skyArt = (name, cls) => {
-    const src = (SKY.images || {})[name];
-    if (src) return el('img', { class: 'skyart ' + (cls || ''), src, alt: '', loading: 'lazy', decoding: 'async', 'data-sky': name });
-    const s = el('span', { class: 'skyart ' + (cls || ''), 'aria-hidden': 'true', 'data-sky': name });
-    s.innerHTML = `<svg viewBox="0 0 24 24">${SKY_SVG[name] || SKY_SVG.star}</svg>`;
-    return s;
-  };
-  // Quantas estrelas tem o céu deste bebé. Chamado em cada desenho do ecrã, para a marca nunca descer.
+  // ---------- A ilha da nuvem ----------
+  // Um pequeno mundo em peluche que cresce com o que o bebé prova (ideia do planeta do Tolan). Cada grupo de alimentos
+  // (mapa em ilha.js) faz nascer um objeto na horta; cada alimento novo acende uma estrela; os marcos trazem à ilha uma casinha,
+  // um baloiço, um moinho e um balão de ar quente, e ao céu um balão, um passarinho, um arco-íris, um papagaio e uma estrela cadente.
+  // Nunca murcha: o que nasceu fica (state.baby.ilha guarda os grupos pela ordem em que nasceram e state.baby.sky o máximo de
+  // alimentos diferentes), mesmo que um registo seja apagado depois. Sem tarefas, sem energia, sem dias seguidos.
+  // As imagens só se descarregam quando a mãe abre a ilha (no «Hoje» só a miniatura); depois ficam na cache, como as outras fotos.
+  const ISLE = window.DiaryIsle;
   const skyCount = () => {
     const n = new Set(state.log.map(e => e.food)).size;
     if (n > (state.baby.sky || 0)) state.baby.sky = n; // fica guardado no próximo save()
     return state.baby.sky || 0;
   };
-  const skyThings = n => CFG.milestones.map((m, i) => ({ at: m, name: (SKY.things || [])[i] || 'comet', on: n >= m }));
-  // Posições fixas (sempre as mesmas para a mesma estrela), espalhadas pelo céu.
-  const skySpot = i => { const r = k => { const x = Math.sin((i + 1) * k) * 43758.5453; return x - Math.floor(x); }; 
-    const y = 4 + r(78.233) * 90; let x = 3 + r(12.9898) * 94;
-    if (y < 50 && x < 52) x = 52 + x * .85; // o canto de cima à esquerda fica livre para o título
-    return { x, y, s: 6 + Math.round(r(39.425) * 5), d: (r(5.13) * 4).toFixed(1) }; };
-  const skyStars = (n, max, k = 1) => Array.from({ length: Math.min(n, max) }, (_, i) => {
-    const p = skySpot(i), st = skyArt('star', 'skystar');
-    st.style.cssText = `left:${p.x.toFixed(1)}%;top:${p.y.toFixed(1)}%;width:${Math.round(p.s * k)}px;height:${Math.round(p.s * k)}px;animation-delay:-${p.d}s`;
-    return st;
-  });
-  const skyLayer = full => {
-    const n = skyCount(), things = skyThings(n).filter(x => x.on);
-    if (!n) return null;
-    return el('div', { class: 'skygrow', 'aria-hidden': 'true', 'data-stars': String(n) }, skyStars(n, 60),
-      full ? el('div', { class: 'skyobjs' }, skyArt(nightNow() ? 'moon' : 'sun'), things.map(x => skyArt(x.name))) : null);
+  const isleGrow = () => {
+    const foods = ISLE.grow(state.log, F.byId), b = state.baby;
+    for (const g of foods.keys()) if (!b.ilha.includes(g)) b.ilha.push(g);
+    return { order: b.ilha, foods, n: skyCount() };
   };
-  // Folha «O céu de …»: o céu em grande e o que já lá está (e o que vem a seguir, sem pressa).
-  const openSky = () => {
-    const n = skyCount(), things = skyThings(n), next = things.find(x => !x.on), name = state.baby.name;
-    openSheet(sheetHead('', name ? t().skyOf(name) : t().skyTitle),
-      el('div', { class: 'sky skybig' }, el('div', { class: 'skygrow', 'aria-hidden': 'true' }, skyStars(n, 120, 1.5),
-        el('div', { class: 'skyobjs' }, skyArt(nightNow() ? 'moon' : 'sun'), things.filter(x => x.on).map(x => skyArt(x.name))))),
-      el('p', { class: 'muted' }, t().skyLead),
-      el('div', { class: 'skylist' },
-        el('div', { class: 'skyrow on' }, skyArt('star'), el('span', {}, t().skyStarsN(n))),
-        things.map(x => el('div', { class: 'skyrow' + (x.on ? ' on' : '') }, skyArt(x.name), el('span', {}, t().skyThings[x.name], el('small', {}, x.on ? ' ✓' : ' · ' + t().skyAt(x.at)))))),
-      next ? el('p', { class: 'info' }, t().skyNext(next.at - n, t().skyThings[next.name])) : null);
+  // Há coisas novas na ilha desde a última vez que a mãe a abriu? (uma estrelinha na miniatura do «Hoje», nada mais)
+  const isleFresh = () => { const { order, n } = isleGrow(), v = state.baby.ilhaVista; return order.length > v.g || CFG.milestones.some(m => m <= n && m > v.n); };
+  const isleTitle = () => state.baby.name ? t().isleOf(state.baby.name) : t().isleTitle;
+  const upFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const openIsle = () => {
+    const { order, foods, n } = isleGrow(), b = state.baby, was = { ...b.ilhaVista }, night = nightNow(), L = ISLE.LAWN, D = ISLE.DIM;
+    b.ilhaVista = { g: order.length, n }; save();
+    document.querySelectorAll('.islebtn.new').forEach(x => x.classList.remove('new'));
+    const AR = D.ilha[1] / D.ilha[0];
+    // Cada coisa fica de pé na relva: [u, v, tamanho] (ilha.js) -> posição em % da ilha; as de trás ficam por trás das da frente.
+    const spot = (iw, ih, [u, v, s], exact) => {
+      let w = exact ? s : s * .9 * Math.sqrt(iw / ih), h = w * ih / iw;
+      if (!exact && Math.max(w, h) > s * 1.25) { const k = s * 1.25 / Math.max(w, h); w *= k; h *= k; }
+      const fx = L.cx + u * L.rx, fy = L.cy + v * L.ry;
+      return `left:${((fx - w / 2) * 100).toFixed(2)}%;top:${((fy - h * .93 / AR) * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;z-index:${Math.round(fy * 100) + 50}`;
+    };
+    const cap = el('p', { class: 'islecap', 'aria-live': 'polite' });
+    const tell = (title, line, node) => {
+      cap.replaceChildren(el('b', {}, title), line ? el('span', {}, line) : null);
+      scene.querySelectorAll('.on').forEach(x => x.classList.remove('on')); if (node) node.classList.add('on');
+      if (node && !CALM && node.animate) node.animate([{ transform: 'none' }, { transform: 'translateY(-9%) scale(1.06)', offset: .4 }, { transform: 'none' }],
+        { duration: 460, easing: 'cubic-bezier(.34,1.4,.64,1)' });
+    };
+    const thing = (cls, file, pos, label, say, fresh) => {
+      const b = el('button', { class: cls + (fresh ? ' fresh' : ''), style: pos, 'aria-label': label, onclick: () => say(b) },
+        el('img', { src: file, alt: '', loading: 'lazy', decoding: 'async', draggable: false }));
+      return b;
+    };
+    const marcoSay = (name, m) => node => tell(upFirst(t().isleA[name]), t().isleAt(m), node);
+    // Horta: um objeto por grupo, no lugar que lhe calhou pela ordem em que nasceu.
+    const horta = order.slice(0, ISLE.SLOTS.length).map((g, i) => {
+      const ids = foods.get(g) || [], names = ids.map(id => fname(F.byId.get(id)));
+      const line = ids.length ? t().isleTried(ids.length) + ': ' + names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : '') : '';
+      return thing('islething', `img/ilha/horta-${g}.webp`, spot(...D[g], ISLE.SLOTS[i]), t().isleGroups[g], node => tell(t().isleGroups[g], line, node), i >= was.g);
+    });
+    const marcos = Object.entries(ISLE.ISLE_MARCOS).filter(([m, name]) => n >= +m && ISLE.MARCO_SPOT[name]).map(([m, name]) =>
+      thing('islething marco', `img/ilha/marco-${name}.webp`, spot(...D[name], ISLE.MARCO_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n));
+    // A nuvem mora no meio da ilha (em todos os idiomas; a conversa com ela continua só em português, no topo do «Hoje»).
+    const art = nuvemArt(); art.dataset.mood = night ? 'sleep' : 'idle';
+    const nv = el('button', { class: 'islenv', style: spot(663, 629, ISLE.NUVEM, true), 'aria-label': t().isleNuvemLabel,
+      onclick: () => { tell(t().isleNuvemLabel, t().isleNuvem, nv); if (!night) setMood(art, 'happy', 1600); } }, art);
+    // Céu: o sol (ou a lua, das 22h às 6h), uma estrela por alimento novo e os marcos do céu.
+    const skyPos = (name, [x, y, w]) => `left:${x - w / 2}%;top:${(y - w * D[name][1] / D[name][0] / 2).toFixed(2)}%;width:${w}%`;
+    const sun = night ? 'lua' : 'sol';
+    const stars = ISLE.starSpots(n).map((p, i) => el('img', { class: 'islestar' + (i >= was.n ? ' fresh' : ''), src: 'img/ceu/estrela.webp', alt: '', loading: 'lazy', decoding: 'async',
+      style: `left:${p.x.toFixed(1)}%;top:${p.y.toFixed(1)}%;width:${p.s.toFixed(1)}%;animation-delay:-${p.d}s` }));
+    const skyThings = [...Object.entries(ISLE.SKY_MARCOS), ['100', 'balao-ar']].filter(([m]) => n >= +m).map(([m, name]) =>
+      thing('islesky' + (['balao', 'papagaio', 'balao-ar'].includes(name) ? ' float' : ''), name === 'balao-ar' ? 'img/ilha/marco-balao-ar.webp' : `img/ceu/${name}.webp`,
+        skyPos(name, ISLE.SKY_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n));
+    const scene = el('div', { class: 'isle' + (night ? ' night' : '') },
+      el('div', { class: 'islestars', 'aria-hidden': 'true' }, stars),
+      el('img', { class: 'islesun', src: `img/ceu/${sun}.webp`, alt: '', loading: 'lazy', decoding: 'async', style: skyPos(sun, ISLE.SKY_SPOT[sun]) }),
+      skyThings,
+      el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: 'img/ilha/ilha.webp', alt: '', decoding: 'async', draggable: false }), horta, marcos, nv));
+    // O que nasceu desde a última visita brota agora, com uma mola suave (só transform e opacity; nada com «reduzir movimento»).
+    const fresh = [...scene.querySelectorAll('button.fresh')];
+    if (!CALM && scene.animate) {
+      fresh.forEach((x, i) => x.animate([{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1.14)', opacity: 1, offset: .55 }, { transform: 'scale(.96)', offset: .8 }, { transform: 'none', opacity: 1 }],
+        { duration: 720, delay: 420 + Math.min(i * 140, 1600), easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' }));
+      scene.querySelectorAll('.islestar.fresh').forEach((x, i) => x.animate([{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'none' }],
+        { duration: 600, delay: 300 + Math.min(i * 40, 1400), easing: 'ease-out', fill: 'backwards' }));
+    }
+    if (fresh.length && was.g + was.n) tell(t().isleNew(fresh.length), '');
+    else cap.append(el('span', {}, t().isleTap));
+    const next = CFG.milestones.find(m => m > n), coming = next ? [ISLE.ISLE_MARCOS[next], ISLE.SKY_MARCOS[next]].filter(Boolean).map(x => t().isleA[x]) : [];
+    openSheet(sheetHead('', isleTitle()), scene, cap,
+      el('p', { class: 'muted islelead' }, t().isleLead(order.length, n)),
+      next ? el('p', { class: 'info' }, t().isleNext(next, coming)) : null);
   };
-  const skyRow = () => {
+  // Entrada no «Hoje»: a ilha pequenina ao lado do «Adicionar» (com uma estrelinha quando nasceu alguma coisa).
+  const isleBtn = () => skyCount() ? el('button', { class: 'islebtn' + (isleFresh() ? ' new' : ''), 'aria-label': isleTitle(), onclick: openIsle },
+    el('img', { src: 'img/ilha/ilha-mini.webp', alt: '', width: 128, height: 63, decoding: 'async', draggable: false })) : null;
+  // E uma linha em «Mais».
+  const isleRow = () => {
     const n = skyCount(); if (!n) return null;
-    return el('button', { class: 'rowlink skylink', onclick: openSky }, skyArt('star'),
-      el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, state.baby.name ? t().skyOf(state.baby.name) : t().skyTitle), el('span', { class: 'muted' }, t().skyStarsN(n))), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
+    return el('button', { class: 'rowlink islelink', onclick: openIsle }, el('img', { class: 'islerowimg', src: 'img/ilha/ilha-mini.webp', alt: '', width: 128, height: 63 }),
+      el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, isleTitle()), el('span', { class: 'muted' }, t().isleSum(isleGrow().order.length, n))), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
   };
+  // Visual 2.0: topo do «Hoje» sobre o céu. A nuvem e a frase do dia ficam em destaque (só onde a nuvem existe: em português),
+  // com o dia num relance (alimentos de hoje, novos, próximo marco) e o registo à mão. Enquanto este topo está à vista,
+  // a nuvem do canto esconde-se (classe «skyon» no body), para não haver duas nuvens no ecrã. O registo faz-se nos mosaicos das refeições e no botão redondo.
   const skyHero = (hello, { foods, fresh, isToday, back, add }) => {
     const on = nuvemOn() && state.onboarded && isToday;
     const dayNum = Math.floor(parse(todayIso()).getTime() / 864e5);
@@ -2131,7 +2168,6 @@
       nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => openStage() }, art);
     }
     const hero = el('section', { class: 'sky' + (on ? ' hasnv' : '') + (isToday ? '' : ' past') },
-      skyLayer(isToday),
       el('div', { class: 'skytop' }, hello, nv),
       on ? el('p', { class: 'skysay' }, NV.pick(NV.PHRASES.daily, dayNum)) : null,
       el('div', { class: 'glance' },
@@ -2139,6 +2175,7 @@
           el('span', {}, t().sumFoods(foods)),
           fresh ? el('span', { class: 'new' }, t().sumNew(fresh)) : null,
           isToday && next ? el('span', {}, t().nextMilestone(next)) : null),
+        isToday ? isleBtn() : null,
         isToday ? el('button', { class: 'skyadd', onclick: add }, icon('plus', 16), t().add)
           : el('button', { onclick: back }, '‹ ' + t().today)));
     if ('IntersectionObserver' in window) {
@@ -2729,7 +2766,7 @@
         // Clube das mães (parceria): uma linha, com a ligação.
         partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener' }, icon('heart', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
-        skyRow(),
+        isleRow(),
         inviteRow('hoje'));
 
     todaySheets = {
