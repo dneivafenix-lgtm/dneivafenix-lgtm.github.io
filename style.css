@@ -947,3 +947,6 @@ dialog .card.links{border:0;padding:0}
 .nvwakebox{display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:14px;text-align:center}
 .nvwake{margin:0;max-width:300px;font-family:var(--title);font-size:19px;line-height:1.35;color:var(--ink)}
 @media (prefers-reduced-motion:reduce){.nvstage.asleep .nvbig,.nvbig.holding .nvring ellipse{transition:none}.nvstage.asleep .nvbig.holding{transform:none}}
+/* A semana contada pela nuvem: o balão dela abre a folha. */
+.weeknv.told{margin:12px 0 4px;align-items:center}
+.weeknv.told p{font-family:var(--title);font-size:18px;line-height:1.35;color:var(--ink)}

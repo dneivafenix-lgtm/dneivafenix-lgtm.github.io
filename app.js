@@ -2505,22 +2505,34 @@
     return { from, end, count: inWeek.length, days: new Set(inWeek.map(e => e.date)).size, newFoods, fav: favId ? F.byId.get(favId[0]) : null,
       allergens: [...new Set(newFoods.filter(f => f.allergen).map(f => f.allergen))], marcos: CFG.milestones.filter(m => m > before && m <= after) };
   };
+  const weekTone = w => {
+    const moods = nvMe().moods || {};
+    if (Object.entries(moods).some(([d, m]) => d >= w.from && d <= w.end && (NV_FEEL[m] || m === 'help'))) return 'pesada';
+    return w.days >= 5 ? 'dias' : w.newFoods.length ? 'novos' : w.count >= 3 ? 'repetir' : 'calma';
+  };
   const weekRange = w => `${fmtDate(w.from, { day: 'numeric', month: 'short' })} – ${fmtDate(w.end, { day: 'numeric', month: 'short' })}`;
   const openWeek = end => {
     const w = weekSummary(end), name = state.baby.name;
     try { localStorage.setItem(WEEK_SEEN, end); } catch { /* nada */ }
-    const phrases = t().weekPhrases, phrase = w.newFoods.length ? phrases[parse(end).getDate() % phrases.length] : t().weekRepeat;
+    const phrases = t().weekPhrases;
+    // Em português é a nuvem que conta a semana: uma observação sobre a mãe, só com factos (dias pesados que ela lhe contou,
+    // dias com registos, sabores novos). Diz-a em voz alta quando a folha abre (se tiver gravação e o som estiver ligado).
+    const told = nuvemOn() && w.count ? NV.PHRASES.week[weekTone(w)] : '';
+    const phrase = told || (w.newFoods.length ? phrases[parse(end).getDate() % phrases.length] : t().weekRepeat);
     const art = nuvemArt(); art.dataset.mood = 'happy';
-    openSheet(sheetHead('', name ? t().weekOf(name) : t().weekTitle), el('p', { class: 'muted' }, weekRange(w)),
+    if (told) setTimeout(() => { if (art.isConnected) speak(art, told, 'happy'); }, 600);
+    const nvBox = el('div', { class: 'weeknv' + (told ? ' told' : '') }, el('span', { class: 'weeknvart', 'aria-hidden': 'true' }, art), el('p', {}, phrase));
+    openSheet(sheetHead('', name ? t().weekOf(name) : t().weekTitle), el('p', { class: 'muted' }, weekRange(w)), told ? nvBox : null,
       el('div', { class: 'stats' }, [[w.newFoods.length, t().weekNew], [w.count, t().statLogs], [w.days, t().statDays]].map(([n, label]) =>
         el('div', { class: 'card stat' }, el('b', {}, String(n)), el('span', {}, label(n))))),
       w.newFoods.length ? [el('h3', { class: 'sub' }, t().weekNewTitle), el('p', {}, w.newFoods.map(fname).join(', ') + '.')] : null,
       w.fav && [el('h3', { class: 'sub' }, t().weekFav), el('p', {}, fname(w.fav))],
       w.allergens.length ? [el('h3', { class: 'sub' }, t().weekAllergens), el('p', {}, w.allergens.map(a => t().allergenName[a]).join(', ') + '.')] : null,
       w.marcos.length ? [el('h3', { class: 'sub' }, t().weekMarcos), el('p', {}, w.marcos.map(m => t().marcoTitle(m)).join(' · '))] : null,
-      el('div', { class: 'weeknv' }, el('span', { class: 'weeknvart', 'aria-hidden': 'true' }, art), el('p', {}, phrase)),
+      told ? null : nvBox,
       w.count ? [el('div', { class: 'btnrow' }, storyBtn(() => storyCanvas({ kicker: name ? t().weekOf(name) : t().weekTitle, big: w.newFoods.length, line: t().weekStoryLine(w.newFoods.length),
         when: weekRange(w), extra: w.fav ? t().weekStoryFav(fname(w.fav)) : '' }), `petit-nuvem-semana-${end}.jpg`)), storyNote()] : null);
+    if (told) document.getElementById('sheet').addEventListener('close', hush, { once: true });
   };
   const weekCardToday = () => {
     const end = weekEnd(); if (!end) return null;
