@@ -1,17 +1,17 @@
-// Visual 2.0: o topo do «Hoje» (céu, nuvem, frase do dia, relance e registo à mão), a Gilda Display e o modo escuro.
-// «Hoje» numa só tela (sem deslizar) e nenhuma fila a deslizar de lado em toda a app.
+// Visual 2.0: o «Hoje» é o mundo da ilha (céu, nuvem na ilha, frase do dia, relance e registo na gaveta), a Gilda Display e o modo escuro.
+// «Hoje» numa só tela (sem deslizar) e nenhuma fila a deslizar de lado em toda a app. (O mundo e a gaveta em pormenor: mundo.test.js.)
 const { open, state, sheet, ok } = require('./lib');
 
 module.exports = async ({ browser, base }) => {
-  // Português: a nuvem e a frase do dia no topo; a nuvem do canto espera e volta ao deslizar.
+  // Português: a frase do dia no topo e a nuvem na ilha; a nuvem do canto espera.
   const p = await open(browser, base, { st: state({}, 3) });
-  ok(await p.locator('.sky .hello h1').count() === 1, 'o «Hoje» abre com o topo novo');
-  const font = await p.evaluate(async () => { await document.fonts.ready; return { ok: document.fonts.check('20px "Gilda Display"'), h1: getComputedStyle(document.querySelector('.sky h1')).fontFamily }; });
+  ok(await p.locator('.wtop .hello h1').count() === 1, 'o «Hoje» abre com o topo novo');
+  const font = await p.evaluate(async () => { await document.fonts.ready; return { ok: document.fonts.check('20px "Gilda Display"'), h1: getComputedStyle(document.querySelector('.wtop h1')).fontFamily }; });
   ok(font.ok && /Gilda Display/.test(font.h1), 'os títulos usam a Gilda Display (carregada da app)');
-  ok(await p.evaluate(() => /nuvens-(700|1400)\.webp/.test(getComputedStyle(document.querySelector('.sky')).backgroundImage)), 'o topo tem o céu de nuvens');
+  ok(await p.evaluate(() => /nuvens-(700|1400)\.webp/.test(getComputedStyle(document.getElementById('isleWorld')).backgroundImage)), 'o mundo tem o céu de nuvens');
   ok((await p.locator('.skysay').innerText()).trim().length > 10, 'a frase do dia está à vista');
   ok(await p.locator('.glance span').count() >= 2, 'o dia num relance: alimentos de hoje e próximo marco');
-  ok(await p.evaluate(() => getComputedStyle(document.querySelector('.nvdock')).opacity === '0'), 'a nuvem do canto espera enquanto o topo está à vista');
+  ok(await p.evaluate(() => getComputedStyle(document.querySelector('.nvdock')).opacity === '0' && !!document.querySelector('#isleWorld button.islenv')), 'a nuvem do canto espera: a nuvem mora na ilha');
   ok(!(await p.locator('main .fab').count()), 'no «Hoje» de hoje o registo faz-se no topo e nas refeições (sem botão a flutuar)');
   await p.locator('.skyadd').click(); await p.waitForTimeout(600);
   ok((await sheet(p)).includes('O que queres registar?'), 'o botão do topo abre o registo');
@@ -22,9 +22,9 @@ module.exports = async ({ browser, base }) => {
   // Outros idiomas: o topo novo sem a nuvem (só fala português). Modo escuro: texto legível sobre o céu.
   for (const lang of ['en', 'es', 'fr']) {
     const q = await open(browser, base, { st: state({ lang }, 3), ctx: { colorScheme: 'dark' } });
-    const r = await q.evaluate(() => ({ sky: !!document.querySelector('.sky .skyadd'), nv: !!document.querySelector('.skynv, .skysay'), txt: document.querySelector('.sky').innerText,
-      ink: getComputedStyle(document.querySelector('.sky h1')).color, wide: document.documentElement.scrollWidth > innerWidth }));
-    ok(r.sky && !r.nv && !/undefined/.test(r.txt) && !r.wide, `${lang}: topo novo sem a nuvem, sem «undefined» e sem deslizar para o lado`);
+    const r = await q.evaluate(() => ({ sky: !!document.querySelector('.whead .skyadd'), nv: !!document.querySelector('.skynv, .skysay, button.islenv[aria-label="Falar com a nuvem"]'), txt: document.querySelector('.wtop').innerText + document.querySelector('.wsheet').innerText,
+      ink: getComputedStyle(document.querySelector('.wtop h1')).color, wide: document.documentElement.scrollWidth > innerWidth }));
+    ok(r.sky && !r.nv && !/undefined/.test(r.txt) && !r.wide, `${lang}: topo novo sem a nuvem a conversar, sem «undefined» e sem deslizar para o lado`);
     ok(/rgb\(2[0-9]{2}, 2[0-9]{2}, 2[0-9]{2}\)/.test(r.ink), `${lang}: no modo escuro o título fica claro`);
     ok(!q.errs.length, `${lang}: sem erros ` + q.errs.join(' | '));
     await q.context().close();
@@ -48,8 +48,9 @@ module.exports = async ({ browser, base }) => {
   const fits = async q => q.evaluate(() => {
     const s = document.querySelector('.skysay');
     if (s) s.textContent = 'Mesmo nos dias em que te sentes em baixo, o teu bebé tem em ti o sítio mais seguro do mundo.';
+    if (s) dispatchEvent(new Event('resize'));
     const e = document.scrollingElement;
-    return { tall: e.scrollHeight - e.clientHeight, wide: document.documentElement.scrollWidth - innerWidth };
+    return { tall: e.scrollHeight - e.clientHeight + (document.getElementById('isleWorld') ? 0 : 999), wide: document.documentElement.scrollWidth - innerWidth };
   });
   for (const [w, h] of [[390, 844], [390, 664], [375, 667]]) for (const lang of ['pt', 'en', 'es', 'fr']) for (const n of [0, 5]) {
     const st = withToday({ lang }, n);
@@ -63,13 +64,14 @@ module.exports = async ({ browser, base }) => {
   // O que saiu do ecrã continua a um toque, em folhas: calendário, o dia completo, «Para ti hoje» e «Mais».
   const o = await open(browser, base, { st: withToday({}, 3) });
   ok(await o.locator('.mealtile').count() === 4 && await o.locator('.mealtile.has').count() === 2, 'as quatro refeições em resumo, com as de hoje preenchidas');
+  await o.locator('.whandle').click(); await o.waitForTimeout(600);
   await o.locator('.tnav').first().click(); await o.waitForTimeout(500);
   ok(await o.locator('#sheet .cday').count() >= 7 && /Ver o mês/.test(await sheet(o)), 'o calendário abre numa folha, com «Ver o mês»');
   ok(await o.evaluate(() => getComputedStyle(document.getElementById('sheet')).animationTimingFunction.replace(/\s/g, '') === 'cubic-bezier(0.32,0.72,0,1)'), 'a folha abre com a curva cubic-bezier(.32,.72,0,1)');
   await o.locator('#sheet .cday').first().click(); await o.waitForTimeout(500);
   ok(!(await o.evaluate(() => document.getElementById('sheet').open)) && await o.locator('.sky.past').count() === 1 && await o.locator('main .fab').count() === 1, 'escolher um dia fecha a folha e mostra esse dia');
   await o.locator('.sky.past .glance button').click(); await o.waitForTimeout(400);
-  ok(await o.locator('.sky .skyadd').count() === 1, '«‹ Hoje» volta ao dia de hoje');
+  ok(await o.locator('.whead .skyadd').count() === 1, '«‹ Hoje» volta ao dia de hoje');
   await o.locator('.mealtile.has').first().click(); await o.waitForTimeout(500);
   ok(/Cenoura/.test(await sheet(o)) && await o.locator('#sheet .dayfull').count() === 1, 'tocar numa refeição com registos abre o dia completo');
   await o.evaluate(() => document.getElementById('sheet').close()); await o.waitForTimeout(300);
@@ -96,7 +98,9 @@ module.exports = async ({ browser, base }) => {
       bad.push(...(await sideways(q)).map(x => `separador ${i + 1}: ${x}`));
     }
     await q.locator('.tabs button').first().click(); await q.waitForTimeout(400);
-    for (const sel of ['.skyadd', '.mealtile:not(.has)', '.tnav', '.foryou', '.islebtn']) {
+    await q.evaluate(() => { const h = document.querySelector('.whandle'); if (h.getAttribute('aria-expanded') !== 'true') h.click(); }); await q.waitForTimeout(600);
+    bad.push(...(await sideways(q)).map(x => `gaveta aberta: ${x}`));
+    for (const sel of ['.skyadd', '.mealtile:not(.has)', '.tnav', '.foryou', '.wday']) {
       await q.locator(sel).first().click(); await q.waitForTimeout(500);
       bad.push(...(await sideways(q)).map(x => `${sel}: ${x}`));
       await q.evaluate(() => document.getElementById('sheet').close()); await q.waitForTimeout(300);

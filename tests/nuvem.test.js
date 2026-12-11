@@ -1,4 +1,4 @@
-// A nuvem: abre, responde com frases gravadas, regista só depois de confirmar, mostra ajuda num pedido a sério.
+// A nuvem: abre (a partir da ilha do «Hoje»), responde com frases gravadas, regista só depois de confirmar, mostra ajuda num pedido a sério.
 const { open, state, saved, ok } = require('./lib');
 
 // Sem microfone nem som: regista as gravações tocadas e termina-as logo.
@@ -11,8 +11,8 @@ const FAKE_AUDIO = `
 
 module.exports = async ({ browser, base }) => {
   const p = await open(browser, base, { st: state({ nuvemVoice: true }, 3), init: FAKE_AUDIO });
-  ok(await p.locator('.nvdock').count() === 1 && await p.locator('.skynv').count() === 1, 'a nuvem está no topo do Hoje (e a do canto espera)');
-  await p.locator('.skynv').click();
+  ok(await p.locator('.nvdock').count() === 1 && await p.locator('#isleWorld button.islenv').count() === 1, 'a nuvem mora na ilha do Hoje (e a do canto espera)');
+  await p.locator('#isleWorld button.islenv').dispatchEvent('click'); // a ilha flutua (nunca está «parada» para o Playwright)
   await p.waitForTimeout(800);
   ok(await p.locator('dialog.nvstage[open]').count() === 1, 'ao tocar abre-se em grande');
 

@@ -936,14 +936,7 @@ dialog .card.links{border:0;padding:0}
 .report th{overflow-wrap:anywhere}
 
 /* ---------- A ilha da nuvem ---------- */
-/* No «Hoje»: a ilha pequenina ao lado do «Adicionar». A estrelinha aparece quando nasceu alguma coisa desde a última visita. */
-.onetela .glance{grid-template-columns:minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:auto}
-.glance .islebtn{position:relative;display:grid;place-items:center;width:58px;min-height:40px;margin:-4px 0;padding:0;border:0;background:none;border-radius:14px;-webkit-tap-highlight-color:transparent}
-.islebtn img{display:block;width:56px;height:auto;filter:drop-shadow(0 4px 5px rgba(70,51,43,.16));animation:islebob 5s ease-in-out infinite}
-.islebtn:active img{transform:scale(.94)}
-.islebtn.new::after{content:'';position:absolute;top:1px;right:3px;width:11px;height:11px;background:#e7bd62;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);animation:islespark 2.4s ease-in-out infinite}
-@keyframes islebob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
-@keyframes islespark{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.7);opacity:.6}}
+/* Em «Mais», a linha da ilha (abre a folha). */
 .islelink .islerowimg{width:44px;height:auto;flex:none}
 /* A folha: o céu por trás, a ilha ao centro e a horta em cima da relva. */
 .isle{position:relative;width:100%;aspect-ratio:1/1;max-width:440px;margin:4px auto 0;border-radius:24px;overflow:hidden;
@@ -1036,21 +1029,63 @@ dialog .card.links{border:0;padding:0}
 .isleshoot{position:absolute;width:3.6%;transform-origin:50% 50%}
 .isleshoot img{position:relative;width:100%;height:auto}
 .isleshoot::before{content:'';position:absolute;left:55%;top:42%;width:520%;height:16%;border-radius:999px;background:linear-gradient(to right,rgba(255,231,170,.9),rgba(255,231,170,0))}
-/* A ilha em linha (ecrãs grandes): o espaço que sobra no «Hoje». Tocar abre a folha; em português, tocar na nuvem abre a conversa. */
-.isleinline{position:relative;flex:none;border-radius:26px;overflow:hidden;box-shadow:var(--shadow);
-  background:linear-gradient(to bottom,var(--veil),var(--veil-soft)),var(--sky) 50% 30%/cover no-repeat,var(--card)}
-.isleinline:not([hidden]){display:flex;align-items:center;justify-content:center}
-.isleinline.night{background:linear-gradient(to bottom,rgba(52,56,92,.78),rgba(92,86,120,.5) 55%,var(--veil-soft)),var(--sky) 50% 30%/cover no-repeat,#3b3550}
-.isleopen{position:absolute;inset:0;z-index:0;width:100%;padding:0;border:0;background:none;border-radius:inherit;-webkit-tap-highlight-color:transparent}
-.isleinline .isle{position:relative;z-index:1;flex:none;margin:0;max-width:none;aspect-ratio:auto;border-radius:0;background:none;overflow:visible;pointer-events:none}
-.isleinline .isledeep{z-index:0}
-.isleinline.paused *{animation-play-state:paused!important}
-.isleinltitle{position:absolute;z-index:2;left:20px;bottom:14px;margin:0;font-family:var(--title);font-size:20px;line-height:1.2;color:var(--ink);pointer-events:none}
-.isleinline.night .isleinltitle{color:#f4ecdf}
-.isleinlempty{position:absolute;z-index:2;right:20px;top:16px;max-width:min(60%,300px);margin:0;text-align:right;font-size:15px;color:var(--body);pointer-events:none}
-.isleinline.night .isleinlempty{color:#efe6da}
-/* Com a ilha em linha à vista, a nuvem mora só lá: sai do topo e do canto, e a ilha pequenina do relance também sai. */
-body.isleline .skynv,body.isleline .glance .islebtn{display:none}
+/* ===== O mundo no «Hoje» (como o planeta do Tolan): o céu e a ilha em ecrã inteiro, o topo pequeno e a gaveta por cima. ===== */
+body.onworld .top{background:transparent;border-bottom-color:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
+body.onworld main{padding-top:4px}
+body.worldnight .brand{border-radius:14px;background:var(--glass);box-shadow:0 0 0 6px var(--glass)}
+main.enter>.world,main.enter>.wdock{animation:none}
+.world{position:fixed;inset:0;z-index:0;overflow:hidden;touch-action:none;-webkit-tap-highlight-color:transparent;
+  background:linear-gradient(to bottom,var(--veil),var(--veil-soft) 78%),var(--sky) 50% 18%/cover no-repeat,var(--bg)}
+.world.night{background:linear-gradient(to bottom,rgba(52,56,92,.84),rgba(92,86,120,.56) 62%,var(--veil-soft)),var(--sky) 50% 18%/cover no-repeat,#3b3550}
+.world .isledeep{z-index:0}
+.wstage{position:absolute;z-index:1;transform-origin:0 0;pointer-events:none;will-change:transform;transition:transform .5s cubic-bezier(.22,1.16,.36,1)}
+.world .isle{width:100%;height:100%;max-width:none;margin:0;aspect-ratio:auto;border-radius:0;background:none;overflow:visible}
+.world.paused *{animation-play-state:paused!important}
+/* As coisas pequenas da ilha (plantas, estrela cadente…) tocam-se numa área de pelo menos 40 px, sem mudar o desenho. */
+.world .islething::before,.world .islesky::before{content:'';position:absolute;left:50%;top:50%;width:max(100%,40px);height:max(100%,40px);transform:translate(-50%,-50%)}
+.wempty{position:absolute;z-index:2;left:50%;transform:translate(-50%,-100%);margin:0;width:max-content;max-width:min(82%,340px);padding:6px 14px;border-radius:999px;
+  background:var(--glass);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);font-size:14px;line-height:1.3;color:var(--body);text-align:center;pointer-events:none}
+/* O topo: pequeno, por cima do céu, com um véu creme por trás do texto. */
+.wtop{position:relative;z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
+.wtop>*{pointer-events:auto}
+.wtop .hello{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;max-width:100%;padding:5px 14px 6px;border-radius:18px;background:var(--glass);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 8px 22px -16px rgba(70,51,43,.45)}
+.wtop .hello h1{order:-1;font-size:25px;line-height:1.15}
+.wtop .hello .muted{margin:0;font-size:14px;color:var(--body)}
+.wtop .babypick{margin:-6px 0;min-height:36px}
+.wtop .skysay{align-self:stretch;padding:8px 13px;border-radius:18px;font-size:16px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+  box-shadow:0 8px 22px -16px rgba(70,51,43,.45)}
+@media (max-height:700px){.wtop .skysay{-webkit-line-clamp:2;font-size:15px}}
+/* A gaveta: entre o cabeçalho e os separadores; só a parte de cima fica à vista (transform), o resto desliza para baixo dos separadores. */
+.wdock{position:fixed;left:0;right:0;z-index:4;overflow:hidden;pointer-events:none}
+.wsheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;max-height:calc(100% - 8px);display:flex;flex-direction:column;gap:10px;padding:0 14px 14px;
+  border-radius:26px 26px 0 0;background:color-mix(in srgb,var(--card) 95%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
+  box-shadow:0 -14px 34px -20px rgba(70,51,43,.42),0 0 0 1px var(--line);pointer-events:auto;touch-action:none;will-change:transform;
+  transition:transform .5s cubic-bezier(.22,1.16,.36,1)}
+.wsheet.drag,.wsheet.instant,.wstage.drag,.wstage.instant{transition:none}
+.whandle{flex:none;display:grid;place-items:center;height:30px;margin:0 -14px -10px;padding:0;border:0;background:none;border-radius:26px 26px 0 0;cursor:grab;-webkit-tap-highlight-color:transparent}
+.whandle i{display:block;width:42px;height:5px;border-radius:999px;background:var(--edge)}
+.wsheet .whead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.whead .gchips span{background:var(--bg)}
+.whead .gchips .new{background:var(--tint)}
+.wsheet .mealgrid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.wsheet .mealtile{min-height:58px;padding:7px 9px;gap:3px}
+.wsheet .mealtile{position:relative}
+.wsheet .mtname{font-size:12.5px;overflow-wrap:normal}
+.wsheet .mtname .mdot{position:absolute;top:8px;right:8px}
+.wsheet .mtadd{width:24px;height:24px;margin-top:0}
+.wmore{display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;overscroll-behavior:contain}
+.wmore .foryou{flex:none;margin:0;background:var(--bg);box-shadow:none;border:1px solid var(--line)}
+.wday{align-self:center;min-height:40px}
+/* O balão de uma coisa da ilha. */
+.wpop{position:fixed;z-index:7;width:max-content;max-width:min(280px,calc(100vw - 24px));display:flex;flex-direction:column;gap:2px;padding:9px 14px 11px;border-radius:18px;
+  background:var(--card);color:var(--body);font-size:14px;line-height:1.35;box-shadow:0 14px 32px -14px rgba(70,51,43,.5),0 0 0 1px var(--line);transform-origin:var(--ax) 100%}
+.wpop.below{transform-origin:var(--ax) 0}
+.wpop b{font-family:var(--title);font-weight:400;font-size:18px;line-height:1.25;color:var(--ink)}
+.wpop::after{content:'';position:absolute;left:var(--ax);bottom:-6px;width:13px;height:13px;margin-left:-6.5px;background:var(--card);transform:rotate(45deg);box-shadow:1px 1px 0 var(--line)}
+.wpop.below::after{bottom:auto;top:-6px;box-shadow:-1px -1px 0 var(--line)}
+/* Com o mundo à vista, a nuvem mora só lá: a do canto e o seu balão saem (nunca há duas). */
+body.isleline .skynv{display:none}
 body.isleline .nvdock{opacity:0;pointer-events:none}
 body.isleline .nvpeek{display:none}
-@media (prefers-reduced-motion:reduce){.isle *,.islebtn img,.islebtn.new::after{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.isle *,.world *{animation:none!important}.wsheet,.wstage{transition:none}}
