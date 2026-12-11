@@ -2248,7 +2248,18 @@
       const acts = id === 'sing' || id === 'cry' ? [breathBtn()] : id === 'can' && /ajuda/.test(s) ? [helpBtns()] : null; // «preciso de ajuda»: os botões do SNS 24 e do 112 ficam à mão
       say(hit ? c.say[hit[1]] : pickNew(c.say), c.mood, acts);
     };
+    // Tira-dúvidas: a nuvem não responde à dúvida; leva à ficha do alimento ou ao guia da app. Saúde é com o pediatra.
+    const doubtReply = d => {
+      const D = NV.PHRASES.doubt, guides = (window.DiaryGuides || {}).pt || [];
+      const gBtn = id => { const g = guides.find(x => x.id === id); return g ? el('button', { class: 'ghost small', onclick: () => openGuide(g) }, t().nvReadGuide(g.title)) : null; };
+      const food = d.kind === 'food' && F.byId.get(d.food);
+      if (d.kind === 'health') { char.dataset.joy = 'abracar'; say(D.health, 'care', [gBtn(d.guide), helpBtns()].filter(Boolean)); }
+      else if (food) { char.dataset.joy = 'pensar'; say(D.food, 'idle', [el('button', { class: 'ghost small', onclick: () => openFoodDetail(food) }, t().nvReadGuide(fname(food)))]); }
+      else if (d.kind === 'guide' && gBtn(d.guide)) { char.dataset.joy = 'pensar'; say(D.guide, 'idle', [gBtn(d.guide)]); }
+      else { char.dataset.joy = 'pensar'; say(D.unknown, 'idle', [el('button', { class: 'ghost small', onclick: () => { closeStage(); tab = 'guides'; render(); window.scrollTo(0, 0); } }, t().guidesTitle)]); }
+    };
     const localReply = r => {
+      if (r.doubt) { doubtReply(r.doubt); return; }
       if (r.journal && r.mood !== 'help') { journalCard(r.journal, true); return; }
       if (r.chat && r.chatFirst && r.mood !== 'help' && !r.items.length) { chatReply(r.chat); return; }
       if (r.mood === 'help') say(NV.PHRASES.help, 'care', [helpBtns()]);
@@ -2283,6 +2294,7 @@
       const named = text.match(NAME_RE);
       if (named && cleanName(named[1])) { closePanel(); setName(cleanName(named[1])); return; }
       const r = NV.parse(text, F.foods);
+      if (!pending) r.doubt = NV.doubt(text, F.foods, r);
       if (r.mood) nvMark(r.mood);
       if (pending && !r.journal && !r.items.length && (r.yes || r.no)) {
         if (r.yes) pending.save(); else { closePanel(); char.dataset.joy = 'nao'; say(NV.PHRASES.notSaved, 'idle'); }
