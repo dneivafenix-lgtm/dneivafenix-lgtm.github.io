@@ -2040,11 +2040,42 @@
     setTimeout(() => { if (dock) { nvRest(); nvGesture(dock.firstChild, 'hop'); } }, 7000 + Math.random() * 6000);
   };
   const hidePeek = () => { if (peekNode) { peekNode.remove(); peekNode = null; } };
+  // Visual 2.0: topo do «Hoje» sobre o céu. A nuvem e a frase do dia ficam em destaque (só onde a nuvem existe: em português),
+  // com o dia num relance (alimentos de hoje, novos, próximo marco) e o registo à mão. Enquanto este topo está à vista,
+  // a nuvem do canto esconde-se (classe «skyon» no body), para não haver duas nuvens no ecrã.
+  const skyHero = (hello, { foods, fresh, add }) => {
+    const on = nuvemOn() && state.onboarded;
+    const dayNum = Math.floor(parse(todayIso()).getTime() / 864e5);
+    const next = CFG.milestones.find(m => m > new Set(state.log.map(e => e.food)).size);
+    let nv = null;
+    if (on) {
+      const art = nuvemArt(); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
+      nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => openStage() }, art);
+    }
+    const hero = el('section', { class: 'sky' + (on ? ' hasnv' : '') },
+      el('div', { class: 'skytop' }, hello, nv),
+      on ? el('p', { class: 'skysay' }, NV.pick(NV.PHRASES.daily, dayNum)) : null,
+      el('div', { class: 'glance' },
+        el('span', {}, t().sumFoods(foods)),
+        fresh ? el('span', { class: 'new' }, t().sumNew(fresh)) : null,
+        next ? el('span', {}, t().nextMilestone(next)) : null),
+      el('button', { class: 'primary skyadd', onclick: add }, icon('plus', 20), el('span', {}, t().add)));
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(es => {
+        const seen = hero.isConnected && es[es.length - 1].intersectionRatio > .45;
+        document.body.classList.toggle('skyon', seen && on);
+        document.body.classList.toggle('skytop-on', seen);
+        if (!hero.isConnected) io.disconnect();
+      }, { threshold: [0, .45, 1] });
+      io.observe(hero);
+    }
+    return hero;
+  };
   // Uma vez por dia, a nuvem aparece com uma frase de incentivo.
   const maybePeek = () => {
     const today = todayIso();
     let seen = ''; try { seen = localStorage.getItem('pn-nuvem-peek') || ''; } catch { /* sem armazenamento */ }
-    if (seen === today || tab !== 'today' || nightNow()) return;
+    if (seen === today || tab !== 'today' || nightNow() || document.querySelector('.skysay')) return; // no topo do «Hoje» a frase do dia já está à vista
     try { localStorage.setItem('pn-nuvem-peek', today); } catch { /* só não fica lembrado */ }
     const dayNum = Math.floor(parse(today).getTime() / 864e5);
     setTimeout(() => {
@@ -2536,12 +2567,14 @@
     const pool = hasRecipes() && day === today ? eligible() : [];
     const daily = pool.length ? pool[dayNum % pool.length] : null;
 
+    const hello = el('div', { class: 'hello' },
+      el('p', { class: 'muted' }, state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
+        : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint)),
+      el('h1', {}, day === today ? t().today : long(day)));
+
     return [
       babySwitch(),
-      el('div', { class: 'hello' },
-        el('p', { class: 'muted' }, state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
-          : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint)),
-        el('h1', {}, day === today ? t().today : long(day))),
+      day === today ? skyHero(hello, { foods: entries.length, fresh, add: openAdd }) : hello,
       calWide ?       el('div', { class: 'card cal' },
         el('div', { class: 'calhead' },
           el('button', { 'aria-label': t().prevMonth, onclick: () => shiftMonth(-1) }, '‹'),

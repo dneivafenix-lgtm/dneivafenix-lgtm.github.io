@@ -1,4 +1,5 @@
-/* Tema de petitnuvem.com: cartões brancos sobre creme, um só castanho, Manrope nos títulos e DM Sans no texto. Com modo escuro. */
+/* Tema de petitnuvem.com: cartões claros sobre creme, um só castanho, Gilda Display nos títulos, Manrope nos rótulos e DM Sans no texto. Com modo escuro.
+   O «Visual 2.0» (céu de nuvens, topo do Hoje, acabamentos) está no fim do ficheiro. */
 /* Tipos de letra alojados com a app (licença OFL, ver fonts/), para não fazer pedidos a terceiros. */
 @font-face{font-family:'DM Sans';font-style:normal;font-display:swap;font-weight:100 1000;src:url(fonts/dm-sans-latin-ext-wght-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:'DM Sans';font-style:normal;font-display:swap;font-weight:100 1000;src:url(fonts/dm-sans-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
@@ -6,7 +7,7 @@
 @font-face{font-family:'Manrope';font-style:normal;font-display:swap;font-weight:200 800;src:url(fonts/manrope-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:'Caveat';font-style:normal;font-display:swap;font-weight:400 700;src:url(fonts/caveat-latin-ext-wght-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:'Caveat';font-style:normal;font-display:swap;font-weight:400 700;src:url(fonts/caveat-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-:root{--ease-out:cubic-bezier(.23,1,.32,1);--ease-drawer:cubic-bezier(.32,.72,0,1);--bg:#faf6f2;--card:#fff;--ink:#3b2e28;--body:#5e4e46;--muted:#77675f;--line:rgba(107,82,70,.16);--edge:rgba(107,82,70,.3);--brand:#6b5246;--on-brand:#fff;--tint:#e6ecdf;--tint-ink:#3f4d39;--accent:#d9a441;--on-accent:#3b2e28;--focus:#c98a5e;--warn:#b0453a;--warn-bg:#f6dcd8;--note-bg:#f8e3d3;--track:rgba(59,46,40,.12);--shadow:0 1px 2px rgba(59,46,40,.04),0 12px 32px -14px rgba(59,46,40,.14);--logo-img:block;--logo-txt:none;--display:Manrope,'DM Sans',system-ui,sans-serif;--text:'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif}
+:root{--ease-out:cubic-bezier(.23,1,.32,1);--ease-drawer:cubic-bezier(.32,.72,0,1);--bg:#faf6f0;--card:#fffdfa;--ink:#46332b;--body:#5e4b41;--muted:#77655b;--line:rgba(107,82,70,.16);--edge:rgba(107,82,70,.3);--brand:#4a372e;--on-brand:#fffaf4;--tint:#e6ecdf;--tint-ink:#3f4d39;--accent:#d9a441;--on-accent:#3b2e28;--focus:#c98a5e;--warn:#b0453a;--warn-bg:#f6dcd8;--note-bg:#f8e3d3;--track:rgba(59,46,40,.12);--shadow:0 1px 2px rgba(59,46,40,.04),0 12px 32px -14px rgba(59,46,40,.14);--logo-img:block;--logo-txt:none;--display:Manrope,'DM Sans',system-ui,sans-serif;--text:'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1613;--card:#28201c;--ink:#f5ede7;--body:#d9cbc2;--muted:#a8978d;--line:#3a2f2a;--edge:#54463f;--brand:#d9b9a6;--on-brand:#2a1f1a;--tint:#2b3327;--tint-ink:#c9d8bf;--accent:#d9a441;--on-accent:#3b2e28;--focus:#e0a37a;--warn:#f0a094;--warn-bg:#42231f;--note-bg:#3a2a20;--track:rgba(245,237,231,.14);--shadow:0 0 0 1px #3a2f2a;--logo-img:none;--logo-txt:flex;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#1c1613;--card:#28201c;--ink:#f5ede7;--body:#d9cbc2;--muted:#a8978d;--line:#3a2f2a;--edge:#54463f;--brand:#d9b9a6;--on-brand:#2a1f1a;--tint:#2b3327;--tint-ink:#c9d8bf;--accent:#d9a441;--on-accent:#3b2e28;--focus:#e0a37a;--warn:#f0a094;--warn-bg:#42231f;--note-bg:#3a2a20;--track:rgba(245,237,231,.14);--shadow:0 0 0 1px #3a2f2a;--logo-img:none;--logo-txt:flex;color-scheme:dark}
 *{box-sizing:border-box}
@@ -835,3 +836,62 @@ body.bare .consent{bottom:calc(12px + env(safe-area-inset-bottom))}
 .consentbtns{display:flex;gap:8px;margin-top:10px}
 .consentbtns button{flex:1;min-height:44px}
 body.consent-open .nvdock{display:none}
+
+/* ===== Visual 2.0 (12/12): a mesma linguagem do site novo — creme #faf6f0, tinta #46332b, títulos em Gilda Display e o céu de nuvens. ===== */
+@font-face{font-family:'Gilda Display';font-style:normal;font-display:swap;font-weight:400;src:url(fonts/gilda-display-latin-ext-400-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Gilda Display';font-style:normal;font-display:swap;font-weight:400;src:url(fonts/gilda-display-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{--title:'Gilda Display',Georgia,'Times New Roman',serif;--sky:url(img/nuvens-700.webp);--veil:rgba(250,246,240,.44);--veil-soft:rgba(250,246,240,.74);--glass:rgba(255,253,250,.8);
+  --shadow:0 1px 2px rgba(70,51,43,.04),0 16px 36px -20px rgba(70,51,43,.24)}
+@media (min-width:560px){:root{--sky:url(img/nuvens-1400.webp)}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--veil:rgba(28,22,19,.74);--veil-soft:rgba(28,22,19,.88);--glass:rgba(40,32,28,.82);--shadow:0 0 0 1px #3a2f2a}}
+:root[data-theme="dark"]{--veil:rgba(28,22,19,.74);--veil-soft:rgba(28,22,19,.88);--glass:rgba(40,32,28,.82);--shadow:0 0 0 1px #3a2f2a}
+
+/* Títulos como no site: Gilda Display, peso normal. Os rótulos pequenos e os nomes nas listas ficam em Manrope. */
+h1,.card>h2,.alghead h2,.sheethead h2{font-family:var(--title);font-weight:400;letter-spacing:0}
+.hello h1{font-size:clamp(34px,9.4vw,44px);line-height:1.05}
+.card>h2,.alghead h2{font-size:21px;line-height:1.2}
+.sheethead h2{font-size:26px}
+
+/* Acabamentos: raios e sombras suaves, botões e separadores. */
+.card{border-radius:22px}
+.primary{box-shadow:0 10px 22px -14px rgba(59,44,37,.55)}
+.primary,.ghost,.danger{transition:transform .16s var(--ease-drawer),background-color .2s ease}
+.chip{transition:background-color .2s ease,border-color .2s ease,color .2s ease}
+.tabs{box-shadow:0 -10px 30px -22px rgba(70,51,43,.35)}
+.tabs .ico{transition:background .28s var(--ease-drawer)}
+dialog{box-shadow:0 -18px 50px -24px rgba(43,32,27,.45)}
+dialog::backdrop{background:rgba(43,32,27,.42);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+/* Entradas com a curva das folhas do site. A troca de separador fica curta, porque se usa muitas vezes. */
+main.enter>*{animation:rise .26s var(--ease-drawer) both}
+dialog[open]{animation:sheet .42s var(--ease-drawer)}
+dialog[open]::backdrop{animation:fade .32s ease}
+@keyframes sheet{from{transform:translateY(56px);opacity:0}}
+
+/* Topo do «Hoje»: o céu, a nuvem e a frase do dia, o dia num relance e o registo à mão. */
+.sky{position:relative;display:flex;flex-direction:column;gap:12px;padding:18px 18px 16px;border-radius:26px;overflow:hidden;box-shadow:var(--shadow);
+  background:linear-gradient(to bottom,var(--veil),var(--veil-soft)),var(--sky) 50% 28%/cover no-repeat,var(--card)}
+.skytop{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;min-height:92px}
+.sky .hello{min-width:0;padding-bottom:4px}
+.sky .hello .muted{color:var(--body)}
+.skynv{flex:none;width:108px;height:102px;margin:-8px -4px -6px 0;padding:0;border:0;background:none;border-radius:28px;filter:drop-shadow(0 10px 14px rgba(70,51,43,.16));-webkit-tap-highlight-color:transparent}
+.skynv:active .nvbody{animation:nvsquish .4s ease}
+.skysay{position:relative;margin:0;padding:13px 16px;border-radius:20px 8px 20px 20px;background:var(--glass);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  font-family:var(--title);font-size:19px;line-height:1.35;color:var(--ink);text-wrap:pretty}
+.glance{display:flex;flex-wrap:wrap;gap:6px}
+.glance span{font-size:13px;font-weight:600;border-radius:999px;padding:5px 11px;background:var(--glass);color:var(--body)}
+.glance .new{background:var(--tint);color:var(--tint-ink)}
+.skyadd{display:flex;align-items:center;justify-content:center;gap:8px}
+/* Enquanto o topo está à vista, a nuvem do canto espera (volta ao deslizar ou noutro separador). */
+.nvdock{transition:transform 2.4s ease-in-out,opacity .3s ease}
+body.skyon .nvdock{opacity:0;pointer-events:none}
+body.skyon .nvpeek{display:none}
+/* O botão redondo de adicionar só aparece quando o do topo já não está à vista. */
+.fab{transition:transform .12s,opacity .25s ease}
+body.skytop-on .fab{opacity:0;pointer-events:none}
+
+/* A nuvem em grande: o mesmo céu. */
+.nvsky{background:linear-gradient(to bottom,var(--veil) 0%,var(--veil-soft) 46%,var(--bg) 74%),var(--sky) 50% 0/100% auto no-repeat,var(--bg)}
+:root[data-theme=dark] .nvsky{background:linear-gradient(to bottom,var(--veil) 0%,var(--veil-soft) 46%,var(--bg) 74%),var(--sky) 50% 0/100% auto no-repeat,var(--bg)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .nvsky{background:linear-gradient(to bottom,var(--veil) 0%,var(--veil-soft) 46%,var(--bg) 74%),var(--sky) 50% 0/100% auto no-repeat,var(--bg)}}
+
+@media (prefers-reduced-motion:reduce){.primary,.ghost,.danger,.chip,.tabs .ico,.nvdock,.fab{transition:none}main.enter>*,dialog[open],dialog[open]::backdrop{animation:none}.skynv:active .nvbody{animation:none}}
