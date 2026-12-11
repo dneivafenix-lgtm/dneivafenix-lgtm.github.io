@@ -950,3 +950,12 @@ dialog .card.links{border:0;padding:0}
 /* A semana contada pela nuvem: o balão dela abre a folha. */
 .weeknv.told{margin:12px 0 4px;align-items:center}
 .weeknv.told p{font-family:var(--title);font-size:18px;line-height:1.35;color:var(--ink)}
+/* Pergunta do dia no topo do «Hoje»: a pergunta e três respostas de um toque, na altura da frase do dia. */
+.skysay{cursor:pointer}
+.onetela .skysay.skyask{display:block;padding:8px 10px 9px 13px}
+.skyask p{margin:0 0 6px}
+.ciopts{display:flex;flex-wrap:wrap;gap:6px}
+.ciopts button{font:inherit;font-family:var(--display);font-size:13.5px;font-weight:600;min-height:34px;padding:0 11px;border:1px solid var(--edge);border-radius:999px;background:var(--card);color:var(--ink);transition:transform .16s var(--ease-drawer)}
+.ciopts button:active{transform:scale(.96)}
+.skysay:not(.skyask) p{margin:0}
+@media (prefers-reduced-motion:reduce){.ciopts button{transition:none}.ciopts button:active{transform:none}}

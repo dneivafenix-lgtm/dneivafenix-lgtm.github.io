@@ -1899,7 +1899,7 @@
     const when = n => n === 1 ? 'Ontem' : n === 2 ? 'Anteontem' : 'No outro dia';
     for (const n of [1, 2, 3]) {
       const mood = (m.moods || {})[ago(n)];
-      if (NV_FEEL[mood] || mood === 'proud') return { text: NV.PHRASES.recall[mood] };
+      if (NV_FEEL[mood] || mood === 'proud' || (mood === 'ok' && NV.clip(NV.PHRASES.recall.ok))) return { text: NV.PHRASES.recall[mood] }; // «estavas bem» só quando tiver gravação
     }
     const baby = state.baby.name || 'o bebé';
     const recent = state.log.filter(e => e.date >= ago(3) && e.date < today).sort((a, b) => b.date.localeCompare(a.date));
@@ -2067,9 +2067,29 @@
       const art = nuvemArt(); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
       nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => openStage() }, art);
     }
+    // Pergunta do dia (uma vez por dia, fora da noite): três respostas de um toque. A nuvem guarda a resposta em pn-nuvem-me
+    // e lembra-se dela no dia seguinte, aqui («Ontem estavas cansada. E hoje?») e ao abrir (nvRecall). Depois de responder,
+    // e à noite, fica a frase do dia. Tocar no balão abre a nuvem em grande.
+    const sayBox = () => {
+      const C = NV.PHRASES.checkin, m = nvMe(), today = todayIso();
+      const open = e => { if (!e.target.closest('button')) openStage(); };
+      if (m.checkin === today || nightNow() || !lsGet('pn-nuvem-intro'))
+        return el('p', { class: 'skysay', onclick: open }, NV.pick(NV.PHRASES.daily, dayNum));
+      const y = iso((d => (d.setDate(d.getDate() - 1), d))(parse(today)));
+      const text = el('p', {}, (m.checkin === y && C.again[(m.moods || {})[y]]) || C.ask);
+      const box = el('div', { class: 'skysay skyask', onclick: open }, text);
+      const answer = mood => {
+        nvMark(mood);
+        const n = nvMe(); n.checkin = today; n.moods = n.moods || {}; if (n.moods[today] !== 'help') n.moods[today] = mood; nvMeSave(n);
+        box.classList.remove('skyask'); box.replaceChildren(el('p', {}, C.reply[mood]));
+        if (nv) speak(nv.firstChild, C.reply[mood], mood === 'ok' ? 'happy' : 'care');
+      };
+      box.append(el('div', { class: 'ciopts', role: 'group', 'aria-label': C.ask }, C.opts.map(([mood, label]) => el('button', { onclick: () => answer(mood) }, label))));
+      return box;
+    };
     const hero = el('section', { class: 'sky' + (on ? ' hasnv' : '') + (isToday ? '' : ' past') },
       el('div', { class: 'skytop' }, hello, nv),
-      on ? el('p', { class: 'skysay' }, NV.pick(NV.PHRASES.daily, dayNum)) : null,
+      on ? sayBox() : null,
       el('div', { class: 'glance' },
         el('div', { class: 'gchips' },
           el('span', {}, t().sumFoods(foods)),
