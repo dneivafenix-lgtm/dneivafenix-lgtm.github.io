@@ -47,6 +47,10 @@
     method: METHODS.includes(b.method) ? b.method : '', premature: !!b.premature, eczema: !!b.eczema, diet: ['veg', 'vegan'].includes(b.diet) ? b.diet : '',
     avoid: (Array.isArray(b.avoid) ? b.avoid : []).filter(a => F.allergens.includes(a)),
     marcos: Array.isArray(b.marcos) ? b.marcos.filter(m => CFG.milestones.includes(m)) : null,
+    sky: Math.max(0, Math.min(999, Math.round(+b.sky || 0))),
+    // A ilha da nuvem: grupos já nascidos (pela ordem) e o que a mãe já viu (para o que é novo brotar uma vez).
+    ilha: [...new Set(Array.isArray(b.ilha) ? b.ilha : [])].filter(g => window.DiaryIsle && g in window.DiaryIsle.GROUPS),
+    ilhaVista: { g: Math.max(0, Math.round(+b.ilhaVista?.g || 0)), n: Math.max(0, Math.round(+b.ilhaVista?.n || 0)) },
     prizes: (Array.isArray(b.prizes) ? b.prizes : []).filter(m => CFG.milestones.includes(m)),
     bought: { week: DATE.test(b.bought?.week) ? b.bought.week : '', lines: (Array.isArray(b.bought?.lines) ? b.bought.lines : []).filter(x => typeof x === 'string').slice(0, 300) }
   });
@@ -183,6 +187,8 @@
     settings: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    calendar: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+    more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     photo: '<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',
     journal: '<path d="M6 4h10a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z"/><path d="M6 17a2 2 0 0 1 2-2h10M10 8h4"/>',
@@ -210,6 +216,19 @@
   const openSheet = (...kids) => {
     if (sheetOut) { const a = sheetOut; sheetOut = null; a.cancel(); sheet.style.transition = ''; sheet.style.transform = ''; }
     $('sheetBody').replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); if (!sheet.open) sheet.showModal(); $('sheetBody').scrollTop = 0;
+  };
+  // Folhas do «Hoje» (calendário, dia, «Para ti hoje», mais): refazem-se quando o ecrã se redesenha, para não ficarem com dados antigos.
+  let todaySheets = null, liveKey = '', liveMark = null;
+  const openLive = k => {
+    const kids = todaySheets && todaySheets[k] && todaySheets[k](); if (!kids) return;
+    liveKey = k; liveMark = el('span', { hidden: true }); openSheet(liveMark, kids);
+  };
+  const liveSync = keep => {
+    if (!liveMark || !liveMark.isConnected || !sheetShown()) { liveMark = null; return; }
+    const kids = keep && todaySheets && todaySheets[liveKey] ? todaySheets[liveKey]() : null;
+    if (!kids) { liveMark = null; closeSheet(); return; }
+    const top = $('sheetBody').scrollTop; liveMark = el('span', { hidden: true });
+    $('sheetBody').replaceChildren(liveMark, ...kids.flat(Infinity).filter(k => k != null && k !== false)); $('sheetBody').scrollTop = top;
   };
   const closeSheet = () => {
     if (!sheet.open || sheetOut) return;
@@ -1527,7 +1546,7 @@
         el('button', { class: 'ghost jarrow', disabled: at >= days.length - 1, 'aria-label': t().jNext, onclick: () => go(days[at + 1]) }, '›')),
       page,
       el('div', { class: 'jpages' }, el('p', { class: 'eyebrow' }, t().jPages),
-        el('div', { class: 'chips catstrip', style: 'position:static;border:0;margin-top:6px' }, [...days].reverse().map(d => el('button', { class: 'chip', 'aria-pressed': String(d === jday), onclick: () => go(d) }, d === today ? t().jToday : short(d)))),
+        el('div', { class: 'chips', style: 'margin-top:6px' }, [...days].reverse().slice(0, 8).map(d => el('button', { class: 'chip', 'aria-pressed': String(d === jday), onclick: () => go(d) }, d === today ? t().jToday : short(d)))),
         el('label', { class: 'field' }, t().jGoTo, jump)),
       written ? el('div', { class: 'card' }, el('h2', {}, t().jExportTitle), el('p', { class: 'muted' }, t().jExportHint),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary withtag', onclick: gate('journalBook', () => { tab = 'jbook'; render(); window.scrollTo(0, 0); }) }, t().jExportOpen, gtag('journalBook')))) : null
@@ -2040,11 +2059,350 @@
     setTimeout(() => { if (dock) { nvRest(); nvGesture(dock.firstChild, 'hop'); } }, 7000 + Math.random() * 6000);
   };
   const hidePeek = () => { if (peekNode) { peekNode.remove(); peekNode = null; } };
+  // ---------- A ilha da nuvem ----------
+  // Um pequeno mundo em peluche que cresce com o que o bebé prova (ideia do planeta do Tolan). Cada grupo de alimentos
+  // (mapa em ilha.js) faz nascer um objeto na horta; cada alimento novo acende uma estrela; os marcos trazem à ilha uma casinha,
+  // um baloiço, um moinho e um balão de ar quente, e ao céu um balão, um passarinho, um arco-íris, um papagaio e uma estrela cadente.
+  // Nunca murcha: o que nasceu fica (state.baby.ilha guarda os grupos pela ordem em que nasceram e state.baby.sky o máximo de
+  // alimentos diferentes), mesmo que um registo seja apagado depois. Sem tarefas, sem energia, sem dias seguidos.
+  // As imagens só se descarregam quando a mãe abre a ilha (no «Hoje» só a miniatura); depois ficam na cache, como as outras fotos.
+  const ISLE = window.DiaryIsle;
+  const skyCount = () => {
+    const n = new Set(state.log.map(e => e.food)).size;
+    if (n > (state.baby.sky || 0)) state.baby.sky = n; // fica guardado no próximo save()
+    return state.baby.sky || 0;
+  };
+  const isleGrow = () => {
+    const foods = ISLE.grow(state.log, F.byId), b = state.baby;
+    for (const g of foods.keys()) if (!b.ilha.includes(g)) b.ilha.push(g);
+    return { order: b.ilha, foods, n: skyCount() };
+  };
+  // Há coisas novas na ilha desde a última vez que a mãe a abriu? (uma estrelinha na miniatura do «Hoje», nada mais)
+  const isleFresh = () => { const { order, n } = isleGrow(), v = state.baby.ilhaVista; return order.length > v.g || CFG.milestones.some(m => m <= n && m > v.n); };
+  const isleTitle = () => state.baby.name ? t().isleOf(state.baby.name) : t().isleTitle;
+  const upFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
+  // A ilha viva (como o planeta do Tolan): quase tudo é CSS (a ilha flutua, nuvens passam, a horta balança ao vento, o baloiço,
+  // o papagaio, o balão e o passarinho mexem-se, as estrelas cintilam a ritmos diferentes, o sol roda devagar). Este ciclo só faz
+  // o que precisa de JS: a entrada da ilha, a nuvem que acena e às vezes vai até uma planta, as rajadas de vento, as estrelas
+  // cadentes à noite e o parallax ao inclinar o telemóvel (só se o telemóvel já der a orientação; aqui não se pede autorização).
+  // Um só requestAnimationFrame por cena. A da folha pára quando a folha fecha; a do «Hoje» (ilha em linha) fica em pausa (também
+  // o CSS) enquanto há uma folha ou a conversa aberta, quando sai do ecrã ou o separador fica escondido, e pára quando o «Hoje» sai.
+  // Só transform e opacity. Com «reduzir movimento» nada disto liga.
+  let isleStop = null, isleRainDay = '';
+  // Cada coisa fica de pé no seu sítio: [x, y, largura] (ilha.js, em frações da imagem da ilha; (x, y) é o pé) -> posição em % da ilha.
+  // As de trás ficam por trás das da frente (z-index pela altura do pé); --wd é o atraso do vento (uma onda da esquerda para a direita).
+  const ISLE_AR = ISLE.DIM.ilha[0] / ISLE.DIM.ilha[1];
+  const pc = v => (v * 100).toFixed(2) + '%';
+  const islePlace = ([iw, ih], [x, y, w], z) =>
+    `left:${pc(x - w / 2)};top:${pc(y - w * ih / iw * ISLE_AR * .96)};width:${pc(w)};z-index:${z || Math.round(y * 100) + 50};--wd:${(x * 2.4).toFixed(2)}`;
+  const isleImg = (k, extra) => el('img', { src: ISLE.file(k), alt: '', loading: 'lazy', decoding: 'async', draggable: false, ...extra });
+  const isleLive = (root, scene, { art, nv, horta, night, intro, inline, life, order }) => {
+    if (CALM || !scene.animate) return null;
+    const near = scene.querySelector('.islenear'), far = scene.querySelector('.islefar'), box = scene.querySelector('.islebox');
+    const layers = [...root.querySelectorAll('.islelayer')].map(x => [x, +x.dataset.depth]);
+    if (intro) {
+      near.animate([{ transform: 'translateY(16%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 90, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+      setTimeout(() => { if (night || !nv.isConnected) return; nvGesture(art, 'wiggle'); setMood(art, 'happy', 1500); }, 560); // a nuvem acena
+    }
+    const rnd = (a, b) => a + Math.random() * (b - a), t0 = performance.now();
+    const today = todayIso(), G = order.length, FROM = ISLE.LIFE_FROM;
+    const due = { gust: t0 + rnd(3500, 6500), wander: night ? Infinity : t0 + rnd(5000, 8000), shoot: night ? t0 + rnd(1800, 4000) : Infinity, calm: 0,
+      fly: night || G < FROM.borboleta ? Infinity : t0 + rnd(2500, 5000), peek: life.peek ? t0 + rnd(5000, 9000) : Infinity,
+      rain: ISLE.rainy(today) && !(inline && isleRainDay === today) ? t0 + 2400 : Infinity };
+    let raf = 0, px = 0, py = 0, tx = 0, ty = 0, base = null, walking = false, seen = true;
+    const clamp = v => Math.max(-1, Math.min(1, v));
+    const orient = e => { if (e.gamma == null) return; if (!base) base = [e.gamma, e.beta]; tx = clamp((e.gamma - base[0]) / 18); ty = clamp((e.beta - base[1]) / 18); };
+    // A nuvem vai até uma planta da horta, inclina-se para ela (como quem cuida da horta) e volta; o regador dá uma inclinadela.
+    const wander = () => {
+      const pick = horta.filter(h => ISLE.GARDEN.includes(h.dataset.k));
+      if (!pick.length || walking || art.dataset.mood !== 'idle') return;
+      const h = pick[Math.floor(Math.random() * pick.length)], W = box.clientWidth, H = box.clientHeight, N = ISLE.NUVEM, [hx, hy, hw] = h.at;
+      const side = Math.sign(hx - N[0]) || 1, gap = (N[2] * .42 + hw * .3) * W;
+      const dx = Math.max(-.3 * W, Math.min(.3 * W, (hx - N[0]) * W - side * gap)), dy = (hy - N[1]) * H * .8;
+      const at = (f, r, lift = 0) => `translate(${(dx * f).toFixed(1)}px,${(dy * f - lift).toFixed(1)}px) rotate(${r}deg)`;
+      const z = nv.style.zIndex; if (hy > N[1]) nv.style.zIndex = +h.style.zIndex - 1;
+      walking = true;
+      const a = nv.animate([{ transform: 'none' }, { transform: at(.33, side * 3, 5), offset: .08 }, { transform: at(.66, side * 2, 0), offset: .15 }, { transform: at(1, side * 2, 4), offset: .22 },
+        { transform: at(1, side * 8), offset: .32 }, { transform: at(1, side * 8), offset: .58 }, { transform: at(1, 0), offset: .66 },
+        { transform: at(.5, -side * 3, 5), offset: .8 }, { transform: 'none' }], { duration: 8200, easing: 'ease-in-out' });
+      setTimeout(() => {
+        if (!nv.isConnected) return; setMood(art, 'care', 2000);
+        h.firstChild.animate([{ transform: 'none' }, { transform: `rotate(${-side * 6}deg)`, offset: .3 }, { transform: `rotate(${side * 3}deg)`, offset: .6 }, { transform: 'none' }], { duration: 1100, easing: 'ease-in-out' });
+        life.regador.firstChild.animate([{ transform: 'none' }, { transform: 'rotate(-18deg)', offset: .3 }, { transform: 'rotate(-14deg)', offset: .7 }, { transform: 'none' }], { duration: 1500, easing: 'ease-in-out' });
+      }, 8200 * .34);
+      a.finished.catch(() => {}).then(() => { walking = false; nv.style.zIndex = z; });
+    };
+    // Estrela cadente pequena, à noite.
+    const shoot = () => {
+      const s = el('span', { class: 'isleshoot', 'aria-hidden': 'true', style: `left:${rnd(40, 88).toFixed(1)}%;top:${rnd(4, 26).toFixed(1)}%` }, el('img', { src: 'img/ceu/estrela.webp', alt: '' }));
+      far.append(s);
+      s.animate([{ transform: 'translate(0,0) rotate(-24deg)', opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .7 }, { transform: 'translate(-150px,66px) rotate(-24deg)', opacity: 0 }],
+        { duration: 1300, easing: 'cubic-bezier(.4,0,.8,.6)' }).finished.catch(() => {}).then(() => s.remove());
+    };
+    // A borboleta atravessa a ilha de vez em quando, a esvoaçar (as asas batem em CSS).
+    const fly = () => {
+      const W = box.clientWidth, H = box.clientHeight, dir = Math.random() < .5 ? 1 : -1, w = ISLE.LIFE.borboleta, span = (1 + w * 2) * W * dir, drift = rnd(-.12, .12) * H;
+      const b = el('span', { class: 'islelife isleflyer', 'aria-hidden': 'true', style: `left:${dir > 0 ? pc(-w) : '100%'};top:${rnd(14, 42).toFixed(1)}%;width:${pc(w)};z-index:400` }, isleImg('borboleta'));
+      box.append(b);
+      const k = [...Array(9)].map((_, i) => { const f = i / 8; return { transform: `translate(${(span * f).toFixed(1)}px,${(Math.sin(f * Math.PI * 3) * H * .06 + drift * f).toFixed(1)}px) rotate(${(Math.cos(f * Math.PI * 3) * 8).toFixed(1)}deg)`, opacity: i && i < 8 ? 1 : 0 }; });
+      b.animate(k, { duration: rnd(9000, 12000), easing: 'linear' }).finished.catch(() => {}).then(() => b.remove());
+    };
+    // O coelhinho espreita por trás do monte e volta a esconder-se.
+    const peek = () => {
+      const img = life.peek.firstChild;
+      img.animate([{ transform: 'translateY(101%)' }, { transform: 'translateY(40%)', offset: .18 }, { transform: 'translateY(40%) rotate(-5deg)', offset: .4 }, { transform: 'translateY(38%) rotate(4deg)', offset: .62 },
+        { transform: 'translateY(40%)', offset: .8 }, { transform: 'translateY(101%)' }], { duration: 4800, easing: 'ease-in-out' });
+    };
+    // Num dia de chuva, uma nuvenzinha passa por cima da horta, fica um bocadinho (as gotas baloiçam) e vai-se embora.
+    const rain = () => {
+      const W = box.clientWidth, c = el('span', { class: 'islelife islerain', 'aria-hidden': 'true', style: islePlace(ISLE.DIM['nuvem-chuva'], ISLE.LIFE.chuva, 500) }, isleImg('nuvem-chuva'));
+      box.append(c); if (inline) isleRainDay = today;
+      c.animate([{ transform: `translateX(${(-.45 * W).toFixed(0)}px)`, opacity: 0 }, { transform: 'none', opacity: 1, offset: .22 }, { transform: 'translateX(6px)', opacity: 1, offset: .74 },
+        { transform: `translateX(${(.5 * W).toFixed(0)}px)`, opacity: 0 }], { duration: 11000, easing: 'ease-in-out' }).finished.catch(() => {}).then(() => c.remove());
+    };
+    // A da folha corre enquanto a folha está aberta; a do «Hoje» só quando está à vista e nada está por cima.
+    const active = () => !document.hidden && (inline ? seen && !sheetShown() && !document.querySelector('.nvstage[open]') : true);
+    const set = st => { scene.dataset.loop = st; root.classList.toggle('paused', st === 'paused'); };
+    const tick = now => {
+      if (!scene.isConnected || (!inline && !sheetShown())) return stop();
+      if (!active()) { raf = 0; set('paused'); return; }
+      if (now > due.gust) { scene.classList.add('gust'); due.calm = now + 4600; due.gust = now + rnd(11000, 19000); }
+      if (due.calm && now > due.calm) { scene.classList.remove('gust'); due.calm = 0; }
+      if (now > due.wander) { wander(); due.wander = now + rnd(14000, 22000); }
+      if (now > due.shoot) { shoot(); due.shoot = now + rnd(6000, 13000); }
+      if (now > due.fly) { fly(); due.fly = now + rnd(14000, 26000); }
+      if (now > due.peek) { peek(); due.peek = now + rnd(20000, 40000); }
+      if (now > due.rain) { rain(); due.rain = Infinity; }
+      px += (tx - px) * .08; py += (ty - py) * .08;
+      // Parallax: só escreve enquanto as camadas ainda não chegaram ao sítio (com o telemóvel parado, não faz nada).
+      if (Math.abs(tx - px) + Math.abs(ty - py) > .001) for (const [x, d] of layers) x.style.transform = `translate3d(${(px * d).toFixed(2)}px,${(py * d * .6).toFixed(2)}px,0)`;
+      raf = requestAnimationFrame(tick);
+    };
+    // Volta a correr quando deixa de haver motivo para a pausa (folha ou conversa fechada, de volta ao ecrã, separador visível).
+    const wake = () => {
+      if (!scene.isConnected) return stop();
+      if (raf || !active()) return;
+      const now = performance.now(); for (const k of ['gust', 'wander', 'shoot', 'fly', 'peek', 'rain']) if (due[k] < now) due[k] = now + rnd(2500, 6000);
+      set('on'); raf = requestAnimationFrame(tick);
+    };
+    const io = inline && 'IntersectionObserver' in window ? new IntersectionObserver(es => { seen = es[es.length - 1].isIntersecting; if (seen) wake(); }) : null;
+    if (io) io.observe(root);
+    const stop = () => {
+      cancelAnimationFrame(raf); raf = 0; set('off');
+      removeEventListener('deviceorientation', orient); document.removeEventListener('visibilitychange', wake); document.removeEventListener('close', wake, true);
+      if (io) io.disconnect();
+      if (isleStop === stop) isleStop = null;
+    };
+    addEventListener('deviceorientation', orient); document.addEventListener('visibilitychange', wake);
+    if (inline) document.addEventListener('close', wake, true); // folhas e conversa são <dialog>: «close» chega aqui na captura
+    set('on'); raf = requestAnimationFrame(tick);
+    return stop;
+  };
+  // Dias em que se chegou a um marco (pela ordem dos registos): nesse dia há um presente à porta da casinha.
+  const marcoDays = () => {
+    const seen = new Set(), days = [];
+    for (const e of [...state.log].sort((a, b) => a.date.localeCompare(b.date))) if (!seen.has(e.food)) { seen.add(e.food); if (CFG.milestones.includes(seen.size)) days.push(e.date); }
+    return days;
+  };
+  const ISLE_FIRM = ['ovo', 'frango', 'iogurte', 'pao']; // não balançam ao vento (o ninho, o galinheiro, a bilha e o cesto)
+  // A cena da ilha (céu, ilha, horta, marcos, nuvem), a mesma na folha e no «Hoje». Na folha cada coisa é um botão que diz o que é;
+  // no «Hoje» (inline) são só imagens e a cena toda abre a folha (só a nuvem, em português, é que abre a conversa).
+  const isleScene = ({ inline, was, tell, onNuvem }) => {
+    const { order, foods, n } = isleGrow(), night = nightNow(), D = ISLE.DIM, G = order.length, L = ISLE.LIFE, FROM = ISLE.LIFE_FROM;
+    const thing = (cls, k, pos, label, say, fresh, key, extra) => {
+      const img = isleImg(k);
+      if (inline) return el('span', { class: cls, style: pos, 'data-k': key, 'aria-hidden': 'true' }, img, extra);
+      const b = el('button', { class: cls + (fresh ? ' fresh' : ''), style: pos, 'aria-label': label, 'data-k': key, onclick: () => say(b) }, img, extra);
+      return b;
+    };
+    const marcoSay = (name, m) => node => tell(upFirst(t().isleA[name]), t().isleAt(m), node);
+    // Horta: um objeto por grupo, sempre na casa desse grupo (ilha.js > HOME), pela ordem em que nasceram.
+    const horta = order.filter(g => ISLE.HOME[g]).map(g => {
+      const ids = foods.get(g) || [], names = ids.map(id => fname(F.byId.get(id))), k = ISLE.ART[g];
+      const line = ids.length ? t().isleTried(ids.length) + ': ' + names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : '') : '';
+      const x = thing('islething' + (ISLE_FIRM.includes(g) ? ' firm' : ''), k, islePlace(D[k], ISLE.HOME[g]), t().isleGroups[g], node => tell(t().isleGroups[g], line, node), order.indexOf(g) >= was.g, g);
+      x.at = ISLE.HOME[g]; return x;
+    });
+    // Marcos na ilha. O moinho tem as pás à parte, para rodarem devagar à volta do botão lá de cima.
+    const P = ISLE.PAS, [tw, th] = D['moinho-corpo'], [pw, ph] = D['moinho-pas'], pasH = P.w * tw * ph / pw / th;
+    const pas = () => isleImg('moinho-pas', { className: 'islepas', style: `width:${pc(P.w)};left:${pc(P.at[0] - P.w * P.c[0])};top:${pc(P.at[1] - pasH * P.c[1])};transform-origin:${pc(P.c[0])} ${pc(P.c[1])}` });
+    const marcos = Object.entries(ISLE.ISLE_MARCOS).filter(([m, name]) => n >= +m && ISLE.MARCO_SPOT[name]).map(([m, name]) =>
+      thing('islething marco', ISLE.MARCO_ART[name], islePlace(D[ISLE.MARCO_ART[name]], ISLE.MARCO_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n, name, name === 'moinho' ? pas() : null));
+    // A nuvem mora na clareira redonda do meio (em todos os idiomas; a conversa com ela é só em português).
+    const art = nuvemArt(); art.dataset.mood = night ? 'sleep' : 'idle';
+    const nvPos = islePlace([663, 629], ISLE.NUVEM);
+    const nv = onNuvem ? el('button', { class: 'islenv', style: nvPos, 'aria-label': inline ? 'Falar com a nuvem' : t().isleNuvemLabel, onclick: e => onNuvem(e) }, art)
+      : el('span', { class: 'islenv', style: nvPos, 'aria-hidden': 'true' }, art);
+    // Vida (só enfeites): o regador ao lado da nuvem, flores, o cesto da colheita, o presente no dia de um marco, a joaninha numa planta da horta
+    // e o coelhinho atrás do monte (este só aparece a mexer: com «reduzir movimento» nem se cria).
+    const deco = (k, at, cls = '', z) => el('span', { class: 'islelife ' + cls, 'data-k': k, style: islePlace(D[k], at, z), 'aria-hidden': 'true' }, isleImg(k));
+    const regador = deco('regador', L.regador);
+    const bed = G >= FROM.joaninha && horta.find(h => ISLE.GARDEN.includes(h.dataset.k));
+    let bug = null;
+    if (bed) { const [x, y, w] = bed.at, [iw, ih] = D[ISLE.ART[bed.dataset.k]]; bug = deco('joaninha', [x + w * .16, y - w * ih / iw * ISLE_AR * .52, L.joaninha], 'bug', Math.round(y * 100) + 51); }
+    let peek = null;
+    if (!CALM && !night && G >= FROM.coelhinho) {
+      const [x, y, w] = L.coelhinho, [iw, ih] = D.coelhinho, h = w * ih / iw * ISLE_AR;
+      peek = el('span', { class: 'islelife islepeek', 'aria-hidden': 'true', style: `left:${pc(x - w / 2)};top:${pc(y - h)};width:${pc(w)};height:${pc(h)};z-index:${Math.round(y * 100) + 50}` }, isleImg('coelhinho'));
+    }
+    const life = [regador, L.flores.filter((_, i) => G >= FROM.flores[i]).map(at => deco('flores', at, 'flor')), G >= FROM.cesto ? deco('cesto', L.cesto) : null,
+      n >= 10 && marcoDays().includes(todayIso()) ? deco('presente', L.presente, 'gift') : null, bug, peek];
+    // Neve (de 1 de dezembro a 28 de fevereiro): uns poucos flocos a cair devagar à frente da ilha.
+    const snow = !CALM && ISLE.snowy(new Date()) ? el('div', { class: 'islesnow', 'aria-hidden': 'true' }, [...Array(7)].map((_, i) =>
+      el('span', { class: 'isleflake', style: `left:${(6 + i * 13.4 + (i % 2) * 3).toFixed(1)}%;width:${(3.4 + (i * 5 % 3) * .7).toFixed(1)}%;animation-duration:${16 + (i * 7 % 6) * 2}s;animation-delay:-${(i * 3.7 % 18).toFixed(1)}s` },
+        isleImg('floco-neve', { style: `animation-delay:-${(i * .9).toFixed(1)}s` })))) : null;
+    // Céu: o sol (ou a lua, das 22h às 6h), uma estrela por alimento novo e os marcos do céu.
+    const skyPos = (name, [x, y, w]) => { const [iw, ih] = D[ISLE.MARCO_ART[name] || name]; return `left:${x - w / 2}%;top:${(y - w * ih / iw / 2).toFixed(2)}%;width:${w}%`; };
+    const sun = night ? 'lua' : 'sol';
+    const stars = ISLE.starSpots(n).map((p, i) => el('img', { class: 'islestar' + (i >= was.n ? ' fresh' : ''), src: 'img/ceu/estrela.webp', alt: '', loading: 'lazy', decoding: 'async',
+      style: `left:${p.x.toFixed(1)}%;top:${p.y.toFixed(1)}%;width:${p.s.toFixed(1)}%;animation-duration:${(3.2 + (i * 7 % 5) * .75).toFixed(2)}s;animation-delay:-${p.d}s` }));
+    const skyThings = [...Object.entries(ISLE.SKY_MARCOS), ['100', 'balao-ar']].filter(([m]) => n >= +m).map(([m, name]) =>
+      thing('islesky' + (['balao', 'papagaio', 'balao-ar'].includes(name) ? ' float' : ''), ISLE.MARCO_ART[name] || name,
+        skyPos(name, ISLE.SKY_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n, name));
+    // Três camadas, para o parallax ao inclinar o telemóvel: nuvens ao longe, o céu e a ilha (que flutua, com a sombra por baixo).
+    const deep = el('div', { class: 'islelayer isledeep', 'aria-hidden': 'true', 'data-depth': 3 }, el('i', { class: 'islecloud c1' }), el('i', { class: 'islecloud c2' }), el('i', { class: 'islecloud c3' }));
+    const scene = el('div', { class: 'isle' + (night ? ' night' : '') },
+      inline ? null : deep,
+      el('div', { class: 'islelayer islefar', 'data-depth': 6 },
+        el('div', { class: 'islestars', 'aria-hidden': 'true' }, stars),
+        el('img', { class: 'islesun ' + sun, src: `img/ceu/${sun}.webp`, alt: '', loading: 'lazy', decoding: 'async', style: skyPos(sun, ISLE.SKY_SPOT[sun]) }),
+        skyThings),
+      el('div', { class: 'islelayer islenear', 'data-depth': 11 }, el('i', { class: 'isleshade', 'aria-hidden': 'true' }),
+        el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: 'img/ilha/ilha.webp', alt: '', decoding: 'async', draggable: false }), horta, marcos, life, nv)),
+      snow);
+    return { scene, deep, art, nv, horta, night, order, n, life: { regador, peek } };
+  };
+  const openIsle = () => {
+    const b = state.baby, was = { ...b.ilhaVista };
+    document.querySelectorAll('.islebtn.new').forEach(x => x.classList.remove('new'));
+    const cap = el('p', { class: 'islecap', 'aria-live': 'polite' });
+    // Ao tocar: primeiro um saltinho de mola (achata, estica e assenta), depois a legenda.
+    let S = null;
+    const tell = (title, line, node) => {
+      const say = () => {
+        cap.replaceChildren(el('b', {}, title), line ? el('span', {}, line) : null);
+        S.scene.querySelectorAll('.on').forEach(x => x.classList.remove('on')); if (node) node.classList.add('on');
+      };
+      const tgt = node && (node === S.nv ? S.art : node.firstChild);
+      if (!tgt || CALM || !tgt.animate) return say();
+      tgt.animate([{ transform: 'none' }, { transform: 'scale(1.14,.84)', offset: .18 }, { transform: 'translateY(-12%) scale(.93,1.09)', offset: .45 },
+        { transform: 'scale(1.04,.96)', offset: .74 }, { transform: 'none' }], { duration: 540, easing: 'ease-out' });
+      setTimeout(say, 140);
+    };
+    S = isleScene({ was, tell, onNuvem: () => { tell(t().isleNuvemLabel, t().isleNuvem, S.nv); if (!S.night) setMood(S.art, 'happy', 1600); } });
+    const { scene, order, n } = S;
+    b.ilhaVista = { g: order.length, n }; save();
+    // O que nasceu desde a última visita brota agora, com uma mola suave (só transform e opacity; nada com «reduzir movimento»).
+    const fresh = [...scene.querySelectorAll('button.fresh')];
+    if (!CALM && scene.animate) {
+      fresh.forEach((x, i) => x.animate([{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1.14)', opacity: 1, offset: .55 }, { transform: 'scale(.96)', offset: .8 }, { transform: 'none', opacity: 1 }],
+        { duration: 720, delay: 420 + Math.min(i * 140, 1600), easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' }));
+      scene.querySelectorAll('.islestar.fresh').forEach((x, i) => x.animate([{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'none' }],
+        { duration: 600, delay: 300 + Math.min(i * 40, 1400), easing: 'ease-out', fill: 'backwards' }));
+    }
+    if (isleStop) isleStop();
+    isleStop = isleLive(scene, scene, { ...S, intro: true });
+    if (fresh.length && was.g + was.n) tell(t().isleNew(fresh.length), '');
+    else cap.append(el('span', {}, t().isleTap));
+    const next = CFG.milestones.find(m => m > n), coming = next ? [ISLE.ISLE_MARCOS[next], ISLE.SKY_MARCOS[next]].filter(Boolean).map(x => t().isleA[x]) : [];
+    openSheet(sheetHead('', isleTitle()), scene, cap,
+      el('p', { class: 'muted islelead' }, t().isleLead(order.length, n)),
+      next ? el('p', { class: 'info' }, t().isleNext(next, coming)) : null);
+  };
+  // ---------- A ilha em linha (ecrãs grandes) ----------
+  // Quando, com o «Hoje» desenhado, sobra espaço por baixo dos botões (≥ 170 px, medido de verdade; tablets e ecrãs altos), a mesma
+  // cena viva ocupa esse espaço, sem criar scroll (só a partir de 600 px de largura). Aí a nuvem passa a morar só na ilha: a do topo sai (body.isleline) e, em português,
+  // é ela que abre a conversa (salta quando se regista uma refeição, como a do topo); o resto da ilha abre a folha. A ilha pequenina
+  // do relance esconde-se. Sem espaço (telemóveis), fica tudo como estava. Recalcula-se a cada desenho do «Hoje» e ao rodar/redimensionar.
+  let isleInl = null, isleInlLog = -1;
+  const ISLE_MIN = 170, ISLE_MAX = 720, ISLE_SIDE = 600, ISLE_WIDE = 600; // altura mínima e máxima da faixa; lado máximo da cena (quadrada, ao centro); largura mínima do ecrã (tablets)
+  const isleInlineOff = () => { if (isleInl) { isleInl(); isleInl = null; } document.body.classList.remove('isleline'); };
+  const isleInlineFit = () => {
+    const box = $('isleInline');
+    if (isleInl) { isleInl(); isleInl = null; }
+    // Só em ecrãs largos (tablets): num telemóvel alto (ecrã inteiro) a faixa ficava apertada e a nuvem fica no topo, como sempre.
+    if (!box || !box.isConnected || innerWidth < ISLE_WIDE) { document.body.classList.remove('isleline'); if (box) box.hidden = true; return; }
+    // Mede com a ilha fora e a nuvem do topo escondida (como ficará se a ilha couber).
+    box.hidden = true; box.replaceChildren(); document.body.classList.add('isleline');
+    const main = $('view'), cs = getComputedStyle(main), gap = parseFloat(cs.rowGap) || 8;
+    const room = () => document.scrollingElement.clientHeight - (main.getBoundingClientRect().bottom + document.scrollingElement.scrollTop) - parseFloat(getComputedStyle(document.body).paddingBottom) - gap - 2;
+    const h = Math.floor(Math.min(room(), ISLE_MAX));
+    if (h < ISLE_MIN) { document.body.classList.remove('isleline'); return; }
+    const pt = nuvemOn(), n = skyCount();
+    const S = isleScene({ inline: true, was: { g: 0, n: 0 }, onNuvem: pt ? () => openStage({ from: S.nv }) : null });
+    const side = Math.min(h, ISLE_SIDE, main.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+    S.scene.style.cssText = `width:${side}px;height:${side}px`;
+    box.style.height = h + 'px'; box.classList.toggle('night', S.night);
+    box.replaceChildren(...[el('button', { class: 'isleopen', 'aria-label': isleTitle(), onclick: openIsle }), S.deep, S.scene,
+      h >= 260 ? el('p', { class: 'isleinltitle', 'aria-hidden': 'true' }, isleTitle()) : null,
+      n ? null : el('p', { class: 'isleinlempty' }, t().isleEmpty)].filter(Boolean));
+    box.hidden = false;
+    // Segurança: se mesmo assim aparecer scroll (tipos de letra a chegar, etc.), encolhe ou desiste.
+    const over = document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight;
+    if (over > 0) {
+      if (h - over < ISLE_MIN) { box.hidden = true; box.replaceChildren(); document.body.classList.remove('isleline'); return; }
+      box.style.height = (h - over) + 'px'; const s2 = Math.min(side, h - over); S.scene.style.cssText = `width:${s2}px;height:${s2}px`;
+    }
+    // Registou-se uma refeição desde o último desenho: a nuvem da ilha salta de alegria (como fazia a do topo).
+    const logN = state.log.length;
+    // (Espera que a folha do registo acabe de fechar, para o salto se ver.)
+    const joy = () => { if (!S.nv.isConnected) return; if (sheetShown() || document.querySelector('.nvstage[open]')) return void setTimeout(joy, 250); setMood(S.art, 'happy', 2200); nvGesture(S.art, 'hop'); };
+    if (isleInlLog >= 0 && logN > isleInlLog && !S.night) setTimeout(joy, 200);
+    isleInlLog = logN;
+    isleInl = isleLive(box, S.scene, { ...S, inline: true });
+  };
+  let isleFitT = 0;
+  const isleFitSoon = () => { cancelAnimationFrame(isleFitT); isleFitT = requestAnimationFrame(() => { isleFitT = 0; if (tab === 'today' && state.onboarded) isleInlineFit(); else isleInlineOff(); }); };
+  let isleResizeT = 0;
+  addEventListener('resize', () => { clearTimeout(isleResizeT); isleResizeT = setTimeout(isleFitSoon, 150); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => isleFitSoon());
+  // Entrada no «Hoje»: a ilha pequenina ao lado do «Adicionar» (com uma estrelinha quando nasceu alguma coisa).
+  const isleBtn = () => skyCount() ? el('button', { class: 'islebtn' + (isleFresh() ? ' new' : ''), 'aria-label': isleTitle(), onclick: openIsle },
+    el('img', { src: 'img/ilha/ilha-mini.webp', alt: '', width: 128, height: 86, decoding: 'async', draggable: false })) : null;
+  // E uma linha em «Mais».
+  const isleRow = () => {
+    const n = skyCount(); if (!n) return null;
+    return el('button', { class: 'rowlink islelink', onclick: openIsle }, el('img', { class: 'islerowimg', src: 'img/ilha/ilha-mini.webp', alt: '', width: 128, height: 86 }),
+      el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, isleTitle()), el('span', { class: 'muted' }, t().isleSum(isleGrow().order.length, n))), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
+  };
+  // Visual 2.0: topo do «Hoje» sobre o céu. A nuvem e a frase do dia ficam em destaque (só onde a nuvem existe: em português),
+  // com o dia num relance (alimentos de hoje, novos, próximo marco) e o registo à mão. Enquanto este topo está à vista,
+  // a nuvem do canto esconde-se (classe «skyon» no body), para não haver duas nuvens no ecrã. O registo faz-se nos mosaicos das refeições e no botão redondo.
+  const skyHero = (hello, { foods, fresh, isToday, back, add }) => {
+    const on = nuvemOn() && state.onboarded && isToday;
+    const dayNum = Math.floor(parse(todayIso()).getTime() / 864e5);
+    const next = CFG.milestones.find(m => m > new Set(state.log.map(e => e.food)).size);
+    let nv = null;
+    if (on) {
+      const art = nuvemArt(); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
+      nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => openStage() }, art);
+    }
+    const hero = el('section', { class: 'sky' + (on ? ' hasnv' : '') + (isToday ? '' : ' past') },
+      el('div', { class: 'skytop' }, hello, nv),
+      on ? el('p', { class: 'skysay' }, NV.pick(NV.PHRASES.daily, dayNum)) : null,
+      el('div', { class: 'glance' },
+        el('div', { class: 'gchips' },
+          el('span', {}, t().sumFoods(foods)),
+          fresh ? el('span', { class: 'new' }, t().sumNew(fresh)) : null,
+          isToday && next ? el('span', {}, t().nextMilestone(next)) : null),
+        isToday ? isleBtn() : null,
+        isToday ? el('button', { class: 'skyadd', onclick: add }, icon('plus', 16), t().add)
+          : el('button', { onclick: back }, '‹ ' + t().today)));
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(es => {
+        const seen = hero.isConnected && es[es.length - 1].intersectionRatio > .45;
+        document.body.classList.toggle('skyon', seen && on);
+        if (!hero.isConnected) io.disconnect();
+      }, { threshold: [0, .45, 1] });
+      io.observe(hero);
+    }
+    return hero;
+  };
   // Uma vez por dia, a nuvem aparece com uma frase de incentivo.
   const maybePeek = () => {
     const today = todayIso();
     let seen = ''; try { seen = localStorage.getItem('pn-nuvem-peek') || ''; } catch { /* sem armazenamento */ }
-    if (seen === today || tab !== 'today' || nightNow()) return;
+    if (seen === today || tab !== 'today' || nightNow() || document.querySelector('.skysay')) return; // no topo do «Hoje» a frase do dia já está à vista
     try { localStorage.setItem('pn-nuvem-peek', today); } catch { /* só não fica lembrado */ }
     const dayNum = Math.floor(parse(today).getTime() / 864e5);
     setTimeout(() => {
@@ -2078,7 +2436,10 @@
     let rec = null, listening = false;
     const stage = el('dialog', { class: 'nvstage', 'aria-label': 'A nuvem' });
     // Cresce a partir da nuvem do canto (de onde a mãe tocou) e, ao fechar, volta para lá.
-    if (dock && dock.isConnected) { const d = dock.getBoundingClientRect(); if (d.width) stage.style.setProperty('--nvo', `${Math.round(d.left + d.width / 2)}px ${Math.round(d.top + d.height / 2)}px`); }
+    // (ou da nuvem da ilha, no «Hoje» dos ecrãs grandes, onde ela mora)
+    const isl = document.body.classList.contains('isleline') && document.querySelector('#isleInline .islenv');
+    const from = opts && opts.from && opts.from.isConnected ? opts.from : isl || (dock && dock.isConnected ? dock : null);
+    if (from) { const d = from.getBoundingClientRect(); if (d.width) stage.style.setProperty('--nvo', `${Math.round(d.left + d.width / 2)}px ${Math.round(d.top + d.height / 2)}px`); }
     const char = nuvemArt('big');
     const sayP = el('p', {}), sayActions = el('div', { class: 'nvsayacts' });
     const bubble = el('div', { class: 'nvsay', 'aria-live': 'polite' }, sayP, sayActions);
@@ -2536,13 +2897,18 @@
     const pool = hasRecipes() && day === today ? eligible() : [];
     const daily = pool.length ? pool[dayNum % pool.length] : null;
 
-    return [
-      babySwitch(),
-      el('div', { class: 'hello' },
-        el('p', { class: 'muted' }, state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
-          : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint)),
-        el('h1', {}, day === today ? t().today : long(day))),
-      calWide ?       el('div', { class: 'card cal' },
+    const who = state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
+      : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint);
+    // Com mais de um bebé, a troca faz-se ao tocar no nome (abre uma folha), para não gastar uma linha do ecrã.
+    const hello = el('div', { class: 'hello' },
+      state.babies.length > 1 ? el('button', { class: 'muted babypick', 'aria-label': `${t().babies}: ${who}`,
+        onclick: () => openSheet(sheetHead('', t().babies), el('div', { onclick: e => { if (e.target.closest && e.target.closest('.chip')) closeSheet(); } }, babySwitch())) }, who, ' ▾')
+        : el('p', { class: 'muted' }, who),
+      el('h1', {}, day === today ? t().today : long(day)));
+
+    // «Hoje» numa só tela: no ecrã ficam o topo, as refeições do dia em resumo, uma linha «Para ti hoje» e três botões.
+    // O calendário, o dia completo, os cartões (lembretes, conta, semana do bebé, sugestões) e as ligações abrem em folhas.
+    const calNode = calWide ?       el('div', { class: 'card cal' },
         el('div', { class: 'calhead' },
           el('button', { 'aria-label': t().prevMonth, onclick: () => shiftMonth(-1) }, '‹'),
           el('strong', {}, monthTitle),
@@ -2557,8 +2923,8 @@
           Array.from({ length: daysInMonth }, (_, i) => cell(i + 1))),
         el('div', { class: 'callegend' },
           [['df', t().legendFoods], hasRecipes() && ['dp', t().legendPlan], ['dn', t().legendNotes], ['dr', t().legendReactions]].filter(Boolean).map(([c, label]) =>
-            el('span', {}, el('i', { class: c }), label)))) : weekCard,
-      weekCardToday(),
+            el('span', {}, el('i', { class: c }), label)))) : weekCard;
+    const forYou = [
       pending.map(e => el('div', { class: 'card watch' },
         el('p', { class: 'eyebrow' }, t().checkEyebrow),
         el('h2', {}, t().checkTitle(fname(F.byId.get(e.food)))),
@@ -2566,7 +2932,8 @@
         el('div', { class: 'btnrow' },
           el('button', { class: 'ghost', onclick: () => answer(e, false) }, t().checkNone),
           el('button', { class: 'danger', onclick: () => answer(e, true) }, t().checkYes)))),
-      el('div', { class: 'card' },
+      weekCardToday()].flat(Infinity).filter(Boolean);
+    const dayCard = el('div', { class: 'card dayfull' },
         el('p', { class: 'eyebrow daytitle' }, long(day)),
         el('h2', {}, t().daySummary),
         (entries.length || planned.length || note || dayJournal.length) ? el('div', { class: 'sumchips' },
@@ -2587,7 +2954,8 @@
         note && el('button', { class: 'daynote', 'aria-label': t().editNote, onclick: openNote }, icon('note', 18), el('span', {}, note)),
         dayJournal.map(e => el('button', { class: 'daynote', 'aria-label': t().edit, onclick: () => openJournalForm(e) }, icon(e.audio ? 'mic' : 'journal', 18),
           el('span', {}, e.title || e.text.slice(0, 140) || t().voiceNote))),
-        ),
+        );
+    forYou.push(...[
       startCard(),
       syncCard(),
       due.length ? el('button', { class: 'card nudge', onclick: () => { tab = 'allergens'; render(); window.scrollTo(0, 0); } },
@@ -2601,8 +2969,8 @@
           el('span', { class: 'rtxt' }, nextFoods.length && el('span', { class: 'eyebrow' }, t().recipeOfDay), el('span', { class: 'rname' }, rx(daily).t), el('span', { class: 'muted' }, recipeMeta(daily))),
           el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))) : null,
       planned.length ? el('div', { class: 'card' }, el('h2', {}, t().planDay), el('div', { class: 'rlist' }, planned.map(recipeRow))) : null,
-      // Diário e guias: uma linha cada, para o ecrã Hoje caber quase sem deslizar.
-      el('div', { class: 'card links' },
+      phaseCard()].filter(Boolean));
+    const linksCard = el('div', { class: 'card links' },
         el('button', { class: 'rowlink jrow', onclick: () => { tab = 'journal'; render(); window.scrollTo(0, 0); } }, icon('journal', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname hand' }, state.baby.name ? t().journalOf(state.baby.name) : t().journalYours),
             el('span', { class: 'muted' }, state.baby.journal.length ? t().memories(state.baby.journal.length) : t().optJournalHint)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
@@ -2611,10 +2979,44 @@
         // Clube das mães (parceria): uma linha, com a ligação.
         partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener' }, icon('heart', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
-        inviteRow('hoje')),
-      phaseCard(),
+        isleRow(),
+        inviteRow('hoje'));
 
-      el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
+    todaySheets = {
+      cal: () => [sheetHead('', t().calTitle), el('div', { class: 'calsheet', onclick: e => { if (e.target.closest && e.target.closest('.cday')) closeSheet(); } }, calNode)],
+      day: () => [sheetHead('', t().daySummary), dayCard],
+      foryou: () => forYou.length ? [sheetHead('', t().forYou), el('div', { class: 'foryoulist' }, forYou)] : null,
+      more: () => [sheetHead('', t().moreTitle), linksCard]
+    };
+    const names = rows => [...new Set(rows.map(e => fname(F.byId.get(e.food))))].join(', ');
+    const mealTile = m => {
+      const rows = entries.filter(e => e.meal === m), late = day === todayIso() && mealsLate().includes(m);
+      return el('button', { class: 'mealtile' + (rows.length ? ' has' : ''), 'aria-label': rows.length ? `${t().meals[m]}: ${names(rows)}` : t().addToMeal(t().meals[m]) + (late ? `, ${t().mealLate}` : ''),
+        onclick: () => rows.length ? openLive('day') : openPicker(day, m) },
+        el('span', { class: 'mtname' }, t().meals[m], late && el('i', { class: 'mdot', 'aria-hidden': 'true' })),
+        rows.length ? el('span', { class: 'mtfoods' }, names(rows)) : el('span', { class: 'mtadd', 'aria-hidden': 'true' }, icon('plus', 18)));
+    };
+    const extra = entries.filter(e => !e.meal).length + (note ? 1 : 0) + dayJournal.length;
+    const first = forYou[0] && forYou[0].querySelector('h2, .rname');
+    const nav = (ic, label, fn) => el('button', { class: 'tnav', onclick: fn }, icon(ic, 18), el('span', {}, label));
+
+    return [
+      skyHero(hello, { foods: entries.length, fresh, isToday: day === today, back: () => go(today), add: openAdd }),
+      el('div', { class: 'card daycard' },
+        el('div', { class: 'alghead' }, el('h2', {}, t().daySummary),
+          el('button', { class: 'linkish', onclick: () => openLive('day') }, t().dayOpen, extra ? ` (+${extra})` : '')),
+        el('div', { class: 'mealgrid' }, MEALS.map(mealTile))),
+      forYou.length ? el('button', { class: 'card foryou', onclick: () => openLive('foryou') },
+        el('span', { class: 'rtxt' }, el('span', { class: 'eyebrow' }, t().forYou), el('span', { class: 'rname' }, first ? first.textContent : '')),
+        forYou.length > 1 ? el('span', { class: 'fycount', 'aria-hidden': 'true' }, '+' + (forYou.length - 1)) : null,
+        el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
+      el('div', { class: 'todaynav' },
+        nav('calendar', t().calTitle, () => openLive('cal')),
+        nav('journal', t().journalTitle, () => { tab = 'journal'; render(); window.scrollTo(0, 0); }),
+        nav('more', t().moreTitle, () => openLive('more'))),
+      // Ilha em linha: só aparece se sobrar espaço por baixo (isleInlineFit, depois de desenhar).
+      day === today ? el('div', { class: 'isleinline', id: 'isleInline', hidden: true }) : null,
+      day === today ? null : el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
     ];
   };
 
@@ -3166,6 +3568,9 @@
     const view = welcome ? viewWelcome : EXTRA[tab] ? EXTRA[tab][0] : TABS.find(x => x[0] === tab)[2];
     const main = $('view'), key = welcome ? 'welcome' : tab;
     main.replaceChildren(...view().flat(Infinity).filter(Boolean));
+    document.body.classList.toggle('onetela', key === 'today');
+    liveSync(key === 'today');
+    isleFitSoon();
     if (key !== shown) {
       if (shown && window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: '/' + key, title: key, event: false });
       shown = key; main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter');

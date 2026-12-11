@@ -11,8 +11,8 @@ const FAKE_AUDIO = `
 
 module.exports = async ({ browser, base }) => {
   const p = await open(browser, base, { st: state({ nuvemVoice: true }, 3), init: FAKE_AUDIO });
-  ok(await p.locator('.nvdock').count() === 1, 'a nuvem está no canto');
-  await p.locator('.nvdock').click();
+  ok(await p.locator('.nvdock').count() === 1 && await p.locator('.skynv').count() === 1, 'a nuvem está no topo do Hoje (e a do canto espera)');
+  await p.locator('.skynv').click();
   await p.waitForTimeout(800);
   ok(await p.locator('dialog.nvstage[open]').count() === 1, 'ao tocar abre-se em grande');
 

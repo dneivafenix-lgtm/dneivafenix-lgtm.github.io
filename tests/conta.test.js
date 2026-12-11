@@ -87,7 +87,9 @@ module.exports = async ({ browser, base }) => {
 
   // 4. Sem conta: cartão no Hoje (a partir do dia seguinte ao 1.º registo) e botão no lembrete da cópia de segurança.
   p = await open(browser, base);
-  ok(await p.locator('.synccard').isVisible() && /mudares de telemóvel/.test(await p.locator('.synccard').innerText()), 'sem conta: cartão «Guarda o diário na tua conta» no Hoje');
+  ok(/Guarda o diário na tua conta/.test(await p.locator('.foryou').innerText()), 'sem conta: a linha «Para ti hoje» mostra o pedido de conta');
+  await p.locator('.foryou').click(); await p.waitForTimeout(500);
+  ok(await p.locator('.synccard').isVisible() && /mudares de telemóvel/.test(await p.locator('.synccard').innerText()), 'e abre o cartão «Guarda o diário na tua conta» numa folha');
   await tap(p, '.synccard button', 'Agora não');
   ok(!(await p.locator('.synccard').count()) && (await saved(p)).syncAsk > 0, '«Agora não» esconde o cartão');
   await p.reload(); await p.waitForTimeout(800);

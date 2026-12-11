@@ -963,6 +963,11 @@ Object.assign(window.DiaryI18n.pt, {
   nvAiRefused: 'o pedido não foi aceite.', nvAiOffline: 'sem ligação à IA.'
 });
 
+// «Hoje» numa só tela: títulos das folhas e dos botões.
+Object.assign(window.DiaryI18n.pt, { forYou: 'Para ti hoje', calTitle: 'Calendário', moreTitle: 'Mais', dayOpen: 'Ver o dia' });
+Object.assign(window.DiaryI18n.en, { forYou: 'For you today', calTitle: 'Calendar', moreTitle: 'More', dayOpen: 'See the day' });
+Object.assign(window.DiaryI18n.es, { forYou: 'Para ti hoy', calTitle: 'Calendario', moreTitle: 'Más', dayOpen: 'Ver el día' });
+Object.assign(window.DiaryI18n.fr, { forYou: "Pour vous aujourd'hui", calTitle: 'Calendrier', moreTitle: 'Plus', dayOpen: 'Voir la journée' });
 Object.assign(window.DiaryI18n.pt, { calMonth: 'Ver o mês', calWeek: 'Ver a semana', nextWeek: 'Semana seguinte' });
 Object.assign(window.DiaryI18n.en, { calMonth: 'See month', calWeek: 'See week', nextWeek: 'Next week' });
 Object.assign(window.DiaryI18n.es, { calMonth: 'Ver el mes', calWeek: 'Ver la semana', nextWeek: 'Semana siguiente' });
@@ -1119,3 +1124,61 @@ Object.assign(window.DiaryI18n.fr, {
   syncAskYes: 'Oui, garder dans mon compte',
   syncCardTitle: 'Gardez le journal dans votre compte', syncCardLead: 'Créez un compte pour ne pas perdre le journal si vous changez de téléphone. C’est le compte de la boutique Petit Nuvem, sans mot de passe.',
   syncBackupBtn: 'Garder dans mon compte' });
+
+// A ilha da nuvem: a horta cresce com os grupos de alimentos que o bebé prova; as estrelas e os marcos enchem o céu.
+Object.assign(window.DiaryI18n.pt, { isleTitle: 'A ilha da nuvem', isleOf: n => `A ilha de ${n}`,
+  isleLead: (g, n) => `Cada grupo de alimentos que o bebé prova faz nascer uma coisa na horta, e cada alimento novo acende uma estrela. O que nasce, fica.`,
+  isleSum: (g, n) => `${g === 1 ? '1 coisa' : g + ' coisas'} na horta · ${n === 1 ? '1 estrela' : n + ' estrelas'}`,
+  isleTap: 'Toca numa coisa da ilha para ver o que é.', isleNew: n => n === 1 ? 'Nasceu uma coisa nova na ilha.' : `Nasceram ${n} coisas novas na ilha.`,
+  isleTried: n => n === 1 ? '1 alimento provado' : `${n} alimentos provados`, isleAt: n => `Chegou aos ${n} alimentos.`,
+  isleNext: (n, l) => `Aos ${n} alimentos ${l.length > 1 ? 'chegam' : 'chega'} ${l.join(' e ')}. Sem pressa.`,
+  isleNuvemLabel: 'A nuvem', isleEmpty: 'A ilha cresce com cada alimento novo.', isleNuvem: 'Mora aqui e cuida da horta.',
+  isleA: { casinha: 'uma casinha', baloico: 'um baloiço', moinho: 'um moinho', 'balao-ar': 'um balão de ar quente', balao: 'um balão', passarinho: 'um passarinho',
+    'arco-iris': 'um arco-íris', papagaio: 'um papagaio de papel', 'estrela-cadente': 'uma estrela cadente' },
+  isleGroups: { cenoura: 'Cenoura', abobora: 'Abóbora', 'batata-doce': 'Batatas e raízes', brocolos: 'Brócolos e couves', courgette: 'Curgete e outros legumes',
+    ervilhas: 'Ervilhas e leguminosas', tomate: 'Tomate e pimento', espinafres: 'Espinafres e ervas', maca: 'Maçã', pera: 'Pera', banana: 'Banana', abacate: 'Abacate',
+    morango: 'Morango e frutos vermelhos', laranja: 'Citrinos e tropicais', pessego: 'Pêssego e fruta de caroço', melancia: 'Melancia e melão', pao: 'Pão',
+    espiga: 'Aveia, massa e cereais', arroz: 'Arroz e milho', ovo: 'Ovo', peixe: 'Peixe e marisco', frango: 'Frango e carne', iogurte: 'Iogurte e lacticínios',
+    azeite: 'Azeite e outros sabores' } });
+Object.assign(window.DiaryI18n.en, { isleTitle: 'The cloud’s island', isleOf: n => `${n}’s island`,
+  isleLead: (g, n) => 'Every food group your baby tries grows something in the garden, and every new food lights a star. What grows, stays.',
+  isleSum: (g, n) => `${g === 1 ? '1 thing' : g + ' things'} in the garden · ${n === 1 ? '1 star' : n + ' stars'}`,
+  isleTap: 'Tap something on the island to see what it is.', isleNew: n => n === 1 ? 'Something new grew on the island.' : `${n} new things grew on the island.`,
+  isleTried: n => n === 1 ? '1 food tried' : `${n} foods tried`, isleAt: n => `Arrived at ${n} foods.`,
+  isleNext: (n, l) => `At ${n} foods, ${l.join(' and ')} ${l.length > 1 ? 'arrive' : 'arrives'}. No rush.`,
+  isleNuvemLabel: 'The cloud', isleEmpty: 'The island grows with every new food.', isleNuvem: 'She lives here and looks after the garden.',
+  isleA: { casinha: 'a little house', baloico: 'a swing', moinho: 'a windmill', 'balao-ar': 'a hot-air balloon', balao: 'a balloon', passarinho: 'a little bird',
+    'arco-iris': 'a rainbow', papagaio: 'a kite', 'estrela-cadente': 'a shooting star' },
+  isleGroups: { cenoura: 'Carrot', abobora: 'Pumpkin', 'batata-doce': 'Potatoes & roots', brocolos: 'Broccoli & cabbages', courgette: 'Courgette & other veg',
+    ervilhas: 'Peas & pulses', tomate: 'Tomato & pepper', espinafres: 'Spinach & herbs', maca: 'Apple', pera: 'Pear', banana: 'Banana', abacate: 'Avocado',
+    morango: 'Strawberry & berries', laranja: 'Citrus & tropical fruit', pessego: 'Peach & stone fruit', melancia: 'Watermelon & melon', pao: 'Bread',
+    espiga: 'Oats, pasta & grains', arroz: 'Rice & corn', ovo: 'Egg', peixe: 'Fish & seafood', frango: 'Chicken & meat', iogurte: 'Yogurt & dairy',
+    azeite: 'Olive oil & other flavours' } });
+Object.assign(window.DiaryI18n.es, { isleTitle: 'La isla de la nube', isleOf: n => `La isla de ${n}`,
+  isleLead: (g, n) => 'Cada grupo de alimentos que prueba el bebé hace crecer algo en el huerto, y cada alimento nuevo enciende una estrella. Lo que crece, se queda.',
+  isleSum: (g, n) => `${g === 1 ? '1 cosa' : g + ' cosas'} en el huerto · ${n === 1 ? '1 estrella' : n + ' estrellas'}`,
+  isleTap: 'Toca algo de la isla para ver qué es.', isleNew: n => n === 1 ? 'Ha crecido algo nuevo en la isla.' : `Han crecido ${n} cosas nuevas en la isla.`,
+  isleTried: n => n === 1 ? '1 alimento probado' : `${n} alimentos probados`, isleAt: n => `Llegó a los ${n} alimentos.`,
+  isleNext: (n, l) => `A los ${n} alimentos ${l.length > 1 ? 'llegan' : 'llega'} ${l.join(' y ')}. Sin prisa.`,
+  isleNuvemLabel: 'La nube', isleEmpty: 'La isla crece con cada alimento nuevo.', isleNuvem: 'Vive aquí y cuida del huerto.',
+  isleA: { casinha: 'una casita', baloico: 'un columpio', moinho: 'un molino', 'balao-ar': 'un globo aerostático', balao: 'un globo', passarinho: 'un pajarito',
+    'arco-iris': 'un arcoíris', papagaio: 'una cometa', 'estrela-cadente': 'una estrella fugaz' },
+  isleGroups: { cenoura: 'Zanahoria', abobora: 'Calabaza', 'batata-doce': 'Patatas y raíces', brocolos: 'Brócoli y coles', courgette: 'Calabacín y otras verduras',
+    ervilhas: 'Guisantes y legumbres', tomate: 'Tomate y pimiento', espinafres: 'Espinacas y hierbas', maca: 'Manzana', pera: 'Pera', banana: 'Plátano', abacate: 'Aguacate',
+    morango: 'Fresa y frutos rojos', laranja: 'Cítricos y tropicales', pessego: 'Melocotón y fruta de hueso', melancia: 'Sandía y melón', pao: 'Pan',
+    espiga: 'Avena, pasta y cereales', arroz: 'Arroz y maíz', ovo: 'Huevo', peixe: 'Pescado y marisco', frango: 'Pollo y carne', iogurte: 'Yogur y lácteos',
+    azeite: 'Aceite y otros sabores' } });
+Object.assign(window.DiaryI18n.fr, { isleTitle: 'L’île du nuage', isleOf: n => `L’île de ${n}`,
+  isleLead: (g, n) => 'Chaque groupe d’aliments que bébé goûte fait pousser quelque chose dans le potager, et chaque nouvel aliment allume une étoile. Ce qui pousse reste.',
+  isleSum: (g, n) => `${g === 1 ? '1 chose' : g + ' choses'} au potager · ${n === 1 ? '1 étoile' : n + ' étoiles'}`,
+  isleTap: 'Touchez quelque chose sur l’île pour voir ce que c’est.', isleNew: n => n === 1 ? 'Quelque chose de nouveau a poussé sur l’île.' : `${n} nouvelles choses ont poussé sur l’île.`,
+  isleTried: n => n === 1 ? '1 aliment goûté' : `${n} aliments goûtés`, isleAt: n => `Arrivé à ${n} aliments.`,
+  isleNext: (n, l) => `À ${n} aliments, ${l.length > 1 ? 'arrivent' : 'arrive'} ${l.join(' et ')}. Rien ne presse.`,
+  isleNuvemLabel: 'Le nuage', isleEmpty: 'L’île grandit avec chaque nouvel aliment.', isleNuvem: 'Il habite ici et prend soin du potager.',
+  isleA: { casinha: 'une maisonnette', baloico: 'une balançoire', moinho: 'un moulin', 'balao-ar': 'une montgolfière', balao: 'un ballon', passarinho: 'un petit oiseau',
+    'arco-iris': 'un arc-en-ciel', papagaio: 'un cerf-volant', 'estrela-cadente': 'une étoile filante' },
+  isleGroups: { cenoura: 'Carotte', abobora: 'Potiron', 'batata-doce': 'Pommes de terre et racines', brocolos: 'Brocoli et choux', courgette: 'Courgette et autres légumes',
+    ervilhas: 'Petits pois et légumineuses', tomate: 'Tomate et poivron', espinafres: 'Épinards et herbes', maca: 'Pomme', pera: 'Poire', banana: 'Banane', abacate: 'Avocat',
+    morango: 'Fraise et fruits rouges', laranja: 'Agrumes et fruits exotiques', pessego: 'Pêche et fruits à noyau', melancia: 'Pastèque et melon', pao: 'Pain',
+    espiga: 'Avoine, pâtes et céréales', arroz: 'Riz et maïs', ovo: 'Œuf', peixe: 'Poisson et fruits de mer', frango: 'Poulet et viande', iogurte: 'Yaourt et laitages',
+    azeite: 'Huile d’olive et autres saveurs' } });

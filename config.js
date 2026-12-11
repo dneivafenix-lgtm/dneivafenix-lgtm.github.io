@@ -12,6 +12,7 @@ window.DiaryConfig = {
   fallbackLanguage: 'en',
   // Marcos do desafio (número de alimentos provados).
   milestones: [10, 25, 50, 75, 100],
+  // A ilha da nuvem (folha aberta pela ilha pequenina do «Hoje» e por «Mais»): mapa dos alimentos para a horta e lugares em ilha.js.
   // Prémios dos marcos: certificado para partilhar e, quando os códigos existirem na loja, um código de desconto.
   // Códigos ativos no Shopify desde 21/11 (excluem kits e packs, por margem).
   // Por regra da loja, estes códigos não acumulam com as campanhas.
