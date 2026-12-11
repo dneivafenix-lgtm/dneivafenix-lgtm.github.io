@@ -425,7 +425,25 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
   const NAMES = { reencontro: 'reencontro', recusa: 'recusa', 'sem-registo': 'sem-registo', vitoria: 'vitoria', ajuda: 'ajuda', cozinha: 'cozinha', pausa: 'pausa', 'fim-dia': 'fim-dia', confianca: 'confianca', noite: 'noite', humor: 'humor', gratidao: 'gratidao' };
   for (const [k, list] of Object.entries(NEW)) list.forEach((t, i) => CLIPS.set(t, `${NAMES[k]}-${i + 1}`));
   for (const n of [3, 7, 14, 21, 30]) CLIPS.set(PHRASES.streak(n), 'streak-' + n);
-  const clip = text => CLIPS.get(text) || null;
 
-  window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip };
+  // O caderno da nuvem: o que ela diz quando a mãe vê, corrige ou apaga o que ela guarda (app.js > openCaderno).
+  PHRASES.caderno = {
+    open: 'Isto é o que guardo de ti. Só fica neste telemóvel.',
+    empty: 'Ainda não guardei nada de ti. Quando quiseres, conta-me como estás.',
+    fixed: 'Obrigada. Fica corrigido.',
+    forgot: 'Pronto, esqueci.',
+    all: 'Pronto, esqueci tudo. Continuo aqui contigo.',
+    off: 'Está bem. A partir de agora, não guardo nada de novo.',
+    on: 'Obrigada. Vou voltar a lembrar-me de ti.'
+  };
+  // Frases novas à espera de gravação (id do futuro audio/nuvem/<id>.mp3 → frase). Enquanto estiverem aqui, ficam só
+  // no balão, sem voz. Quando o .mp3 entrar, tira-se a linha daqui (o tests/ficheiros.test.js avisa).
+  const TODO = {
+    'caderno-open': PHRASES.caderno.open, 'caderno-empty': PHRASES.caderno.empty, 'caderno-fixed': PHRASES.caderno.fixed,
+    'caderno-forgot': PHRASES.caderno.forgot, 'caderno-all': PHRASES.caderno.all, 'caderno-off': PHRASES.caderno.off, 'caderno-on': PHRASES.caderno.on
+  };
+  for (const [id, text] of Object.entries(TODO)) CLIPS.set(text, id);
+  const clip = text => { const id = CLIPS.get(text); return id && !TODO[id] ? id : null; };
+
+  window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip, todo: TODO };
 })();

@@ -1862,24 +1862,30 @@
   const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
   const lsList = k => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch { return []; } };
   const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* sem armazenamento */ } };
-  // Memória da nuvem, só neste telemóvel (pn-nuvem-me): o nome que a mãe lhe deu, os dias em que falaram e como a mãe
-  // estava em cada dia. Serve para a nuvem se lembrar de um dia para o outro («Ontem estavas cansada…»). Sem IA nem servidor.
+  // Memória da nuvem, só neste telemóvel (pn-nuvem-me): o nome que a mãe lhe deu (name), o dia em que se conheceram (met),
+  // os dias em que falaram (days), como a mãe estava em cada dia (moods), o dia da última lembrança (told), as recusas de
+  // que a mãe lhe pediu para esquecer (hush, ids de registos) e se a nuvem se pode lembrar dela (off = não). Serve para a
+  // nuvem se lembrar de um dia para o outro («Ontem estavas cansada…»). Sem IA nem servidor. A mãe vê, corrige e apaga
+  // tudo isto em «O caderno da nuvem» (openCaderno).
   const ME_KEY = 'pn-nuvem-me';
   const nvMe = () => { try { const v = JSON.parse(localStorage.getItem(ME_KEY)); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
   const nvMeSave = m => {
     const keep = iso((d => (d.setDate(d.getDate() - 30), d))(parse(todayIso())));
     m.days = [...new Set(m.days || [])].filter(d => d >= keep).sort();
     m.moods = Object.fromEntries(Object.entries(m.moods || {}).filter(([d]) => d >= keep));
+    if (m.hush) m.hush = [...new Set(m.hush)].slice(-60);
     lsSet(ME_KEY, m);
   };
   const nvName = () => { const n = String(nvMe().name || '').trim(); return n || ''; };
+  // «A nuvem pode lembrar-se de mim» (no caderno). Desligado: não guarda nada de novo e não fala de outros dias.
+  const nvRemembers = () => !nvMe().off;
   // Dias seguidos (até hoje) em que a mãe abriu a nuvem.
   const nvStreak = m => { let n = 0; const d = parse(todayIso()); while ((m.days || []).includes(iso(d))) { n++; d.setDate(d.getDate() - 1); } return n; };
   const NV_FEEL = { tired: 'cansada', work: 'com muito trabalho', sad: 'em baixo', lonely: 'a sentir-te sozinha', guilt: 'a sentir culpa', anxious: 'ansiosa' };
   // Uma lembrança por dia, a primeira que se aplicar: como a mãe estava nos últimos dias, um alimento que o bebé recusou, ou os dias seguidos.
   const nvRecall = () => {
     const m = nvMe(), today = todayIso();
-    if (m.told === today) return null;
+    if (m.off || m.told === today) return null;
     const ago = n => iso((d => (d.setDate(d.getDate() - n), d))(parse(today)));
     const when = n => n === 1 ? 'Ontem' : n === 2 ? 'Anteontem' : 'No outro dia';
     for (const n of [1, 2, 3]) {
@@ -1888,7 +1894,8 @@
     }
     const baby = state.baby.name || 'o bebé';
     const recent = state.log.filter(e => e.date >= ago(3) && e.date < today).sort((a, b) => b.date.localeCompare(a.date));
-    const no = recent.find(e => e.like === -1 && !state.log.some(x => x.food === e.food && x.date > e.date && x.like === 1));
+    const hush = new Set(m.hush || []); // recusas que a mãe pediu para esquecer (no caderno): ficam no diário, a nuvem não fala delas
+    const no = recent.find(e => e.like === -1 && !hush.has(e.id) && !state.log.some(x => x.food === e.food && x.date > e.date && x.like === 1));
     if (no && F.byId.has(no.food)) {
       const n = Math.round((parse(today) - parse(no.date)) / 864e5);
       return { text: NV.PHRASES.recall.refusal, note: `${fname(F.byId.get(no.food))} · ${when(n).toLowerCase()} · ${baby}` };
@@ -1900,7 +1907,7 @@
   // Reencontro: a nuvem nota quando a mãe volta depois de três ou mais dias sem falar com ela.
   const nvReencontro = () => {
     const m = nvMe(), today = todayIso();
-    if (m.told === today) return null;
+    if (m.off || m.told === today) return null;
     const past = (m.days || []).filter(d => d < today).sort();
     const last = past[past.length - 1];
     if (!last) return null;
@@ -1909,6 +1916,7 @@
   };
   const nvMark = (mood) => {
     const m = nvMe(), today = todayIso();
+    if (m.off) return;
     if (!m.met) m.met = today;
     m.days = [...(m.days || []), today];
     if (mood) { m.moods = m.moods || {}; if (mood === 'help' || !m.moods[today] || NV_FEEL[mood]) m.moods[today] = mood; }
@@ -1924,7 +1932,7 @@
   const nuvemContext = text => {
     const today = todayIso(), age = ageMonths(), tried = new Set(state.log.map(e => e.food)).size;
     const meals = MEALS.map(m => `${t().meals[m]}: ${mealLine(today, m) || 'nada registado'}`).join('; ');
-    const mem = lsList(AI_MEM), serve = (window.DiaryServe || {}).pt || {};
+    const mem = nvRemembers() ? lsList(AI_MEM) : [], serve = (window.DiaryServe || {}).pt || {};
     const band = age === null ? null : age < 9 ? 0 : age < 12 ? 1 : 2, ages = ['6 meses', '9 meses', '12 meses'];
     const fromApp = NV.parse(text, F.foods).items.slice(0, 4).map(x => {
       const sv = serve[x.id], f = fname(F.byId.get(x.id));
@@ -1943,7 +1951,7 @@
   };
   // Pede a resposta ao Claude. Devolve { say, mood, log, remember }; em caso de falha lança um erro com .status e .detail.
   const nuvemAsk = async text => {
-    const history = lsList(AI_CHAT).filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+    const history = (nvRemembers() ? lsList(AI_CHAT) : []).filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
     const body = {
       model: (CFG.nuvem && CFG.nuvem.model) || 'claude-opus-5-5', max_tokens: 8000,
       system: NV.AI.system(F.foods),
@@ -1975,9 +1983,10 @@
       const out = JSON.parse(raw);
       if (!out || typeof out.say !== 'string' || !out.say.trim()) throw Object.assign(new Error('shape'), { status: 0, detail: '' });
       // Guarda as últimas trocas (só as palavras da pessoa e a resposta) e o que a nuvem pediu para lembrar.
-      lsSet(AI_CHAT, [...history, { role: 'user', content: text }, { role: 'assistant', content: raw }].slice(-12));
+      // Com a memória desligada no caderno, não guarda nada.
+      if (nvRemembers()) lsSet(AI_CHAT, [...history, { role: 'user', content: text }, { role: 'assistant', content: raw }].slice(-12));
       const add = (Array.isArray(out.remember) ? out.remember : []).map(x => String(x).trim().slice(0, 140)).filter(Boolean);
-      if (add.length) lsSet(AI_MEM, [...new Set([...lsList(AI_MEM), ...add])].slice(-20));
+      if (add.length && nvRemembers()) lsSet(AI_MEM, [...new Set([...lsList(AI_MEM), ...add])].slice(-20));
       return out;
     } finally { clearTimeout(timer); }
   };
@@ -2346,9 +2355,13 @@
       panel.classList.add('up'); setTimeout(() => input.focus(), 250);
     };
     const nameBtn = el('button', { class: 'nvround nvnamebtn', 'aria-label': t().nvNameTitle, onclick: nameCard }, '✎');
+    // O caderno: o que a nuvem guarda da mãe (abre por cima, numa folha). Ao voltar, o nome por cima da nuvem acompanha.
+    const bookBtn = el('button', { class: 'nvround nvbookbtn', 'aria-label': t().nvCdTitle, onclick: () => {
+      stop(); hush(); closePanel(); setMood(char, 'idle'); openCaderno(() => { nameTag.textContent = nvName(); });
+    } }, icon('journal', 20));
     const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
     stage.append(el('div', { class: 'nvsky' },
-      el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, voiceBtn, nameBtn, nuvemTest ? aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
+      el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, voiceBtn, nameBtn, bookBtn, nuvemTest ? aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
       el('div', { class: 'nvscene' }, bubble, el('div', { class: 'nvwho' }, nameTag, bigBtn), heard, aiNote),
       el('div', { class: 'nvcontrols' }, SR ? micBtn : null, typeForm,
         el('button', { class: 'linkish nvwrite', onclick: () => { typeForm.hidden = !typeForm.hidden; if (!typeForm.hidden) typeInput.focus(); } }, t().nvWrite),
@@ -2388,6 +2401,113 @@
     // Os clipes descarregam-se na primeira vez que a nuvem abre; quando chegam, entram no estado em que ela estiver.
     nvAnimLoad().then(() => { if (stage.open) nvClipMood(char, char.dataset.mood); });
     if (!SR) typeForm.hidden = false;
+  };
+
+  // ---------- O caderno da nuvem ----------
+  // O que a nuvem guarda da mãe (pn-nuvem-me e, no modo IA de teste, pn-nuvem-mem), à vista e em frases simples: a mãe
+  // corrige ou faz esquecer cada coisa, ou tudo, e pode desligar a memória. Fica só neste telemóvel. Abre-se no botão do
+  // caderno no ecrã grande da nuvem e nas Definições. Depois de qualquer mudança, as últimas trocas do modo IA
+  // (pn-nuvem-chat) também se apagam, para nada do que foi esquecido voltar por lá.
+  const CD_FEEL = { tired: 'Estavas cansada.', work: 'Tinhas muito trabalho.', sad: 'Estavas em baixo.', lonely: 'Sentias-te sozinha.',
+    guilt: 'Sentias culpa.', anxious: 'Estavas ansiosa.', proud: 'Estavas orgulhosa.', ok: 'Estavas bem.', help: 'Foi um momento muito difícil.',
+    refusal: 'Contaste-me que o bebé não quis comer.' };
+  const openCaderno = onChange => {
+    const PH = NV.PHRASES.caderno, today = todayIso();
+    const ago = n => iso((d => (d.setDate(d.getDate() - n), d))(parse(today)));
+    const dayName = d => d === today ? t().nvCdToday : d === ago(1) ? t().nvCdYesterday : fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
+    // A nuvem pequena no topo, com um balão (frases novas sem gravação: só balão, sem voz).
+    const char = nuvemArt();
+    const sayP = el('p', {}), bubble = el('div', { class: 'cdsay', 'aria-live': 'polite' }, sayP);
+    const say = (text, mood) => {
+      sayP.textContent = text; bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
+      setMood(char, mood || 'idle', mood && mood !== 'idle' ? 2600 : 0);
+    };
+    const body = el('div', { class: 'cdbody' });
+    const store = fn => { const m = nvMe(); fn(m); nvMeSave(m); };
+    const changed = (text, mood) => { lsSet(AI_CHAT, null); draw(); say(text, mood); if (onChange) onChange(); };
+    const forgetBtn = (what, fn) => el('button', { class: 'linkish cdbtn', 'aria-label': `${t().nvCdForget}: ${what}`, onclick: fn }, t().nvCdForget);
+    const fixBtn = (what, fn) => el('button', { class: 'linkish cdbtn', 'aria-label': `${t().nvCdFix}: ${what}`, onclick: fn }, t().nvCdFix);
+    const row = (main, sub, ...acts) => el('li', { class: 'cdrow' },
+      el('div', { class: 'cdtxt' }, el('p', { class: 'cdmain' }, main), sub ? el('p', { class: 'fine' }, sub) : null),
+      el('div', { class: 'cdacts' }, acts));
+    const part = (title, note, items, empty) => el('section', { class: 'cdpart' }, el('h3', { class: 'cdh' }, title),
+      note ? el('p', { class: 'fine cdnote' }, note) : null,
+      items.length ? el('ul', { class: 'cdlist' }, items) : el('p', { class: 'cdempty' }, empty));
+    // Corrigir um texto no próprio sítio: o campo aparece no lugar da linha.
+    const editRow = (li, value, max, label, done) => {
+      const input = el('input', { type: 'text', maxLength: max, value, 'aria-label': label, autocomplete: 'off', class: 'cdinput' });
+      const ok = () => done(input.value);
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); draw(); } });
+      li.replaceChildren(el('div', { class: 'cdedit' }, input, el('div', { class: 'cdacts' },
+        el('button', { class: 'ghost small', onclick: draw }, t().cancel), el('button', { class: 'primary small', onclick: ok }, t().nvCdSave))));
+      setTimeout(() => input.focus(), 50);
+    };
+    // As recusas de que a nuvem pode falar: dos últimos 7 dias, que o bebé ainda não voltou a aceitar.
+    const refusals = m => {
+      const hush = new Set(m.hush || []);
+      return state.log.filter(e => e.like === -1 && e.date >= ago(7) && e.date <= today && !hush.has(e.id) && F.byId.has(e.food)
+        && !state.log.some(x => x.food === e.food && x.date > e.date && x.like === 1)).sort((a, b) => b.date.localeCompare(a.date));
+    };
+    const draw = () => {
+      const m = nvMe(), name = nvName(), notes = lsList(AI_MEM);
+      const moods = Object.entries(m.moods || {}).filter(([, v]) => v).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7);
+      const days = [...new Set(m.days || [])], streak = nvStreak(m);
+      // O meu nome
+      const nameLi = row(name ? t().nvCdNameIs(name) : t().nvCdNameNone, null,
+        fixBtn(t().nvCdName, () => editRow(nameLi, name, 20, t().nvNameLabel, v => {
+          const n = cleanName(v); store(x => { if (n) x.name = n; else delete x.name; });
+          changed(n ? PH.fixed : PH.forgot, 'happy');
+        })),
+        name ? forgetBtn(t().nvCdName, () => { store(x => { delete x.name; }); changed(PH.forgot, 'care'); }) : null);
+      // Como andaste
+      const moodLis = moods.map(([d, v]) => row(CD_FEEL[v] || t().nvCdTalkedDay, dayName(d),
+        forgetBtn(dayName(d), () => { store(x => { if (x.moods) delete x.moods[d]; }); changed(PH.forgot, 'care'); })));
+      // O que o bebé recusou (fica no diário; só deixa de falar disso)
+      const foodLis = refusals(m).map(e => row(fname(F.byId.get(e.food)), [dayName(e.date), state.baby.name].filter(Boolean).join(' · '),
+        forgetBtn(fname(F.byId.get(e.food)), () => { store(x => { x.hush = [...(x.hush || []), e.id]; }); changed(PH.forgot, 'care'); })));
+      // Desde quando falamos
+      const dayLis = days.length || m.met ? [row([m.met ? t().nvCdMet(fmtDate(m.met, { day: 'numeric', month: 'long' })) : '', days.length ? t().nvCdTalked(days.length) : ''].filter(Boolean).join(' '),
+        streak > 1 ? t().nvCdStreak(streak) : null,
+        forgetBtn(t().nvCdDays, () => { store(x => { delete x.met; x.days = []; delete x.told; }); changed(PH.forgot, 'care'); }))] : [];
+      // As minhas notas (só no modo IA de teste, quando há notas)
+      const noteLis = notes.map((n, i) => {
+        const li = row(String(n), null,
+          fixBtn(String(n).slice(0, 40), () => editRow(li, String(n), 140, t().nvCdNotes, v => {
+            const list = lsList(AI_MEM), txt = String(v).trim().slice(0, 140);
+            if (txt) list[i] = txt; else list.splice(i, 1);
+            lsSet(AI_MEM, list.length ? list : null); changed(txt ? PH.fixed : PH.forgot, txt ? 'happy' : 'care');
+          })),
+          forgetBtn(String(n).slice(0, 40), () => { const list = lsList(AI_MEM); list.splice(i, 1); lsSet(AI_MEM, list.length ? list : null); changed(PH.forgot, 'care'); }));
+        return li;
+      });
+      // Esquecer tudo: pede confirmação no próprio sítio.
+      const allBox = el('div', { class: 'cdall' });
+      const allAsk = () => allBox.replaceChildren(el('p', { class: 'cdmain' }, t().nvCdAllAsk), el('div', { class: 'btnrow' },
+        el('button', { class: 'ghost', onclick: draw }, t().cancel),
+        el('button', { class: 'danger', onclick: () => {
+          // As recusas vêm do diário (que fica): para a nuvem não voltar a falar delas, ficam marcadas como esquecidas.
+          const hush = state.babies.flatMap(b => b.log.filter(e => e.like === -1 && e.date >= ago(8)).map(e => e.id));
+          lsSet(ME_KEY, Object.assign({}, nvMe().off ? { off: true } : {}, hush.length ? { hush } : {})); aiForget(); changed(PH.all, 'care');
+        } }, t().nvCdAllYes)));
+      allBox.append(el('button', { class: 'danger', onclick: allAsk }, t().nvCdAll));
+      const any = name || moods.length || foodLis.length || dayLis.length || notes.length;
+      body.replaceChildren(
+        el('label', { class: 'check cdswitch' }, el('input', { type: 'checkbox', role: 'switch', checked: !m.off, onchange: e => {
+          const on = e.target.checked; store(x => { if (on) delete x.off; else x.off = true; }); changed(on ? PH.on : PH.off, on ? 'happy' : 'care');
+        } }), el('span', {}, el('b', {}, t().nvCdRemember), el('span', { class: 'fine' }, m.off ? t().nvCdRememberOff : t().nvCdRememberOn))),
+        el('div', { class: 'cdpaper' },
+          part(t().nvCdName, null, [nameLi], ''),
+          part(t().nvCdMoods, null, moodLis, t().nvCdMoodsNone),
+          part(t().nvCdFoods, t().nvCdFoodsNote, foodLis, t().nvCdFoodsNone),
+          part(t().nvCdDays, null, dayLis, t().nvCdDaysNone),
+          notes.length ? part(t().nvCdNotes, t().nvCdNotesNote, noteLis, '') : null),
+        any ? allBox : null,
+        el('p', { class: 'fine cdprivacy' }, t().nvCdPrivacy));
+    };
+    openSheet(sheetHead('', t().nvCdTitle), el('div', { class: 'cdtop' }, el('span', { class: 'cdnv', 'aria-hidden': 'true' }, char), bubble), body);
+    draw();
+    const m = nvMe();
+    say(m.name || Object.keys(m.moods || {}).length || (m.days || []).length || lsList(AI_MEM).length || refusals(m).length ? PH.open : PH.empty, 'happy');
   };
 
   // Convidar uma amiga: partilha a app (WhatsApp, Mensagens…) com uma mensagem pronta e um link com origem própria,
@@ -2742,8 +2862,11 @@
           sheetHead('', t().clearData), el('p', { style: 'margin-top:10px' }, t().confirmClear),
           el('div', { class: 'btnrow' },
             el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
-            el('button', { class: 'danger', onclick: () => { state.babies.forEach(b => b.journal.forEach(dropMedia)); state = clean({ lang: state.lang, onboarded: true }); save(); aiForget(); lsSet(AI_KEY, null); closeSheet(); render(); } }, t().clearData))
+            el('button', { class: 'danger', onclick: () => { state.babies.forEach(b => b.journal.forEach(dropMedia)); state = clean({ lang: state.lang, onboarded: true }); save(); aiForget(); lsSet(AI_KEY, null); lsSet(ME_KEY, null); closeSheet(); render(); } }, t().clearData))
         ) }, t().clearData))),
+      nuvemOn() && el('div', { class: 'card links nvsettings' }, el('h2', { class: 'cdsettingsh' }, t().nvCdSettings),
+        el('button', { class: 'rowlink cdopen', onclick: () => openCaderno() }, icon('journal', 22),
+          el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, t().nvCdTitle), el('span', { class: 'muted' }, t().nvCdLead)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))),
       el('div', { class: 'card' }, el('h2', { onclick: nuvemTap }, t().aboutTitle),
         el('p', { class: 'muted' }, t().aboutText),
         el('p', { class: 'muted', style: 'margin-top:6px' }, CFG.content && CFG.content.reviewedBy ? t().aboutReviewed(CFG.content.reviewedBy, CFG.content.reviewedOn ? fmtDate(CFG.content.reviewedOn, { day: 'numeric', month: 'long', year: 'numeric' }) : '') : t().aboutNotReviewed),
