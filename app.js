@@ -183,6 +183,8 @@
     settings: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    calendar: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+    more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     photo: '<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',
     journal: '<path d="M6 4h10a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z"/><path d="M6 17a2 2 0 0 1 2-2h10M10 8h4"/>',
@@ -210,6 +212,19 @@
   const openSheet = (...kids) => {
     if (sheetOut) { const a = sheetOut; sheetOut = null; a.cancel(); sheet.style.transition = ''; sheet.style.transform = ''; }
     $('sheetBody').replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); if (!sheet.open) sheet.showModal(); $('sheetBody').scrollTop = 0;
+  };
+  // Folhas do «Hoje» (calendário, dia, «Para ti hoje», mais): refazem-se quando o ecrã se redesenha, para não ficarem com dados antigos.
+  let todaySheets = null, liveKey = '', liveMark = null;
+  const openLive = k => {
+    const kids = todaySheets && todaySheets[k] && todaySheets[k](); if (!kids) return;
+    liveKey = k; liveMark = el('span', { hidden: true }); openSheet(liveMark, kids);
+  };
+  const liveSync = keep => {
+    if (!liveMark || !liveMark.isConnected || !sheetShown()) { liveMark = null; return; }
+    const kids = keep && todaySheets && todaySheets[liveKey] ? todaySheets[liveKey]() : null;
+    if (!kids) { liveMark = null; closeSheet(); return; }
+    const top = $('sheetBody').scrollTop; liveMark = el('span', { hidden: true });
+    $('sheetBody').replaceChildren(liveMark, ...kids.flat(Infinity).filter(k => k != null && k !== false)); $('sheetBody').scrollTop = top;
   };
   const closeSheet = () => {
     if (!sheet.open || sheetOut) return;
@@ -1527,7 +1542,7 @@
         el('button', { class: 'ghost jarrow', disabled: at >= days.length - 1, 'aria-label': t().jNext, onclick: () => go(days[at + 1]) }, '›')),
       page,
       el('div', { class: 'jpages' }, el('p', { class: 'eyebrow' }, t().jPages),
-        el('div', { class: 'chips catstrip', style: 'position:static;border:0;margin-top:6px' }, [...days].reverse().map(d => el('button', { class: 'chip', 'aria-pressed': String(d === jday), onclick: () => go(d) }, d === today ? t().jToday : short(d)))),
+        el('div', { class: 'chips', style: 'margin-top:6px' }, [...days].reverse().slice(0, 8).map(d => el('button', { class: 'chip', 'aria-pressed': String(d === jday), onclick: () => go(d) }, d === today ? t().jToday : short(d)))),
         el('label', { class: 'field' }, t().jGoTo, jump)),
       written ? el('div', { class: 'card' }, el('h2', {}, t().jExportTitle), el('p', { class: 'muted' }, t().jExportHint),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary withtag', onclick: gate('journalBook', () => { tab = 'jbook'; render(); window.scrollTo(0, 0); }) }, t().jExportOpen, gtag('journalBook')))) : null
@@ -1815,6 +1830,28 @@
       speechSynthesis.speak(u);
     });
   };
+  // Voz em fluxo (só nas respostas do modo IA de teste, só vozes de Portugal): diz cada frase assim que fica completa,
+  // enquanto o resto da resposta ainda está a chegar. feed(texto até agora, fim?) e, no fim, end(quando acabar de falar).
+  const streamTalk = soft => {
+    const v = nuvemVoice(), me = { cut: false };
+    let said = 0, queued = 0, ended = 0, closed = false, cb = null;
+    const fin = () => { if (closed && ended >= queued && cb) { const f = cb; cb = null; f(); } };
+    const push = part => {
+      if (me.cut || !part.trim()) return;
+      const u = new SpeechSynthesisUtterance(part.trim());
+      u.lang = v ? v.lang : 'pt-PT'; if (v) u.voice = v;
+      u.rate = soft ? 0.84 : 0.9; u.pitch = soft ? 0.98 : 1.04; u.volume = 1;
+      queued++; u.onend = u.onerror = () => { ended++; fin(); };
+      speechSynthesis.speak(u);
+    };
+    me.feed = (full, last) => {
+      let rest = full.slice(said), m;
+      while ((m = rest.match(/^[\s\S]*?[.!?…]+(?=\s)/))) { push(m[0]); said += m[0].length; rest = full.slice(said); }
+      if (last && rest.trim()) { push(rest); said = full.length; }
+    };
+    me.end = f => { closed = true; cb = f; if (me.cut) { cb = null; f(); } else fin(); };
+    return me;
+  };
   // Gravações (audio/nuvem/<id>.mp3): as frases fixas têm voz gravada, mais natural do que a do telemóvel.
   // Um só elemento de áudio para tudo: no iPhone, depois de tocar uma vez num toque da pessoa, pode tocar sozinho.
   let nvAudio = null;
@@ -1833,13 +1870,14 @@
     next();
   };
   // clips: gravações a tocar em vez de ler o texto (quando o texto junta frases fixas). Sem isso, procura a gravação da frase.
-  const speak = (node, text, after, clips, then) => {
+  const speak = (node, text, after, clips, then, live) => {
     if (NV_MORE[node.dataset.joy]) nvAnimFetch(node.dataset.joy); // a reação descarrega enquanto ela fala
     setMood(node, 'talk');
     node.dataset.tone = after === 'care' ? 'care' : ''; // a consolar fala com a cara meiga, sem o sorriso aberto
     const gen = node.gen, done = () => { if (node.gen === gen) { setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); if (then) then(); } };
     const quiet = () => { node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35)); };
     if (!state.nuvemVoice) { quiet(); return; }
+    if (live) { live.end(done); return; } // resposta da IA que já está a ser dita frase a frase
     // Uma só voz: a nuvem fala só com as gravações dela (voz Zara). Se a gravação falhar, tenta outra vez e, se voltar
     // a falhar, fica só o balão (sem passar para a voz do telemóvel). A voz do telemóvel (só de Portugal) fica apenas
     // para as respostas do modo IA de teste, que não têm gravação.
@@ -1918,67 +1956,207 @@
   const NAME_RE = /(?:chama-te|chamas-te|o teu nome (?:é|e|vai ser|passa a ser)|vou-te chamar|vou chamar-te|vou te chamar)\s+([\p{L}][\p{L}' -]{0,20})/iu;
   const cleanName = v => String(v || '').replace(/[^\p{L}' -]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 20).replace(/^\p{Ll}/u, c => c.toUpperCase());
   const aiOn = () => nuvemTest && !!NV && !!NV.AI && !!lsGet(AI_KEY);
-  const aiForget = () => { lsSet(AI_MEM, null); lsSet(AI_CHAT, null); };
-  // O que a nuvem sabe em cada mensagem: o dia, o bebé, o que já está registado hoje, o que ela guardou de outras
-  // conversas e, para os alimentos de que a pessoa fala, o texto «como servir» da própria app.
-  const nuvemContext = text => {
+  const AI_TIMES = 'pn-nuvem-times';
+  const aiForget = () => { lsSet(AI_MEM, null); lsSet(AI_CHAT, null); lsSet(AI_TIMES, null); };
+  // Memória da nuvem com IA (como a do Tolan), só neste telemóvel (pn-nuvem-mem):
+  // profile = o que é estável (quem ajuda, o trabalho, a fase, o que o bebé gosta e recusa, como a mãe costuma estar);
+  // notes = notas soltas das conversas, com data e como a mãe estava; tidied = último dia em que foi arrumada.
+  // A versão antiga era uma lista de frases: passa a notas de hoje.
+  const memGet = () => {
+    let v = null; try { v = JSON.parse(localStorage.getItem(AI_MEM)); } catch { v = null; }
+    const blank = { v: 2, profile: {}, notes: [], tidied: '' };
+    if (Array.isArray(v)) {
+      const m = { ...blank, notes: v.filter(x => typeof x === 'string' && x.trim()).map(x => ({ d: todayIso(), t: x.trim().slice(0, 140), mood: '' })) };
+      lsSet(AI_MEM, m); return m;
+    }
+    if (!v || v.v !== 2) return blank;
+    const profile = {};
+    for (const [k] of NV.AI.profileKeys) if (typeof (v.profile || {})[k] === 'string' && v.profile[k].trim()) profile[k] = v.profile[k].trim().slice(0, 200);
+    const notes = (Array.isArray(v.notes) ? v.notes : []).filter(n => n && typeof n.t === 'string' && n.t.trim())
+      .map(n => ({ d: DATE.test(n.d) ? n.d : todayIso(), t: n.t.trim().slice(0, 140), mood: typeof n.mood === 'string' ? n.mood.slice(0, 20) : '' }));
+    return { v: 2, profile, notes, tidied: DATE.test(v.tidied) ? v.tidied : '' };
+  };
+  // Guarda sem repetidos e sem notas com mais de 90 dias (no máximo 40, as mais recentes).
+  const memSave = m => {
+    const old = iso(new Date(Date.now() - 90 * 864e5)), seen = new Set();
+    m.notes = m.notes.filter(n => n.d >= old).reverse().filter(n => { const k = NV.norm(n.t); if (seen.has(k)) return false; seen.add(k); return true; }).reverse().slice(-40);
+    lsSet(AI_MEM, m);
+  };
+  // O perfil estável, como texto (vai em cache: muda pouco, por isso não se paga outra vez em cada mensagem).
+  const profileText = m => {
+    const rows = NV.AI.profileKeys.map(([k, label]) => m.profile[k] ? `- ${label}: ${m.profile[k]}` : '').filter(Boolean);
+    return ['Perfil (o que já sabes e é estável):',
+      `- A nuvem chama-se: ${nvName() || 'a nuvem (a mãe ainda não te deu nome)'}`,
+      `- O bebé: ${state.baby.name || 'sem nome indicado'}`, ...rows].join('\n');
+  };
+  // Notas que vêm a propósito: as que partilham palavras com o que a mãe disse (ou com o assunto que o leitor de tom
+  // viu) e as mais recentes. Assim a nuvem lembra-se do que importa sem receber a memória toda.
+  const relevantNotes = (m, text, about) => {
+    const stem = w => w.slice(0, 5), words = new Set((NV.norm(text + ' ' + (about || []).join(' ')).match(/[a-z]{4,}/g) || []).map(stem));
+    const now = Date.parse(todayIso());
+    return m.notes.map(n => {
+      const hit = (NV.norm(n.t).match(/[a-z]{4,}/g) || []).filter(w => words.has(stem(w))).length;
+      const days = Math.max(0, (now - Date.parse(n.d)) / 864e5 || 0);
+      return { n, s: hit * 3 + Math.max(0, 2 - days / 2) };
+    }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 6).map(x => x.n);
+  };
+  // Primeira semana da mãe na app: aí a nuvem responde sempre com o modelo grande (é quando se ganha ou perde a mãe).
+  const firstWeek = () => !state.since || (parse(todayIso()) - parse(state.since)) / 864e5 < 7;
+  // O que a nuvem recebe em cada mensagem (refeito a cada vez): o dia, o bebé, o que já está registado hoje, o tom,
+  // as notas que vêm a propósito e, para os alimentos de que a pessoa fala, o texto «como servir» da própria app.
+  const nuvemContext = (text, route, mem) => {
     const today = todayIso(), age = ageMonths(), tried = new Set(state.log.map(e => e.food)).size;
     const meals = MEALS.map(m => `${t().meals[m]}: ${mealLine(today, m) || 'nada registado'}`).join('; ');
-    const mem = lsList(AI_MEM), serve = (window.DiaryServe || {}).pt || {};
-    const band = age === null ? null : age < 9 ? 0 : age < 12 ? 1 : 2, ages = ['6 meses', '9 meses', '12 meses'];
+    const serve = (window.DiaryServe || {}).pt || {}, notes = relevantNotes(mem || memGet(), text, route && route.about);
+    const band = age === null ? null : age < 9 ? 0 : age < 12 ? 1 : 2, ages = ['dos 6 aos 8 meses', 'dos 9 aos 11 meses', 'a partir de 1 ano'];
     const fromApp = NV.parse(text, F.foods).items.slice(0, 4).map(x => {
       const sv = serve[x.id], f = fname(F.byId.get(x.id));
       if (!Array.isArray(sv)) return '';
-      return band === null ? `${f}: ${sv.map((v, i) => `aos ${ages[i]}: ${v}`).join(' ')}` : `${f} (aos ${ages[band]}): ${sv[band]}`;
+      return band === null ? `${f}, como servir conforme a idade: ${sv.map((v, i) => `${ages[i]}: ${v}`).join(' ')}` : `${f}, como servir nesta idade: ${sv[band]}`;
     }).filter(Boolean);
+    const tone = route ? `Tom: ${route.tone}${route.firstWeek ? ' · primeira semana da mãe na app' : ''}.` : '';
     return [
       `Estado (${fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' })}, ${new Date().toTimeString().slice(0, 5)})`,
-      `Bebé: ${state.baby.name || 'sem nome indicado'}, ${age !== null ? age + ' meses' : 'idade não indicada'}. Já provou ${tried} alimentos diferentes.`,
+      `Bebé: ${age !== null ? age + ' meses' : 'idade não indicada'}. Já provou ${tried} alimentos diferentes.`,
       `Hoje: ${meals}.`,
-      nvName() && `A mãe deu-te o nome «${nvName()}».`,
-      mem.length && `O que te lembras de outras conversas: ${mem.join(' · ')}`,
-      fromApp.length && `Da app (como servir):\n${fromApp.join('\n')}`,
-      `\nA pessoa diz: ${text}`
+      tone,
+      notes.length && `Notas (data · como a mãe estava):\n${notes.map(n => `${n.d}${n.mood ? ' · ' + n.mood : ''}: ${n.t}`).join('\n')}`,
+      fromApp.length && `Da app (só como servir, nunca quando começar):\n${fromApp.join('\n')}`,
+      `\nA pessoa diz: ${text}`,
+      NV.AI.refuseRe.test(NV.norm(text)) ? NV.AI.remindRefuse : NV.AI.remind
     ].filter(Boolean).join('\n');
   };
-  // Pede a resposta ao Claude. Devolve { say, mood, log, remember }; em caso de falha lança um erro com .status e .detail.
-  const nuvemAsk = async text => {
-    const history = lsList(AI_CHAT).filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
-    const body = {
-      model: (CFG.nuvem && CFG.nuvem.model) || 'claude-opus-5-5', max_tokens: 8000,
-      system: NV.AI.system(F.foods),
-      // Esforço baixo: respostas curtas e rápidas. A resposta vem sempre no formato de NV.AI.schema.
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: NV.AI.schema(F.foods) } },
-      // Se um filtro de segurança recusar o pedido, a API tenta sozinha noutro modelo.
-      fallbacks: 'default',
-      messages: [...history, { role: 'user', content: nuvemContext(text) }]
-    };
-    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45000);
-    const send = (b, beta) => fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST', signal: ctrl.signal,
-      headers: Object.assign({
-        'content-type': 'application/json', 'x-api-key': lsGet(AI_KEY), 'anthropic-version': '2026-10-21',
-        'anthropic-dangerous-direct-browser-access': 'true' // pedido direto do browser: só aceitável porque a chave é de quem testa
-      }, beta ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}),
-      body: JSON.stringify(b)
-    });
+  // Pedido à API do Claude (direto do browser: só aceitável porque a chave é de quem testa).
+  const aiFetch = (body, signal, beta) => fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', signal,
+    headers: Object.assign({ 'content-type': 'application/json', 'x-api-key': lsGet(AI_KEY), 'anthropic-version': '2026-10-21',
+      'anthropic-dangerous-direct-browser-access': 'true' }, beta ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}),
+    body: JSON.stringify(body)
+  });
+  // Pedido curto com resposta em JSON (leitor de tom e arrumação da memória), no modelo rápido e sem pensar.
+  const aiJson = async (model, system, schema, content, ms, maxTokens) => {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), ms);
     try {
-      let res = await send(body, true), data = await res.json().catch(() => null);
-      const msg = () => (data && data.error && data.error.message) || '';
-      if (res.status === 400 && /fallback|beta/i.test(msg())) { // conta sem a opção de recurso: repete sem ela
-        const plain = Object.assign({}, body); delete plain.fallbacks;
-        res = await send(plain, false); data = await res.json().catch(() => null);
+      const res = await aiFetch({ model, max_tokens: maxTokens || 400, ...(/haiku/.test(model) ? { thinking: { type: 'disabled' } } : {}), system,
+        output_config: { effort: 'low', format: { type: 'json_schema', schema } }, messages: [{ role: 'user', content }] }, ctrl.signal);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || data.stop_reason === 'refusal' || data.stop_reason === 'max_tokens') throw new Error('json');
+      return JSON.parse((data.content || []).filter(b => b.type === 'text').map(b => b.text).join(''));
+    } finally { clearTimeout(timer); }
+  };
+  // Leitor de tom (como o do Tolan): decide o modelo pelo que está em jogo, não pelo custo. Um pedido de ajuda ou um
+  // desabafo apanhado pelas regras da própria app vai logo para o modelo grande, sem esperar pelo leitor.
+  const nuvemRoute = async (text, r, before) => {
+    const fw = firstWeek(), t0 = Date.now();
+    if (r.mood === 'help') return { tone: 'crise', about: [], firstWeek: fw, by: 'app', ms: 0 };
+    if (NV.CARE.includes(r.mood)) return { tone: 'emocional', about: [], firstWeek: fw, by: 'app', ms: 0 };
+    try {
+      const c = CFG.nuvem || {};
+      const out = await aiJson(c.routerModel || 'claude-haiku-5-5', NV.AI.router, NV.AI.routerSchema,
+        (before ? `A nuvem tinha dito: «${before.slice(0, 200)}»\n` : '') + `A mãe diz: ${text}`, 2500, 200);
+      if (!NV.AI.tones.includes(out.tone)) throw new Error('tone');
+      return { tone: out.tone, about: (Array.isArray(out.about) ? out.about : []).map(String).slice(0, 4), firstWeek: fw, by: 'ia', ms: Date.now() - t0 };
+    } catch { return { tone: r.items.length || r.journal ? 'registo' : 'leve', about: [], firstWeek: fw, by: 'falhou', ms: Date.now() - t0 }; }
+  };
+  const routeModel = route => {
+    const c = CFG.nuvem || {}, deep = c.deep || ['emocional', 'crise', 'duvida', 'primeira-semana'];
+    // Uma recusa contada pela mãe também vai para o modelo grande: é frustração, não só um registo.
+    return deep.includes(route.tone) || route.refuse || (route.firstWeek && deep.includes('primeira-semana')) ? (c.model || 'claude-opus-5-5') : (c.fastModel || c.model || 'claude-haiku-5-5');
+  };
+  // Arrumação diária (na primeira vez que a nuvem abre em cada dia), com o modelo rápido: junta, resolve
+  // contradições, deita fora o ruído e passa para o perfil o que já está confirmado. Se falhar, tenta amanhã.
+  const nvTidy = async () => {
+    const m = memGet(), today = todayIso();
+    if (m.tidied === today) return;
+    m.tidied = today; memSave(m);
+    if (!m.notes.length) return;
+    try {
+      const out = await aiJson((CFG.nuvem || {}).routerModel || 'claude-haiku-5-5', NV.AI.tidy, NV.AI.tidySchema(),
+        `Hoje é ${today}.\nPerfil: ${JSON.stringify(m.profile)}\nNotas: ${JSON.stringify(m.notes)}`, 30000, 3000);
+      if (!out || typeof out.profile !== 'object' || !Array.isArray(out.notes)) return;
+      const fresh = memGet(); // entretanto pode ter chegado uma nota nova: fica
+      const kept = out.notes.filter(n => n && typeof n.t === 'string' && n.t.trim()).slice(0, 20)
+        .map(n => ({ d: DATE.test(n.d) ? n.d : today, t: n.t.trim().slice(0, 140), mood: String(n.mood || '').slice(0, 20) }));
+      const added = fresh.notes.filter(n => !m.notes.some(o => o.t === n.t));
+      const profile = {};
+      for (const [k] of NV.AI.profileKeys) if (typeof out.profile[k] === 'string' && out.profile[k].trim()) profile[k] = out.profile[k].trim().slice(0, 200);
+      memSave({ v: 2, profile, notes: [...kept, ...added].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0), tidied: today });
+    } catch { /* fica como estava; amanhã tenta outra vez */ }
+  };
+  // Tempos de cada resposta (os últimos 30, neste telemóvel): fim da fala → pedido → 1.ª palavra → 1.ª frase → fim.
+  const nvTimes = () => lsList(AI_TIMES);
+  const secs = ms => ms == null ? '–' : (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+  const timesLine = x => `⏱ pedido ${secs(x.req)} · 1.ª palavra ${secs(x.first)} · 1.ª frase ${secs(x.sent)} · fim ${secs(x.end)} · ${x.model.replace('claude-', '')} (${x.tone}${x.by === 'app' ? ', pela app' : ''})${x.cache ? ' · cache ' + x.cache : ''}`;
+  // Pede a resposta ao Claude em fluxo: o texto chega aos bocadinhos (onText recebe o que já se pode mostrar) e, no
+  // fim, vêm os dados depois do separador. Devolve { say, mood, log, journal, remember, times }; se falhar, lança um
+  // erro com .status e .detail.
+  const nuvemAsk = async (text, { route, t0 = Date.now(), onText } = {}) => {
+    const history = lsList(AI_CHAT).filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+    const mem = memGet(), model = routeModel(route || { tone: 'leve' }), big = !/haiku/.test(model);
+    const body = {
+      model, max_tokens: 4000, stream: true,
+      // As instruções fixas e o perfil estável vão em cache: só se pagam por inteiro quando mudam.
+      system: [{ type: 'text', text: NV.AI.system(F.foods), cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: profileText(mem), cache_control: { type: 'ephemeral' } }],
+      output_config: { effort: 'low' }, // respostas curtas e rápidas
+      messages: [...history, { role: 'user', content: nuvemContext(text, route, mem) }]
+    };
+    if (big) body.fallbacks = 'default'; // se um filtro de segurança recusar, a API tenta sozinha noutro modelo
+    else body.thinking = { type: 'disabled' }; // no modelo rápido, sem pensar: a primeira palavra chega mais cedo
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45000);
+    const tm = { at: Date.now(), tone: route ? route.tone : '', by: route ? route.by : '', model, route: route ? route.ms : 0 };
+    try {
+      tm.req = Date.now() - t0;
+      let res = await aiFetch(body, ctrl.signal, big);
+      if (!res.ok) {
+        let data = await res.json().catch(() => null);
+        const msg = () => (data && data.error && data.error.message) || '';
+        if (res.status === 400 && big && /fallback|beta/i.test(msg())) { // conta sem a opção de recurso: repete sem ela
+          const plain = Object.assign({}, body); delete plain.fallbacks;
+          res = await aiFetch(plain, ctrl.signal, false);
+          if (!res.ok) data = await res.json().catch(() => null);
+        }
+        if (!res.ok) throw Object.assign(new Error('api'), { status: res.status, detail: msg() });
       }
-      if (!res.ok) throw Object.assign(new Error('api'), { status: res.status, detail: msg() });
-      if (!data || data.stop_reason === 'refusal' || data.stop_reason === 'max_tokens') throw Object.assign(new Error('stop'), { status: 0, detail: data ? data.stop_reason : '' });
-      const raw = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
-      const out = JSON.parse(raw);
-      if (!out || typeof out.say !== 'string' || !out.say.trim()) throw Object.assign(new Error('shape'), { status: 0, detail: '' });
-      // Guarda as últimas trocas (só as palavras da pessoa e a resposta) e o que a nuvem pediu para lembrar.
-      lsSet(AI_CHAT, [...history, { role: 'user', content: text }, { role: 'assistant', content: raw }].slice(-12));
-      const add = (Array.isArray(out.remember) ? out.remember : []).map(x => String(x).trim().slice(0, 140)).filter(Boolean);
-      if (add.length) lsSet(AI_MEM, [...new Set([...lsList(AI_MEM), ...add])].slice(-20));
-      return out;
+      // Lê o fluxo (server-sent events) aos bocadinhos.
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = '', raw = '', stop = '', usage = {}, shown = '';
+      const onEvent = ev => {
+        if (ev.type === 'message_start') usage = Object.assign({}, ev.message && ev.message.usage);
+        else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') {
+          if (tm.first == null) tm.first = Date.now() - t0;
+          raw += ev.delta.text;
+          const p = NV.AI.split(raw), vis = p.say;
+          if (tm.sent == null && (/[.!?…]\s/.test(vis) || (p.done && /[.!?…]/.test(vis)))) tm.sent = Date.now() - t0;
+          if (vis !== shown) { shown = vis; if (onText) onText(vis); }
+        } else if (ev.type === 'message_delta') { if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason; if (ev.usage) Object.assign(usage, ev.usage); }
+        else if (ev.type === 'error') throw Object.assign(new Error('stream'), { status: 529, detail: (ev.error && ev.error.message) || '' });
+      };
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (value) buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+          const data = chunk.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('');
+          if (data) { let ev = null; try { ev = JSON.parse(data); } catch { ev = null; } if (ev) onEvent(ev); }
+        }
+        if (done) break;
+      }
+      tm.end = Date.now() - t0;
+      if (stop === 'refusal' || stop === 'max_tokens') throw Object.assign(new Error('stop'), { status: 0, detail: stop });
+      const part = NV.AI.split(raw), meta = part.meta || {}, say = part.say.trim();
+      if (!say) throw Object.assign(new Error('shape'), { status: 0, detail: '' });
+      if (tm.sent == null) tm.sent = tm.end;
+      Object.assign(tm, { cache: usage.cache_read_input_tokens || 0, write: usage.cache_creation_input_tokens || 0, input: usage.input_tokens || 0, output: usage.output_tokens || 0 });
+      lsSet(AI_TIMES, [...nvTimes(), tm].slice(-30));
+      // Guarda as últimas trocas (só as palavras da pessoa e o que a nuvem disse) e as notas novas, com data e tom.
+      lsSet(AI_CHAT, [...history, { role: 'user', content: text }, { role: 'assistant', content: say }].slice(-12));
+      const add = (Array.isArray(meta.remember) ? meta.remember : []).map(x => String(x).trim().slice(0, 140)).filter(Boolean);
+      // Notas quase iguais a outra de hoje (o modelo rápido às vezes repete o que já guardou) não entram.
+      const same = (a, b) => { a = NV.norm(a).replace(/[^a-z0-9 ]/g, ''); b = NV.norm(b).replace(/[^a-z0-9 ]/g, ''); return a === b || a.includes(b) || b.includes(a); };
+      if (add.length) { const m = memGet(), today = todayIso(); for (const t of add) if (!m.notes.some(n => n.d === today && same(n.t, t))) m.notes.push({ d: today, t, mood: route ? route.tone : '' }); memSave(m); }
+      return { say, shown, mood: meta.mood, log: meta.log || null, journal: meta.journal || null, remember: add, times: tm };
     } finally { clearTimeout(timer); }
   };
 
@@ -2040,11 +2218,43 @@
     setTimeout(() => { if (dock) { nvRest(); nvGesture(dock.firstChild, 'hop'); } }, 7000 + Math.random() * 6000);
   };
   const hidePeek = () => { if (peekNode) { peekNode.remove(); peekNode = null; } };
+  // Visual 2.0: topo do «Hoje» sobre o céu. A nuvem e a frase do dia ficam em destaque (só onde a nuvem existe: em português),
+  // com o dia num relance (alimentos de hoje, novos, próximo marco) e o registo à mão. Enquanto este topo está à vista,
+  // a nuvem do canto esconde-se (classe «skyon» no body), para não haver duas nuvens no ecrã. O registo faz-se nos mosaicos das refeições e no botão redondo.
+  const skyHero = (hello, { foods, fresh, isToday, back, add }) => {
+    const on = nuvemOn() && state.onboarded && isToday;
+    const dayNum = Math.floor(parse(todayIso()).getTime() / 864e5);
+    const next = CFG.milestones.find(m => m > new Set(state.log.map(e => e.food)).size);
+    let nv = null;
+    if (on) {
+      const art = nuvemArt(); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
+      nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => openStage() }, art);
+    }
+    const hero = el('section', { class: 'sky' + (on ? ' hasnv' : '') + (isToday ? '' : ' past') },
+      el('div', { class: 'skytop' }, hello, nv),
+      on ? el('p', { class: 'skysay' }, NV.pick(NV.PHRASES.daily, dayNum)) : null,
+      el('div', { class: 'glance' },
+        el('div', { class: 'gchips' },
+          el('span', {}, t().sumFoods(foods)),
+          fresh ? el('span', { class: 'new' }, t().sumNew(fresh)) : null,
+          isToday && next ? el('span', {}, t().nextMilestone(next)) : null),
+        isToday ? el('button', { class: 'skyadd', onclick: add }, icon('plus', 16), t().add)
+          : el('button', { onclick: back }, '‹ ' + t().today)));
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(es => {
+        const seen = hero.isConnected && es[es.length - 1].intersectionRatio > .45;
+        document.body.classList.toggle('skyon', seen && on);
+        if (!hero.isConnected) io.disconnect();
+      }, { threshold: [0, .45, 1] });
+      io.observe(hero);
+    }
+    return hero;
+  };
   // Uma vez por dia, a nuvem aparece com uma frase de incentivo.
   const maybePeek = () => {
     const today = todayIso();
     let seen = ''; try { seen = localStorage.getItem('pn-nuvem-peek') || ''; } catch { /* sem armazenamento */ }
-    if (seen === today || tab !== 'today' || nightNow()) return;
+    if (seen === today || tab !== 'today' || nightNow() || document.querySelector('.skysay')) return; // no topo do «Hoje» a frase do dia já está à vista
     try { localStorage.setItem('pn-nuvem-peek', today); } catch { /* só não fica lembrado */ }
     const dayNum = Math.floor(parse(today).getTime() / 864e5);
     setTimeout(() => {
@@ -2088,22 +2298,26 @@
     // pending = o que está à espera de confirmação («Guardo?»): a pessoa responde «sim» ou «não», ou carrega no botão.
     let byVoice = false, quiet = false, pending = null;
     let lastSaid = null, lastJoy = '', lastText = '';
+    // Modo IA: turn = número da mensagem (uma resposta antiga que ainda esteja a chegar não escreve por cima da nova);
+    // curLive = a voz em fluxo da resposta atual; heardAt = quando a mãe acabou de falar (para medir os tempos).
+    let turn = 0, curLive = null, heardAt = 0, emptyRounds = 0;
     // Escolhe uma frase da lista sem repetir a que acabou de dizer.
     const pickNew = list => { const l = list.filter(x => !lastSaid || x !== lastSaid[0]); return NV.pick(l.length ? l : list); };
-    const say = (text, after, acts, clips) => {
+    const say = (text, after, acts, clips, live) => {
       lastSaid = [text, after, acts, clips]; lastJoy = char.dataset.joy || '';
-      bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
+      if (!live) { bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in'); } // em fluxo, o balão já entrou
       sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
       // Nas primeiras vezes, por baixo, explica que se pode interromper (como numa conversa a sério).
       const tips = Number(lsGet('pn-nuvem-cut')) || 0;
       if (tips < 3 && text.length > 60 && state.nuvemVoice && !aiNote.textContent) { aiNote.textContent = t().nvCutHint; aiNote.dataset.cut = '1'; lsSet('pn-nuvem-cut', String(tips + 1)); }
       // Mãos livres: volta logo a ouvir; se a nuvem estiver a meio de uma reação (beijinho, palmas…), a reação acaba
       // primeiro e só depois aparece o «a ouvir» (ver nvClipMood).
-      speak(char, text, after, clips, () => { if (byVoice && !quiet && stage.open) listen(true); });
+      speak(char, text, after, clips, () => { if (byVoice && !quiet && stage.open) listen(true); }, live);
     };
     // Interromper: tocar no balão cala a nuvem; tocar na nuvem ou em «Falar» cala-a e começa logo a ouvir.
     const interrupt = () => {
       if (char.dataset.mood !== 'talk') return false;
+      if (curLive) curLive.cut = true;
       hush(); byVoice = false; setMood(char, 'idle');
       if (aiNote.dataset.cut) { aiNote.textContent = ''; delete aiNote.dataset.cut; }
       return true;
@@ -2218,21 +2432,27 @@
     };
     // Resposta com IA. As redes de segurança não dependem do que o Claude disser: os botões de ajuda e o aviso do 112
     // aparecem sempre que a frase da pessoa os pede, e nada se guarda sem o cartão de confirmação.
-    const aiReply = (out, r) => {
+    const aiReply = (out, r, route, live) => {
       const log = out.log && Array.isArray(out.log.items) ? out.log : null;
       const items = log ? log.items.filter(x => x && F.byId.has(x.food)).map(x => ({ id: x.food, like: { liked: 1, neutral: 0, disliked: -1 }[x.like] ?? null })) : [];
       const reaction = r.reaction || !!(log && log.reaction);
-      const mood = r.mood === 'help' ? 'care' : ['happy', 'care'].includes(out.mood) ? out.mood : 'idle';
-      const acts = [r.mood === 'help' && helpBtns(), reaction && !items.length && el('p', { class: 'info' }, t().algEmergency),
-        mood === 'care' && r.mood !== 'help' && !reaction && !items.length && breathBtn()].filter(Boolean);
-      say(out.say.trim().slice(0, 600), mood, acts);
+      const crisis = r.mood === 'help' || !!(route && route.tone === 'crise');
+      const mood = crisis ? 'care' : ['happy', 'care'].includes(out.mood) ? out.mood : 'idle';
+      const acts = [crisis && helpBtns(), reaction && !items.length && el('p', { class: 'info' }, t().algEmergency),
+        mood === 'care' && !crisis && !reaction && !items.length && breathBtn()].filter(Boolean);
+      say(out.say.trim().slice(0, 600), mood, acts, null, live);
+      if (nuvemTest && out.times) timesNote.textContent = timesLine(out.times);
       if (items.length) confirmCard({ items, meal: MEALS.includes(log.meal) ? log.meal : null, daysAgo: [0, 1, 2].includes(log.days_ago) ? log.days_ago : 0, reaction }, false);
       else if (typeof out.journal === 'string' && out.journal.trim()) journalCard(out.journal.trim(), false);
     };
     const understand = text => {
       text = String(text || '').trim();
       if (!text) return;
-      stopBreath(); lastText = text; heard.textContent = '«' + text + '»'; aiNote.textContent = ''; delete char.dataset.joy;
+      const t0 = heardAt || Date.now(); heardAt = 0;
+      stopBreath(); heard.textContent = '«' + text + '»'; aiNote.textContent = '';
+      // «Hum», «hã»: não é uma mensagem. Em mãos livres, a nuvem continua a ouvir.
+      if (NV.filler(text)) { if (byVoice && !quiet && stage.open) listen(true); return; }
+      lastText = text; delete char.dataset.joy;
       const named = text.match(NAME_RE);
       if (named && cleanName(named[1])) { closePanel(); setName(cleanName(named[1])); return; }
       const r = NV.parse(text, F.foods);
@@ -2241,11 +2461,36 @@
         if (r.yes) pending.save(); else { closePanel(); char.dataset.joy = 'nao'; say(NV.PHRASES.notSaved, 'idle'); }
         return;
       }
+      // Um «sim» ou «não» solto só conta quando a nuvem perguntou alguma coisa («Guardo?» ou outra pergunta):
+      // de resto é a mãe a acompanhar a conversa, e a nuvem não responde a isso.
+      if (NV.backchannel(text) && !(lastSaid && /\?\s*$/.test(lastSaid[0]))) { if (byVoice && !quiet && stage.open) listen(true); return; }
       closePanel();
       setMood(char, 'think');
       if (!aiOn()) { setTimeout(() => localReply(r), 450); return; }
-      sayP.textContent = '…'; sayActions.replaceChildren();
-      nuvemAsk(text).then(out => aiReply(out, r)).catch(err => {
+      // Com IA. Os botões do SNS 24 e do 112 aparecem logo, sem esperar pela resposta.
+      const my = ++turn, before = lastSaid ? lastSaid[0] : '';
+      sayP.textContent = '…'; sayActions.replaceChildren(...(r.mood === 'help' ? [helpBtns()] : [])); timesNote.textContent = '';
+      if (curLive) { curLive.cut = true; curLive = null; }
+      let live = null, started = false, lastVis = '';
+      nuvemRoute(text, r, before).then(route => {
+        if (my !== turn) return null;
+        route.refuse = NV.AI.refuseRe.test(NV.norm(text));
+        if (route.tone === 'crise' && !sayActions.querySelector('.nvcall')) sayActions.replaceChildren(helpBtns());
+        try { if (state.nuvemVoice && nuvemVoiceOk() && ptVoices().length) { speechSynthesis.cancel(); live = curLive = streamTalk(['emocional', 'crise'].includes(route.tone)); } } catch { live = null; }
+        return nuvemAsk(text, { route, t0, onText: vis => {
+          if (my !== turn) return;
+          lastVis = vis;
+          if (!started) { started = true; setMood(char, 'talk'); bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in'); }
+          sayP.textContent = vis.trim();
+          if (live) live.feed(vis, false);
+        } }).then(out => {
+          if (my !== turn) return;
+          if (live) live.feed(lastVis, true);
+          aiReply(out, r, route, live);
+        });
+      }).catch(err => {
+        if (my !== turn) return;
+        if (live) { live.cut = true; hush(); }
         aiNote.textContent = t().nvAiFail(err.status === 401 ? t().nvAiBadKey : err.status === 429 ? t().nvAiLimit : err.status >= 500 ? t().nvAiBusy
           : err.status === 400 || err.status === 403 || err.status === 404 ? (err.detail || String(err.status)) : err.detail === 'refusal' ? t().nvAiRefused : t().nvAiOffline);
         localReply(r);
@@ -2261,17 +2506,30 @@
       if (!SR) { if (!auto) { typeForm.hidden = false; typeInput.focus(); } return; }
       if (listening) { if (!auto) stop(); return; }
       stopBreath();
-      let failed = false, text = '';
+      let failed = false, text = '', silenceT = null, capT = null;
+      // Ouve em contínuo e só fecha a frase depois de um silêncio a sério (config.js > nuvem.silenceMs), para uma pausa
+      // a meio («o jantar foi… cenoura») não cortar a mãe; os bocados juntam-se numa só mensagem.
+      const silence = (CFG.nuvem && CFG.nuvem.silenceMs) || 1600;
       try {
         hush(); if (aiNote.dataset.cut) { aiNote.textContent = ''; delete aiNote.dataset.cut; }
         rec = new SR();
-        rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-        rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; };
-        rec.onerror = e => { failed = true; byVoice = false; if (!auto) say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
-        rec.onend = () => {
-          listening = false; micBtn.classList.remove('on'); micLabel.textContent = t().nvListen;
-          if (text.trim()) { byVoice = true; understand(text); } else { byVoice = false; setMood(char, 'idle'); if (auto) heard.textContent = pending ? t().nvSayYes : t().nvTapAgain; }
+        rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+        rec.onresult = e => {
+          text = [...e.results].map(res => res[0].transcript.trim()).filter(Boolean).join(' ');
+          heard.textContent = '«' + text + '»';
+          clearTimeout(silenceT); if (text) silenceT = setTimeout(stop, silence);
         };
+        rec.onerror = e => { failed = e.error !== 'no-speech'; if (!auto) byVoice = false; if (!auto && e.error !== 'aborted') say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
+        rec.onend = () => {
+          clearTimeout(silenceT); clearTimeout(capT);
+          listening = false; micBtn.classList.remove('on'); micLabel.textContent = t().nvListen;
+          const said = text.trim(), real = said && !NV.filler(said);
+          if (real) { emptyRounds = 0; byVoice = true; heardAt = Date.now(); understand(said); return; }
+          // Nada (ou só «hum»): em mãos livres dá mais uma volta antes de desistir; a mãe pode estar a pensar.
+          if ((auto || said) && !failed && emptyRounds < 1 && stage.open && !stage.dataset.out) { emptyRounds++; listen(true); return; }
+          emptyRounds = 0; byVoice = false; setMood(char, 'idle'); if (auto || said) heard.textContent = pending ? t().nvSayYes : t().nvTapAgain;
+        };
+        capT = setTimeout(stop, 30000); // nunca fica a ouvir mais de 30 s seguidos
         rec.start();
         listening = true; micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
         setMood(char, 'listen'); if (!auto) { heard.textContent = ''; sayP.textContent = NV.PHRASES.listening; sayActions.replaceChildren(); }
@@ -2299,6 +2557,7 @@
     } }, icon('sound', 20)) : el('span', {});
     if (nuvemVoiceOk()) { syncVoice(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', syncVoice); }
     const aiNote = el('p', { class: 'fine nvainote', 'aria-live': 'polite' });
+    const timesNote = el('p', { class: 'fine nvtimes' }); // só no modo de teste: quanto tempo levou cada parte da resposta
     // Painel de teste: colar a chave da API do Claude, desligar e apagar a memória da nuvem.
     const aiPanel = () => {
       pending = null;
@@ -2314,8 +2573,37 @@
           lsSet(AI_KEY, k); done(t().nvAiSaved);
         } }, t().nvAiSave)),
         aiOn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { lsSet(AI_KEY, null); done(t().nvAiRemoved); } }, t().nvAiRemove)),
+        aiOn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: memPanel }, t().nvMemTitle)),
         el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { aiForget(); done(t().nvAiForgot); } }, t().nvAiForget)),
+        avgTimes() && el('p', { class: 'fine nvtimes' }, avgTimes()),
         el('p', { class: 'fine' }, t().nvAiPrivacy)].filter(Boolean));
+      panel.classList.add('up');
+    };
+    // Média dos tempos das últimas respostas (para comparar o modelo rápido com o grande).
+    const avgTimes = () => {
+      const list = nvTimes().slice(-10); if (!list.length) return '';
+      const avg = k => { const v = list.map(x => x[k]).filter(x => typeof x === 'number'); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+      return t().nvTimesAvg(list.length, secs(avg('sent')), secs(avg('end')));
+    };
+    // «O que a nuvem sabe de mim»: o perfil estável e as notas, cada um com ✕ para apagar.
+    const memPanel = () => {
+      pending = null;
+      const m = memGet();
+      const del = fn => { const x = memGet(); fn(x); memSave(x); memPanel(); };
+      const rows = NV.AI.profileKeys.filter(([k]) => m.profile[k]).map(([k, label]) => el('li', {},
+        el('div', { class: 'nvitemhead' }, el('span', {}, el('b', {}, label + ': '), m.profile[k]),
+          el('button', { class: 'x', 'aria-label': t().nvMemDel, onclick: () => del(x => { delete x.profile[k]; }) }, '✕'))));
+      const notes = m.notes.slice().reverse().map(n => el('li', {},
+        el('div', { class: 'nvitemhead' }, el('span', {}, el('span', { class: 'muted' }, fmtDate(n.d, { day: 'numeric', month: 'short' }) + (n.mood ? ' · ' + n.mood : '') + ' — '), n.t),
+          el('button', { class: 'x', 'aria-label': t().nvMemDel, onclick: () => del(x => { x.notes = x.notes.filter(o => !(o.t === n.t && o.d === n.d)); }) }, '✕'))));
+      panel.replaceChildren(...[
+        el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvMemTitle), el('button', { class: 'x', 'aria-label': t().close, onclick: () => panel.classList.remove('up') }, '✕')),
+        el('p', { class: 'muted' }, t().nvMemLead),
+        el('p', { class: 'eyebrow nvmemh' }, t().nvMemProfile),
+        rows.length ? el('ul', { class: 'nvitems nvmem' }, rows) : el('p', { class: 'fine' }, t().nvMemEmpty),
+        el('p', { class: 'eyebrow nvmemh' }, t().nvMemNotes),
+        notes.length ? el('ul', { class: 'nvitems nvmem' }, notes) : el('p', { class: 'fine' }, t().nvMemEmpty),
+        (rows.length || notes.length) && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { lsSet(AI_MEM, null); memPanel(); toast(t().nvAiForgot); } }, t().nvMemClear))].filter(Boolean));
       panel.classList.add('up');
     };
     const aiBtn = el('button', { class: 'nvround nvai', 'aria-pressed': String(aiOn()), 'aria-label': t().nvAiTitle, onclick: aiPanel }, 'IA');
@@ -2349,7 +2637,7 @@
     const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
     stage.append(el('div', { class: 'nvsky' },
       el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, voiceBtn, nameBtn, nuvemTest ? aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
-      el('div', { class: 'nvscene' }, bubble, el('div', { class: 'nvwho' }, nameTag, bigBtn), heard, aiNote),
+      el('div', { class: 'nvscene' }, bubble, el('div', { class: 'nvwho' }, nameTag, bigBtn), heard, aiNote, nuvemTest ? timesNote : null),
       el('div', { class: 'nvcontrols' }, SR ? micBtn : null, typeForm,
         el('button', { class: 'linkish nvwrite', onclick: () => { typeForm.hidden = !typeForm.hidden; if (!typeForm.hidden) typeInput.focus(); } }, t().nvWrite),
         voicePick,
@@ -2388,6 +2676,7 @@
     // Os clipes descarregam-se na primeira vez que a nuvem abre; quando chegam, entram no estado em que ela estiver.
     nvAnimLoad().then(() => { if (stage.open) nvClipMood(char, char.dataset.mood); });
     if (!SR) typeForm.hidden = false;
+    if (aiOn()) nvTidy(); // arrumação da memória, uma vez por dia (em segundo plano)
   };
 
   // Convidar uma amiga: partilha a app (WhatsApp, Mensagens…) com uma mensagem pronta e um link com origem própria,
@@ -2536,13 +2825,18 @@
     const pool = hasRecipes() && day === today ? eligible() : [];
     const daily = pool.length ? pool[dayNum % pool.length] : null;
 
-    return [
-      babySwitch(),
-      el('div', { class: 'hello' },
-        el('p', { class: 'muted' }, state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
-          : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint)),
-        el('h1', {}, day === today ? t().today : long(day))),
-      calWide ?       el('div', { class: 'card cal' },
+    const who = state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
+      : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint);
+    // Com mais de um bebé, a troca faz-se ao tocar no nome (abre uma folha), para não gastar uma linha do ecrã.
+    const hello = el('div', { class: 'hello' },
+      state.babies.length > 1 ? el('button', { class: 'muted babypick', 'aria-label': `${t().babies}: ${who}`,
+        onclick: () => openSheet(sheetHead('', t().babies), el('div', { onclick: e => { if (e.target.closest && e.target.closest('.chip')) closeSheet(); } }, babySwitch())) }, who, ' ▾')
+        : el('p', { class: 'muted' }, who),
+      el('h1', {}, day === today ? t().today : long(day)));
+
+    // «Hoje» numa só tela: no ecrã ficam o topo, as refeições do dia em resumo, uma linha «Para ti hoje» e três botões.
+    // O calendário, o dia completo, os cartões (lembretes, conta, semana do bebé, sugestões) e as ligações abrem em folhas.
+    const calNode = calWide ?       el('div', { class: 'card cal' },
         el('div', { class: 'calhead' },
           el('button', { 'aria-label': t().prevMonth, onclick: () => shiftMonth(-1) }, '‹'),
           el('strong', {}, monthTitle),
@@ -2557,8 +2851,8 @@
           Array.from({ length: daysInMonth }, (_, i) => cell(i + 1))),
         el('div', { class: 'callegend' },
           [['df', t().legendFoods], hasRecipes() && ['dp', t().legendPlan], ['dn', t().legendNotes], ['dr', t().legendReactions]].filter(Boolean).map(([c, label]) =>
-            el('span', {}, el('i', { class: c }), label)))) : weekCard,
-      weekCardToday(),
+            el('span', {}, el('i', { class: c }), label)))) : weekCard;
+    const forYou = [
       pending.map(e => el('div', { class: 'card watch' },
         el('p', { class: 'eyebrow' }, t().checkEyebrow),
         el('h2', {}, t().checkTitle(fname(F.byId.get(e.food)))),
@@ -2566,7 +2860,8 @@
         el('div', { class: 'btnrow' },
           el('button', { class: 'ghost', onclick: () => answer(e, false) }, t().checkNone),
           el('button', { class: 'danger', onclick: () => answer(e, true) }, t().checkYes)))),
-      el('div', { class: 'card' },
+      weekCardToday()].flat(Infinity).filter(Boolean);
+    const dayCard = el('div', { class: 'card dayfull' },
         el('p', { class: 'eyebrow daytitle' }, long(day)),
         el('h2', {}, t().daySummary),
         (entries.length || planned.length || note || dayJournal.length) ? el('div', { class: 'sumchips' },
@@ -2587,7 +2882,8 @@
         note && el('button', { class: 'daynote', 'aria-label': t().editNote, onclick: openNote }, icon('note', 18), el('span', {}, note)),
         dayJournal.map(e => el('button', { class: 'daynote', 'aria-label': t().edit, onclick: () => openJournalForm(e) }, icon(e.audio ? 'mic' : 'journal', 18),
           el('span', {}, e.title || e.text.slice(0, 140) || t().voiceNote))),
-        ),
+        );
+    forYou.push(...[
       startCard(),
       syncCard(),
       due.length ? el('button', { class: 'card nudge', onclick: () => { tab = 'allergens'; render(); window.scrollTo(0, 0); } },
@@ -2601,8 +2897,8 @@
           el('span', { class: 'rtxt' }, nextFoods.length && el('span', { class: 'eyebrow' }, t().recipeOfDay), el('span', { class: 'rname' }, rx(daily).t), el('span', { class: 'muted' }, recipeMeta(daily))),
           el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))) : null,
       planned.length ? el('div', { class: 'card' }, el('h2', {}, t().planDay), el('div', { class: 'rlist' }, planned.map(recipeRow))) : null,
-      // Diário e guias: uma linha cada, para o ecrã Hoje caber quase sem deslizar.
-      el('div', { class: 'card links' },
+      phaseCard()].filter(Boolean));
+    const linksCard = el('div', { class: 'card links' },
         el('button', { class: 'rowlink jrow', onclick: () => { tab = 'journal'; render(); window.scrollTo(0, 0); } }, icon('journal', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname hand' }, state.baby.name ? t().journalOf(state.baby.name) : t().journalYours),
             el('span', { class: 'muted' }, state.baby.journal.length ? t().memories(state.baby.journal.length) : t().optJournalHint)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
@@ -2611,10 +2907,41 @@
         // Clube das mães (parceria): uma linha, com a ligação.
         partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener' }, icon('heart', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
-        inviteRow('hoje')),
-      phaseCard(),
+        inviteRow('hoje'));
 
-      el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
+    todaySheets = {
+      cal: () => [sheetHead('', t().calTitle), el('div', { class: 'calsheet', onclick: e => { if (e.target.closest && e.target.closest('.cday')) closeSheet(); } }, calNode)],
+      day: () => [sheetHead('', t().daySummary), dayCard],
+      foryou: () => forYou.length ? [sheetHead('', t().forYou), el('div', { class: 'foryoulist' }, forYou)] : null,
+      more: () => [sheetHead('', t().moreTitle), linksCard]
+    };
+    const names = rows => [...new Set(rows.map(e => fname(F.byId.get(e.food))))].join(', ');
+    const mealTile = m => {
+      const rows = entries.filter(e => e.meal === m), late = day === todayIso() && mealsLate().includes(m);
+      return el('button', { class: 'mealtile' + (rows.length ? ' has' : ''), 'aria-label': rows.length ? `${t().meals[m]}: ${names(rows)}` : t().addToMeal(t().meals[m]) + (late ? `, ${t().mealLate}` : ''),
+        onclick: () => rows.length ? openLive('day') : openPicker(day, m) },
+        el('span', { class: 'mtname' }, t().meals[m], late && el('i', { class: 'mdot', 'aria-hidden': 'true' })),
+        rows.length ? el('span', { class: 'mtfoods' }, names(rows)) : el('span', { class: 'mtadd', 'aria-hidden': 'true' }, icon('plus', 18)));
+    };
+    const extra = entries.filter(e => !e.meal).length + (note ? 1 : 0) + dayJournal.length;
+    const first = forYou[0] && forYou[0].querySelector('h2, .rname');
+    const nav = (ic, label, fn) => el('button', { class: 'tnav', onclick: fn }, icon(ic, 18), el('span', {}, label));
+
+    return [
+      skyHero(hello, { foods: entries.length, fresh, isToday: day === today, back: () => go(today), add: openAdd }),
+      el('div', { class: 'card daycard' },
+        el('div', { class: 'alghead' }, el('h2', {}, t().daySummary),
+          el('button', { class: 'linkish', onclick: () => openLive('day') }, t().dayOpen, extra ? ` (+${extra})` : '')),
+        el('div', { class: 'mealgrid' }, MEALS.map(mealTile))),
+      forYou.length ? el('button', { class: 'card foryou', onclick: () => openLive('foryou') },
+        el('span', { class: 'rtxt' }, el('span', { class: 'eyebrow' }, t().forYou), el('span', { class: 'rname' }, first ? first.textContent : '')),
+        forYou.length > 1 ? el('span', { class: 'fycount', 'aria-hidden': 'true' }, '+' + (forYou.length - 1)) : null,
+        el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
+      el('div', { class: 'todaynav' },
+        nav('calendar', t().calTitle, () => openLive('cal')),
+        nav('journal', t().journalTitle, () => { tab = 'journal'; render(); window.scrollTo(0, 0); }),
+        nav('more', t().moreTitle, () => openLive('more'))),
+      day === today ? null : el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
     ];
   };
 
@@ -3166,6 +3493,8 @@
     const view = welcome ? viewWelcome : EXTRA[tab] ? EXTRA[tab][0] : TABS.find(x => x[0] === tab)[2];
     const main = $('view'), key = welcome ? 'welcome' : tab;
     main.replaceChildren(...view().flat(Infinity).filter(Boolean));
+    document.body.classList.toggle('onetela', key === 'today');
+    liveSync(key === 'today');
     if (key !== shown) {
       if (shown && window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: '/' + key, title: key, event: false });
       shown = key; main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter');

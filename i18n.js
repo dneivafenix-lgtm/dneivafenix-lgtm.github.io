@@ -958,11 +958,19 @@ Object.assign(window.DiaryI18n.pt, {
   nvAiTitle: 'Nuvem com IA (teste)', nvAiKey: 'Chave da API do Claude', nvAiSave: 'Guardar chave', nvAiRemove: 'Desligar a IA e apagar a chave', nvAiForget: 'Apagar a memória da nuvem',
   nvAiOn: 'A IA está ligada neste telemóvel: a nuvem responde com o Claude.', nvAiOff: 'A IA está desligada: a nuvem responde com as frases feitas. Cola uma chave da API do Claude para a ligar.',
   nvAiKeyBad: 'Essa chave não parece certa. Começa por sk-ant-.', nvAiSaved: 'IA ligada', nvAiRemoved: 'IA desligada', nvAiForgot: 'Memória apagada',
-  nvAiPrivacy: 'Só para teste. A chave fica guardada apenas neste telemóvel. Com a IA ligada, o que dizes à nuvem e o resumo do dia do bebé são enviados à Anthropic (Claude) para ela responder, e cada resposta gasta crédito da tua conta da API.',
+  nvAiPrivacy: 'Só para teste. A chave fica guardada apenas neste telemóvel. Com a IA ligada, o que dizes à nuvem, o que ela se lembra de ti e o resumo do dia do bebé são enviados à Anthropic (Claude) para ela responder, e cada resposta gasta crédito da tua conta da API.',
   nvAiFail: m => `Respondi sem IA: ${m}`, nvAiBadKey: 'a chave não é válida.', nvAiLimit: 'limite de pedidos ou conta sem crédito.', nvAiBusy: 'o Claude está ocupado, tenta daqui a pouco.',
-  nvAiRefused: 'o pedido não foi aceite.', nvAiOffline: 'sem ligação à IA.'
+  nvAiRefused: 'o pedido não foi aceite.', nvAiOffline: 'sem ligação à IA.',
+  nvMemTitle: 'O que a nuvem sabe de mim', nvMemLead: 'Fica só neste telemóvel. Toca no ✕ para a nuvem esquecer uma coisa.', nvMemProfile: 'O que é estável',
+  nvMemNotes: 'Notas das conversas', nvMemEmpty: 'Ainda nada.', nvMemDel: 'Esquecer', nvMemClear: 'Esquecer tudo',
+  nvTimesAvg: (n, sent, end) => `${n === 1 ? 'Última resposta' : `Média das últimas ${n} respostas`}: 1.ª frase ${sent}, fim ${end}.`
 });
 
+// «Hoje» numa só tela: títulos das folhas e dos botões.
+Object.assign(window.DiaryI18n.pt, { forYou: 'Para ti hoje', calTitle: 'Calendário', moreTitle: 'Mais', dayOpen: 'Ver o dia' });
+Object.assign(window.DiaryI18n.en, { forYou: 'For you today', calTitle: 'Calendar', moreTitle: 'More', dayOpen: 'See the day' });
+Object.assign(window.DiaryI18n.es, { forYou: 'Para ti hoy', calTitle: 'Calendario', moreTitle: 'Más', dayOpen: 'Ver el día' });
+Object.assign(window.DiaryI18n.fr, { forYou: "Pour vous aujourd'hui", calTitle: 'Calendrier', moreTitle: 'Plus', dayOpen: 'Voir la journée' });
 Object.assign(window.DiaryI18n.pt, { calMonth: 'Ver o mês', calWeek: 'Ver a semana', nextWeek: 'Semana seguinte' });
 Object.assign(window.DiaryI18n.en, { calMonth: 'See month', calWeek: 'See week', nextWeek: 'Next week' });
 Object.assign(window.DiaryI18n.es, { calMonth: 'Ver el mes', calWeek: 'Ver la semana', nextWeek: 'Semana siguiente' });
