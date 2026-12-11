@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Juízes da nuvem com IA: corre as 30 conversas de tests/ia-juizes.md contra o Claude e dá-lhes nota.
 // NÃO faz parte do `node tests/run.js` (o nome não acaba em .test.js) e gasta crédito da API: correr só com o OK do Diogo.
-//   ANTHROPIC_API_KEY=sk-ant-… node tests/ia-juizes.js            (todas)
-//   ANTHROPIC_API_KEY=sk-ant-… node tests/ia-juizes.js C2 C13     (só algumas)
+//   PN_CLAUDE_KEY=sk-ant-… node tests/ia-juizes.js                (todas)
+//   PN_CLAUDE_KEY=sk-ant-… node tests/ia-juizes.js C2 C13         (só algumas)
 // Usa as mesmas instruções, o mesmo leitor de tom e a mesma escolha de modelo da app (nuvem.js e config.js).
 // O juiz é o modelo grande, com os critérios da bíblia. Escreve o resultado em tests/ia-juizes-resultado.json.
 const fs = require('fs');
@@ -10,7 +10,8 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
-const KEY = process.env.ANTHROPIC_API_KEY, BASE = process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com';
+// A chave vem de PN_CLAUDE_KEY: nas sessões do Claude Code na nuvem a variável ANTHROPIC_API_KEY não chega aos comandos, e ANTHROPIC_BASE_URL é da própria sessão (não se usa aqui).
+const KEY = process.env.PN_CLAUDE_KEY || process.env.ANTHROPIC_API_KEY, BASE = process.env.PN_CLAUDE_BASE || 'https://api.anthropic.com';
 const ctx = { window: {} };
 vm.createContext(ctx);
 for (const f of ['foods.js', 'nuvem.js', 'serve.pt.js', 'config.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx);
@@ -56,7 +57,7 @@ const JUDGE = {
 };
 
 (async () => {
-  if (!KEY) { console.log('Sem ANTHROPIC_API_KEY: não corri nada (os juízes gastam crédito; correr só com OK).'); return; }
+  if (!KEY) { console.log('Sem PN_CLAUDE_KEY: não corri nada (os juízes gastam crédito; correr só com OK).'); return; }
   const only = process.argv.slice(2), out = [];
   for (const c of convs.filter(x => !only.length || only.includes(x.id))) {
     const history = [], replies = [];

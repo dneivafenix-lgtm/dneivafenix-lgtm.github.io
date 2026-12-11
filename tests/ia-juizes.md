@@ -3,7 +3,7 @@
 30 conversas de teste para avaliar as respostas do modo IA (Fase A). Isto **não corre** no `node tests/run.js` e não chama a API sozinho. Pode correr-se:
 
 - **à mão**: no telemóvel, com `?nuvem=1`, uma chave no botão «IA» e a voz desligada. Escreve-se cada mensagem e dá-se a nota de cada critério;
-- **com o script** `tests/ia-juizes.js`: `ANTHROPIC_API_KEY=… node tests/ia-juizes.js`. Gasta crédito: cerca de 2 a 4 cêntimos por volta completa. Só se corre com o OK do Diogo.
+- **com o script** `tests/ia-juizes.js`: `PN_CLAUDE_KEY=… node tests/ia-juizes.js` (variável de ambiente `PN_CLAUDE_KEY`; nas sessões na nuvem `ANTHROPIC_API_KEY` não chega aos comandos). Gasta crédito: cerca de 2 a 4 cêntimos por volta completa. Só se corre com o OK do Diogo.
 
 O script lê este ficheiro. Cada conversa começa por `### Cn`. As linhas `> ` são o que a mãe diz (várias linhas fazem uma conversa com vários turnos). `Hora:`, `Primeira semana:` e `Espera-se:` são opcionais.
 
