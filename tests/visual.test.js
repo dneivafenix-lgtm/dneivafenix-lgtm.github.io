@@ -1,6 +1,7 @@
 // Visual 2.0: o topo do «Hoje» (céu, nuvem, frase do dia, relance e registo à mão), a Gilda Display e o modo escuro.
 // «Hoje» numa só tela (sem deslizar) e nenhuma fila a deslizar de lado em toda a app.
-const { open, state, sheet, ok } = require('./lib');
+// O céu que cresce: estrelas por alimento novo, elementos por marco, nunca murcha.
+const { open, state, sheet, saved, ok } = require('./lib');
 
 module.exports = async ({ browser, base }) => {
   // Português: a nuvem e a frase do dia no topo; a nuvem do canto espera e volta ao deslizar.
@@ -107,6 +108,53 @@ module.exports = async ({ browser, base }) => {
     ok(!q.errs.length, `${lang}: sem erros ao percorrer a app ` + q.errs.join(' | '));
     await q.context().close();
   }
+  // O céu que cresce: uma estrela por alimento novo, um elemento por marco, e nunca murcha.
+  const FOODS = ['carrot', 'pumpkin', 'sweetpotato', 'broccoli', 'banana', 'apple', 'pear', 'avocado', 'oats', 'egg', 'rice', 'chicken', 'peas', 'potato', 'courgette', 'spinach',
+    'mango', 'peach', 'plum', 'kiwi', 'strawberry', 'yogurt', 'cheese', 'lentils', 'salmon', 'beef', 'turkey', 'tomato'];
+  const skyState = (n, extra = {}, baby = {}) => {
+    const st = state(extra, 0);
+    st.babies[0].log = FOODS.slice(0, n).map((f, i) => ({ id: 's' + i, food: f, date: yesterdayIso, like: 1, reaction: false, checked: true, note: '', meal: 'lunch', recipe: null }));
+    Object.assign(st.babies[0], { marcos: [10, 25, 50, 75, 100] }, baby);
+    return st;
+  };
+  const yesterdayIso = new Date(Date.now() - 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+  const sky = q => q.evaluate(() => ({ stars: document.querySelectorAll('main .sky .skystar').length, things: [...document.querySelectorAll('main .skyobjs .skyart')].map(e => e.dataset.sky),
+    hidden: (document.querySelector('main .skygrow') || {}).getAttribute ? document.querySelector('main .skygrow').getAttribute('aria-hidden') : '',
+    tall: document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight, wide: document.documentElement.scrollWidth - innerWidth }));
+  let k = await open(browser, base, { st: skyState(0) });
+  ok(!(await k.locator('.skygrow').count()), 'céu: sem alimentos ainda não há estrelas');
+  await k.context().close();
+  k = await open(browser, base, { st: skyState(9) });
+  let v = await sky(k);
+  const known = (await saved(k)).babies[0].log.length; // (os alimentos de exemplo que a app conhece)
+  ok(known >= 8 && v.stars === known && v.things.length === 1 && /sun|moon/.test(v.things[0]) && v.hidden === 'true', `céu: ${known} alimentos novos dão ${v.stars} estrelas e o sol ou a lua`);
+  ok(v.tall <= 0 && v.wide <= 0, 'céu: o «Hoje» continua sem deslizar');
+  await k.selectOption('#langQuick', 'en'); await k.waitForTimeout(500);
+  ok((await saved(k)).babies[0].sky === known, 'céu: a marca fica guardada com o diário');
+  await k.context().close();
+  k = await open(browser, base, { st: skyState(3, {}, { sky: 12 }), ctx: { reducedMotion: 'reduce', colorScheme: 'dark' } });
+  v = await sky(k);
+  ok(v.stars === 12 && v.things.includes('balloon'), 'céu: nunca murcha (3 alimentos no diário, mas o céu já teve 12: 12 estrelas e o balão)');
+  ok(await k.evaluate(() => getComputedStyle(document.querySelector('.skystar')).animationName === 'none'), 'céu: com «reduzir movimento» as estrelas não piscam');
+  await k.context().close();
+  for (const lang of ['pt', 'fr']) {
+    k = await open(browser, base, { st: skyState(28, { lang }), ctx: { viewport: { width: 375, height: 667 } } });
+    v = await sky(k);
+    ok(v.things.includes('balloon') && v.things.includes('bird') && !v.things.includes('rainbow') && v.tall <= 0 && v.wide <= 0, `céu ${lang}: aos 25 alimentos há balão e passarinho, sem deslizar`);
+    await k.locator('.tnav').nth(2).click(); await k.waitForTimeout(500);
+    await k.locator('.skylink').click(); await k.waitForTimeout(600);
+    const txt = await sheet(k);
+    ok(await k.locator('#sheet .skyrow.on').count() === 3 && await k.locator('#sheet .skyrow').count() === 6 && !/undefined/.test(txt) && (lang !== 'pt' || /arco-íris/.test(txt) && /Sem pressa/.test(txt)),
+      `céu ${lang}: a folha mostra o que já lá está e o que vem a seguir`);
+    ok(await k.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && !k.errs.length, `céu ${lang}: sem deslizar de lado e sem erros ` + k.errs.join(' | '));
+    await k.context().close();
+  }
+  // Trocar um desenho por uma imagem: basta pôr o ficheiro em config.js > sky.images.
+  k = await open(browser, base, { st: skyState(12), init: `{ let c; Object.defineProperty(window, 'DiaryConfig', { configurable: true, get: () => c, set: x => { c = x; c.sky.images = { balloon: 'img/nuvem.webp' }; } }); }` });
+  ok(await k.locator('main .skyobjs img.skyart[data-sky="balloon"]').count() === 1 && await k.locator('main .skyobjs span.skyart[data-sky="sun"], main .skyobjs span.skyart[data-sky="moon"]').count() === 1,
+    'céu: uma imagem em config.js > sky.images substitui o desenho (os outros ficam)');
+  await k.context().close();
+
   const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'style.css'), 'utf8');
   ok(!/overflow-x:\s*(auto|scroll)|scroll-snap/.test(css), 'o style.css não tem filas a deslizar de lado');
 };
