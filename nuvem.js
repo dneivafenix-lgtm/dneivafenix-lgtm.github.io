@@ -481,13 +481,16 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
   const NAMES = { reencontro: 'reencontro', recusa: 'recusa', 'sem-registo': 'sem-registo', vitoria: 'vitoria', ajuda: 'ajuda', cozinha: 'cozinha', pausa: 'pausa', 'fim-dia': 'fim-dia', confianca: 'confianca', noite: 'noite', humor: 'humor', gratidao: 'gratidao' };
   for (const [k, list] of Object.entries(NEW)) list.forEach((t, i) => CLIPS.set(t, `${NAMES[k]}-${i + 1}`));
   for (const n of [3, 7, 14, 21, 30]) CLIPS.set(PHRASES.streak(n), 'streak-' + n);
-  // Frases novas à espera de gravação (voz Zara). O id já é o nome do ficheiro em audio/nuvem/<id>.mp3.
-  // Quando a gravação entrar no repositório, tira-se o id desta lista e a frase passa a ter voz; até lá fica só o balão.
-  const TODO = {
+  // Semana contada pela nuvem, pergunta do dia e tira-dúvidas (gravadas a 11/12, voz Zara).
+  const WEEK_CLIPS = {
     'semana-pesada': PHRASES.week.pesada, 'semana-dias': PHRASES.week.dias, 'semana-novos': PHRASES.week.novos, 'semana-repetir': PHRASES.week.repetir, 'semana-calma': PHRASES.week.calma,
     'checkin-bem': PHRASES.checkin.reply.ok, 'checkin-cansada': PHRASES.checkin.reply.tired, 'checkin-colo': PHRASES.checkin.reply.sad, 'recall-ok': PHRASES.recall.ok,
     'duvida-ficha': PHRASES.doubt.food, 'duvida-guia': PHRASES.doubt.guide, 'duvida-saude': PHRASES.doubt.health, 'duvida-nao-sei': PHRASES.doubt.unknown
   };
+  for (const [id, text] of Object.entries(WEEK_CLIPS)) CLIPS.set(text, id);
+  // Frases novas à espera de gravação (voz Zara). O id já é o nome do ficheiro em audio/nuvem/<id>.mp3.
+  // Quando a gravação entrar no repositório, tira-se o id desta lista e a frase passa a ter voz; até lá fica só o balão.
+  const TODO = {};
   for (const [id, text] of Object.entries(TODO)) CLIPS.set(text, id);
   const clip = text => { const id = CLIPS.get(text); return id && !TODO[id] ? id : null; };
 

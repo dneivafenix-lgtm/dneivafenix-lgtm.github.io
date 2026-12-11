@@ -100,7 +100,7 @@ module.exports = async ({ browser, base }) => {
   await c.locator('.ciopts button').nth(1).click(); await c.waitForTimeout(500);
   const me = await c.evaluate(() => JSON.parse(localStorage.getItem('pn-nuvem-me')));
   ok(me.checkin === day(0) && me.moods[day(0)] === 'tired' && /mais simples/.test(await c.locator('.skysay').innerText()), 'um toque em «Cansada»: a nuvem responde e guarda em pn-nuvem-me');
-  ok(await c.evaluate(() => !window.__aud.length), 'a resposta nova ainda não tem gravação: fica só no balão');
+  ok(await c.evaluate(() => window.__aud.includes('checkin-cansada.mp3')), 'a resposta fala com a gravação dela (checkin-cansada.mp3)');
   await c.reload(); await c.waitForTimeout(1200);
   ok(!(await c.locator('.skyask').count()) && (await c.locator('.skysay').innerText()).length > 10, 'depois de responder, fica a frase do dia');
   ok(!c.errs.length, 'sem erros ' + c.errs.join(' | '));
