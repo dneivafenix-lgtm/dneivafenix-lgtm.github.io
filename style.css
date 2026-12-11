@@ -957,7 +957,7 @@ dialog .card.links{border:0;padding:0}
 .islesun{position:absolute;height:auto;filter:drop-shadow(0 3px 6px rgba(70,51,43,.12))}
 .islesky,.islething,.islenv{position:absolute;display:block;padding:0;border:0;background:none;-webkit-tap-highlight-color:transparent;transform-origin:50% 100%}
 .islesky img,.islething img{width:100%;height:auto;pointer-events:none;filter:drop-shadow(0 3px 3px rgba(70,51,43,.18))}
-.islebox{position:absolute;left:2%;right:2%;bottom:5%;aspect-ratio:845/426}
+.islebox{position:absolute;left:2%;right:2%;bottom:5%;aspect-ratio:1200/807}
 .isleimg{width:100%;height:auto;filter:drop-shadow(0 14px 18px rgba(70,51,43,.16))}
 .islenv{aspect-ratio:663/629}
 .islenv .nvchar{filter:drop-shadow(0 6px 8px rgba(70,51,43,.14))}
@@ -988,11 +988,37 @@ dialog .card.links{border:0;padding:0}
 /* Vento na horta: cada objeto balança à volta da base, em onda da esquerda para a direita (--wd); de vez em quando, uma rajada. */
 .islething:not(.marco) img{transform-origin:50% 100%;animation:islesway 7s ease-in-out infinite;animation-delay:calc(var(--wd,0) * 1s - 7s)}
 @keyframes islesway{0%,100%{transform:rotate(-1.4deg)}50%{transform:rotate(1.4deg)}}
-.isle.gust .islething:not(.marco){animation:islegust 1.9s ease-in-out calc(var(--wd,0) * .6s) 1}
+.isle.gust .islething:not(.marco):not(.firm){animation:islegust 1.9s ease-in-out calc(var(--wd,0) * .6s) 1}
 @keyframes islegust{0%,100%{transform:none}30%{transform:rotate(3deg) skewX(-2deg)}60%{transform:rotate(-1.5deg)}82%{transform:rotate(.6deg)}}
 .islething[data-k=baloico] img{transform-origin:50% 8%;animation:isleswing 4.8s ease-in-out infinite}
 @keyframes isleswing{0%,100%{transform:rotate(-3.5deg)}50%{transform:rotate(3.5deg)}}
-.islething[data-k=moinho] img{transform-origin:50% 100%;animation:islesway 9s ease-in-out infinite -2s}
+.islething.firm img{animation:none}
+/* O peixe salta do lago (sobe, inclina-se e volta a cair, devagar). */
+.islething[data-k=peixe] img{transform-origin:50% 90%;animation:islefish 6s ease-in-out infinite}
+@keyframes islefish{0%,55%,100%{transform:none}68%{transform:translateY(-10%) rotate(-6deg)}80%{transform:translateY(-4%) rotate(4deg)}90%{transform:translateY(1%) scale(1.03,.97)}}
+/* O moinho: a torre fica quieta e as pás rodam devagar à volta do botão lá de cima. */
+.islething[data-k=moinho] img{animation:none}
+.islething[data-k=moinho] img.islepas{position:absolute;max-width:none;filter:drop-shadow(0 2px 2px rgba(70,51,43,.16));animation:islespin 26s linear infinite}
+/* Vida na ilha: enfeites sem toque (regador, flores, cesto, presente, joaninha, coelhinho, borboleta, chuva, neve). */
+.islelife{position:absolute;display:block;pointer-events:none;transform-origin:50% 100%}
+.islelife img{width:100%;height:auto;filter:drop-shadow(0 2px 2px rgba(70,51,43,.14))}
+.islelife[data-k=regador] img{transform-origin:80% 90%}
+.islelife.flor img{transform-origin:50% 100%;animation:islesway 6s ease-in-out infinite;animation-delay:calc(var(--wd,0) * 1s - 6s)}
+.islelife.bug img{animation:islebug 9s ease-in-out infinite}
+@keyframes islebug{0%,40%,100%{transform:none}50%{transform:translate(-18%,8%) rotate(-14deg)}62%,80%{transform:translate(-30%,14%) rotate(-6deg)}}
+.islelife.gift img{transform-origin:50% 100%;animation:islegift 3.2s ease-in-out infinite}
+@keyframes islegift{0%,70%,100%{transform:none}78%{transform:translateY(-14%) scale(.96,1.05)}86%{transform:scale(1.05,.95)}}
+.islepeek{overflow:hidden}
+.islepeek img{transform:translateY(101%);filter:none}
+.isleflyer img{transform-origin:50% 50%;animation:isleflap .32s ease-in-out infinite alternate}
+@keyframes isleflap{from{transform:scaleX(1)}to{transform:scaleX(.45)}}
+.islerain img{transform-origin:50% 30%;animation:islerainsway 2.6s ease-in-out infinite}
+@keyframes islerainsway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg) translateY(2%)}}
+.islesnow{position:absolute;inset:0;pointer-events:none;z-index:3}
+.isleflake{position:absolute;top:-6%;height:106%;animation:islefall 18s linear infinite;opacity:0}
+.isleflake img{width:100%;height:auto;opacity:.9;filter:drop-shadow(0 1px 2px rgba(70,51,43,.12));animation:isleflutter 3.4s ease-in-out infinite alternate}
+@keyframes islefall{0%{transform:translateY(0);opacity:0}8%{opacity:1}88%{opacity:1}100%{transform:translateY(100%);opacity:0}}
+@keyframes isleflutter{from{transform:translateX(-60%) rotate(-25deg)}to{transform:translateX(60%) rotate(25deg)}}
 .islesky img{transform-origin:50% 100%}
 .islesky[data-k=balao] img{animation:islefloat 6s ease-in-out infinite}
 .islesky[data-k=balao-ar] img{animation:islefloat 9s ease-in-out infinite -4s}

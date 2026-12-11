@@ -10,13 +10,30 @@ module.exports = async ({ browser, base }) => {
   for (const f of ['foods.js', 'ilha.js']) new Function('window', fs.readFileSync(path.join(ROOT, f), 'utf8'))(global.window);
   const F = global.window.DiaryFoods, I = global.window.DiaryIsle, STARS = I.STARS;
   const groups = Object.keys(I.GROUPS), listed = Object.values(I.GROUPS).flat();
-  ok(groups.length === 24 && groups.every(g => fs.existsSync(path.join(ROOT, `img/ilha/horta-${g}.webp`))), 'horta: 24 objetos, cada um com a sua imagem');
+  const has = k => fs.existsSync(path.join(ROOT, I.file(k)));
+  ok(groups.length === 24 && groups.every(g => I.ART[g] && has(I.ART[g])), 'horta: 24 objetos, cada um com a sua imagem');
   const missing = F.foods.filter(x => !listed.includes(x.id)).map(x => x.id);
   ok(!missing.length, 'horta: todos os alimentos de foods.js têm um objeto ' + missing.join(', '));
   ok(listed.length === new Set(listed).size && listed.every(id => F.byId.has(id)), 'horta: nenhum alimento em dois grupos e nenhum id que não exista');
   ok(I.group('alimento-novo', 'fruit') === 'laranja' && I.group('x', 'nada') === 'azeite', 'horta: um alimento fora do mapa cai pela categoria (ou no azeite)');
-  ok(groups.every(g => I.DIM[g]) && I.SLOTS.length >= groups.length, 'horta: há um lugar e um tamanho para cada objeto');
-  const imgs = ['ilha', 'ilha-mini', 'marco-casinha', 'marco-baloico', 'marco-moinho', 'marco-balao-ar'].map(f => `img/ilha/${f}.webp`)
+  ok(groups.every(g => I.HOME[g] && I.DIM[I.ART[g]]), 'horta: há uma casa e um tamanho para cada objeto');
+  const noFile = Object.keys(I.DIM).filter(k => !has(k));
+  ok(!noFile.length && has('ilha-mini'), 'cada imagem em DIM tem o seu ficheiro ' + noFile.join(', '));
+  const imgDims = Object.keys(I.DIM).filter(k => k !== 'ilha').map(k => [k, require('child_process').execFileSync('python3', ['-I', '-c', 'import sys;from PIL import Image;print(*Image.open(sys.argv[1]).size)', path.join(ROOT, I.file(k))]).toString().trim()]);
+  const wrongDim = imgDims.filter(([k, s]) => s !== I.DIM[k].join(' ')).map(([k]) => k);
+  ok(!wrongDim.length, 'DIM tem o tamanho verdadeiro de cada imagem ' + wrongDim.join(', '));
+  ok(Object.values(I.MARCO_ART).every(has) && has('moinho-pas') && ['borboleta', 'joaninha', 'coelhinho', 'regador', 'presente', 'flores', 'floco-neve', 'nuvem-chuva', 'cesto'].every(has),
+    'os marcos e a vida da ilha têm imagem');
+  // Cada lugar cabe no mundo (de pé dentro da imagem da ilha) e nenhum grupo partilha a casa com outro.
+  const AR = I.DIM.ilha[0] / I.DIM.ilha[1];
+  const spots = [...Object.entries(I.HOME).map(([g, s]) => [g, s, I.ART[g]]), ...Object.entries(I.MARCO_SPOT).map(([m, s]) => [m, s, I.MARCO_ART[m]]), ['nuvem', I.NUVEM, null],
+    ['regador', I.LIFE.regador, 'regador'], ['cesto', I.LIFE.cesto, 'cesto'], ['presente', I.LIFE.presente, 'presente'], ['chuva', I.LIFE.chuva, 'nuvem-chuva'], ...I.LIFE.flores.map(s => ['flores', s, 'flores'])];
+  const out = spots.filter(([, [x, y, w], k]) => { const h = k ? w * I.DIM[k][1] / I.DIM[k][0] * AR : 0; return x - w / 2 < 0 || x + w / 2 > 1 || y > .8 || y - h < 0; }).map(([n]) => n);
+  ok(!out.length, 'tudo de pé dentro do mundo ' + out.join(', '));
+  ok(new Set(Object.values(I.HOME).map(s => s.slice(0, 2).join())).size === 24 && I.GARDEN.every(g => I.HOME[g][0] < .45 && I.HOME[g][1] > .45), 'cada grupo tem a sua casa; as 10 plantas ficam na horta');
+  ok(I.rainy('2026-12-02') && !I.rainy('2026-12-11') && I.snowy(new Date(2026, 11, 1)) && I.snowy(new Date(2027, 1, 28)) && !I.snowy(new Date(2027, 2, 1)) && !I.snowy(new Date(2026, 10, 30)),
+    'chuva um dia em cada quatro (sempre o mesmo) e neve de 1 de dezembro a 28 de fevereiro');
+  const imgs = ['ilha', 'ilha-mini'].map(f => `img/ilha/${f}.webp`)
     .concat(['estrela', 'sol', 'lua', 'balao', 'passarinho', 'arco-iris', 'papagaio', 'estrela-cadente'].map(f => `img/ceu/${f}.webp`));
   ok(imgs.every(f => fs.existsSync(path.join(ROOT, f))), 'as imagens da ilha e do céu existem');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
@@ -56,7 +73,7 @@ module.exports = async ({ browser, base }) => {
   await openIt(q);
   let v = await scene(q);
   ok(v.horta === 2 && !v.marcos.length && v.stars === 2 && v.nv === 1 && /(sol|lua)\.webp/.test(v.sun), `início: 2 alimentos dão 2 objetos na horta, 2 estrelas, a nuvem e o sol ou a lua (${JSON.stringify(v)})`);
-  ok(got.some(u => /ilha\/ilha\.webp/.test(u)) && got.some(u => /horta-cenoura/.test(u)), 'início: as imagens descarregam-se ao abrir a ilha');
+  ok(got.some(u => /ilha\/ilha\.webp/.test(u)) && got.some(u => /planta-cenoura/.test(u)), 'início: as imagens descarregam-se ao abrir a ilha');
   ok(/A ilha de Tomás/.test(await sheet(q)) && /Sem pressa/.test(await sheet(q)) && !/undefined/.test(await sheet(q)), 'início: o título com o nome do bebé e o próximo marco, sem pressa');
   ok((await saved(q)).babies[0].ilha.join() === 'cenoura,banana' || (await saved(q)).babies[0].ilha.join() === 'banana,cenoura', 'início: os grupos ficam guardados com o diário');
   // Tocar num objeto: o nome do grupo e quantos alimentos já provou.
@@ -88,7 +105,7 @@ module.exports = async ({ browser, base }) => {
     q = await open(browser, base, { st: isleState(ALL, { lang }), ctx: { viewport: { width: 375, height: 667 } } });
     await openIt(q);
     v = await scene(q);
-    const all = ['casinha', 'baloico', 'moinho', 'balao-ar', 'balao', 'passarinho', 'arco-iris', 'papagaio', 'estrela-cadente'];
+    const all = ['casinha', 'baloico', 'moinho-corpo', 'moinho-pas', 'balao-ar', 'balao', 'passarinho', 'arco-iris', 'papagaio', 'estrela-cadente'];
     ok(v.horta === 24 && all.every(m => v.marcos.includes(m)) && v.stars === STARS && !v.wide, `cheio ${lang}: 24 objetos, os 9 marcos, ${STARS} estrelas (o limite) e nada a deslizar de lado (${JSON.stringify(v)})`);
     const box = await q.evaluate(() => { const s = document.querySelector('#sheet .isle').getBoundingClientRect(); return [...document.querySelectorAll('#sheet .isle button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1 && r.top >= s.top - 1; }); });
     ok(box, `cheio ${lang}: tudo cabe dentro da cena`);
@@ -105,6 +122,8 @@ module.exports = async ({ browser, base }) => {
   ok(/Ovo/.test(await q.locator('#sheet .islecap').innerText()), 'nunca murcha: um grupo sem registos continua lá e diz o nome');
   ok(await q.evaluate(() => !document.querySelector('#sheet .isle').getAnimations({ subtree: true }).length && !document.querySelector('#sheet .isle').dataset.loop),
     'com «reduzir movimento» nada brota, nada flutua e o ciclo não arranca');
+  ok(await q.evaluate(() => !document.querySelector('#sheet .islesnow, #sheet .islepeek, #sheet .isleflyer, #sheet .islerain') && !!document.querySelector('#sheet .islelife[data-k=regador]')),
+    'com «reduzir movimento» não há neve, coelhinho, borboleta nem chuva (o regador e as flores ficam, parados)');
   ok(await q.evaluate(() => /rgba\(28, 22, 19/.test(getComputedStyle(document.querySelector('#sheet .isle')).backgroundImage)), 'escuro: a cena tem o véu escuro, como o céu do topo');
   await q.context().close();
 
@@ -114,7 +133,7 @@ module.exports = async ({ browser, base }) => {
   const live = await q.evaluate(() => {
     const s = document.querySelector('#sheet .isle'), a = s.getAnimations({ subtree: true });
     const props = a.flatMap(x => x.effect.getKeyframes().flatMap(k => Object.keys(k))).filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k));
-    return { n: a.length, loop: s.dataset.loop, bob: getComputedStyle(s.querySelector('.islebox')).animationName, sway: getComputedStyle(s.querySelector('.islething:not(.marco) img')).animationName,
+    return { n: a.length, loop: s.dataset.loop, bob: getComputedStyle(s.querySelector('.islebox')).animationName, sway: getComputedStyle(s.querySelector('.islething:not(.marco):not(.firm) img')).animationName,
       clouds: s.querySelectorAll('.islecloud').length, bad: [...new Set(props.filter(k => k !== 'transform' && k !== 'opacity'))] };
   });
   ok(live.n > 20 && live.loop === 'on' && live.bob === 'islebob' && live.sway === 'islesway' && live.clouds === 3, `viva: a ilha flutua, a horta balança, nuvens passam e o ciclo corre (${JSON.stringify(live)})`);
@@ -124,6 +143,38 @@ module.exports = async ({ browser, base }) => {
   await q.locator('#sheet .sheethead .x').click(); await q.waitForTimeout(600);
   ok(await q.evaluate(() => document.querySelector('.isle').dataset.loop === 'off'), 'viva: o ciclo pára quando a folha fecha');
   ok(!q.errs.length, 'viva: sem erros ' + q.errs.join(' | '));
+  await q.context().close();
+
+  // Vida na ilha: num dia de chuva e de marco (2/12, o 25.º alimento foi nesse dia), com todos os grupos: o regador, 3 tufos de flores, o cesto,
+  // a joaninha numa planta da horta, o presente à porta da casinha, neve (dezembro), as pás do moinho a rodar; a chuva e a borboleta passam e o coelhinho espreita.
+  const T = '2026-12-02T11:00:00';
+  const fixDate = `(() => { const T = new Date('${T}').getTime(), D0 = Date.now(), RD = Date; window.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [T + (RD.now() - D0)])); } static now() { return T + (RD.now() - D0); } }; })();`;
+  let st = isleState(ALL);
+  st.babies[0].log.forEach((e, i) => { e.date = i >= 24 ? '2026-12-02' : '2026-11-' + String(1 + (i % 28)).padStart(2, '0'); });
+  q = await open(browser, base, { st, init: fixDate });
+  await openIt(q);
+  const lifeNow = () => q.evaluate(() => {
+    const s = document.querySelector('#sheet .isle'), k = x => s.querySelectorAll(`.islelife[data-k=${x}]`).length;
+    const peek = s.querySelector('.islepeek img'), pas = s.querySelector('.islepas');
+    return { regador: k('regador'), flores: k('flores'), cesto: k('cesto'), bug: k('joaninha'), gift: k('presente'), flakes: s.querySelectorAll('.isleflake').length,
+      pas: pas ? getComputedStyle(pas).animationName : '', rain: !!s.querySelector('.islerain'), fly: !!s.querySelector('.isleflyer'), peek: !!peek, peeking: peek ? peek.getAnimations().length : 0,
+      bad: [...new Set(s.getAnimations({ subtree: true }).flatMap(x => x.effect.getKeyframes().flatMap(f => Object.keys(f))).filter(f => !['offset', 'easing', 'composite', 'computedOffset', 'transform', 'opacity'].includes(f)))] };
+  });
+  v = await lifeNow();
+  ok(v.regador === 1 && v.flores === 3 && v.cesto === 1 && v.bug === 1 && v.gift === 1 && v.flakes > 0 && v.flakes <= 8 && v.pas === 'islespin' && v.peek, `vida: regador, flores, cesto, joaninha, presente, neve e moinho a rodar (${JSON.stringify(v)})`);
+  await q.waitForTimeout(4200);
+  v = await lifeNow();
+  ok(v.rain && v.fly && !v.bad.length, `vida: a chuva passa por cima da horta e a borboleta atravessa a ilha, só com transform/opacity (${JSON.stringify(v)})`);
+  await q.waitForTimeout(4200);
+  ok((await lifeNow()).peeking > 0 || (await lifeNow()).peek, 'vida: o coelhinho está atrás do monte');
+  ok(!q.errs.length, 'vida: sem erros ' + q.errs.join(' | '));
+  await q.context().close();
+  // Num dia sem chuva e sem marco, com poucos grupos: nada de chuva, presente, cesto, joaninha nem coelhinho; uma só flor.
+  st = isleState(['carrot', 'banana', 'apple']);
+  q = await open(browser, base, { st, init: fixDate.replace('2026-12-02', '2026-12-11') });
+  await openIt(q); await q.waitForTimeout(5400);
+  v = await lifeNow();
+  ok(!v.rain && !v.gift && !v.cesto && !v.bug && !v.peek && v.flores === 1 && !v.pas && v.fly, `vida: com 3 grupos só a borboleta, o regador e uma flor (${JSON.stringify(v)})`);
   await q.context().close();
 
   // «Mais» também abre a ilha; o «Hoje» continua numa só tela com a ilha pequenina (iPhone SE e iPhone 13, 4 idiomas).
