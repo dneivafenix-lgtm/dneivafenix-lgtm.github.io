@@ -47,6 +47,7 @@
     method: METHODS.includes(b.method) ? b.method : '', premature: !!b.premature, eczema: !!b.eczema, diet: ['veg', 'vegan'].includes(b.diet) ? b.diet : '',
     avoid: (Array.isArray(b.avoid) ? b.avoid : []).filter(a => F.allergens.includes(a)),
     marcos: Array.isArray(b.marcos) ? b.marcos.filter(m => CFG.milestones.includes(m)) : null,
+    sky: Math.max(0, Math.min(999, Math.round(+b.sky || 0))),
     prizes: (Array.isArray(b.prizes) ? b.prizes : []).filter(m => CFG.milestones.includes(m)),
     bought: { week: DATE.test(b.bought?.week) ? b.bought.week : '', lines: (Array.isArray(b.bought?.lines) ? b.bought.lines : []).filter(x => typeof x === 'string').slice(0, 300) }
   });
@@ -183,6 +184,8 @@
     settings: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    calendar: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+    more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     photo: '<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',
     journal: '<path d="M6 4h10a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2z"/><path d="M6 17a2 2 0 0 1 2-2h10M10 8h4"/>',
@@ -210,6 +213,19 @@
   const openSheet = (...kids) => {
     if (sheetOut) { const a = sheetOut; sheetOut = null; a.cancel(); sheet.style.transition = ''; sheet.style.transform = ''; }
     $('sheetBody').replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); if (!sheet.open) sheet.showModal(); $('sheetBody').scrollTop = 0;
+  };
+  // Folhas do «Hoje» (calendário, dia, «Para ti hoje», mais): refazem-se quando o ecrã se redesenha, para não ficarem com dados antigos.
+  let todaySheets = null, liveKey = '', liveMark = null;
+  const openLive = k => {
+    const kids = todaySheets && todaySheets[k] && todaySheets[k](); if (!kids) return;
+    liveKey = k; liveMark = el('span', { hidden: true }); openSheet(liveMark, kids);
+  };
+  const liveSync = keep => {
+    if (!liveMark || !liveMark.isConnected || !sheetShown()) { liveMark = null; return; }
+    const kids = keep && todaySheets && todaySheets[liveKey] ? todaySheets[liveKey]() : null;
+    if (!kids) { liveMark = null; closeSheet(); return; }
+    const top = $('sheetBody').scrollTop; liveMark = el('span', { hidden: true });
+    $('sheetBody').replaceChildren(liveMark, ...kids.flat(Infinity).filter(k => k != null && k !== false)); $('sheetBody').scrollTop = top;
   };
   const closeSheet = () => {
     if (!sheet.open || sheetOut) return;
@@ -1527,7 +1543,7 @@
         el('button', { class: 'ghost jarrow', disabled: at >= days.length - 1, 'aria-label': t().jNext, onclick: () => go(days[at + 1]) }, '›')),
       page,
       el('div', { class: 'jpages' }, el('p', { class: 'eyebrow' }, t().jPages),
-        el('div', { class: 'chips catstrip', style: 'position:static;border:0;margin-top:6px' }, [...days].reverse().map(d => el('button', { class: 'chip', 'aria-pressed': String(d === jday), onclick: () => go(d) }, d === today ? t().jToday : short(d)))),
+        el('div', { class: 'chips', style: 'margin-top:6px' }, [...days].reverse().slice(0, 8).map(d => el('button', { class: 'chip', 'aria-pressed': String(d === jday), onclick: () => go(d) }, d === today ? t().jToday : short(d)))),
         el('label', { class: 'field' }, t().jGoTo, jump)),
       written ? el('div', { class: 'card' }, el('h2', {}, t().jExportTitle), el('p', { class: 'muted' }, t().jExportHint),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary withtag', onclick: gate('journalBook', () => { tab = 'jbook'; render(); window.scrollTo(0, 0); }) }, t().jExportOpen, gtag('journalBook')))) : null
@@ -2040,11 +2056,106 @@
     setTimeout(() => { if (dock) { nvRest(); nvGesture(dock.firstChild, 'hop'); } }, 7000 + Math.random() * 6000);
   };
   const hidePeek = () => { if (peekNode) { peekNode.remove(); peekNode = null; } };
+  // Visual 2.0: topo do «Hoje» sobre o céu. A nuvem e a frase do dia ficam em destaque (só onde a nuvem existe: em português),
+  // com o dia num relance (alimentos de hoje, novos, próximo marco) e o registo à mão. Enquanto este topo está à vista,
+  // a nuvem do canto esconde-se (classe «skyon» no body), para não haver duas nuvens no ecrã. O registo faz-se nos mosaicos das refeições e no botão redondo.
+  // ---------- O céu que cresce ----------
+  // O céu do topo do «Hoje» ganha uma estrela por cada alimento novo e um elemento por cada marco (balão, passarinho,
+  // arco-íris, papagaio de papel, estrela cadente). É a imagem do caminho já feito: nunca murcha. Por isso conta o máximo
+  // de alimentos diferentes que o bebé já teve (state.baby.sky), mesmo que um registo seja apagado depois.
+  const SKY = CFG.sky || { things: [], images: {} };
+  const SKY_SVG = {
+    star: '<path fill="#e7bd62" d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6-2.6 7.9-2.6-7.9L1.5 12l7.9-2.6z"/>',
+    sun: '<g stroke="#eec067" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></g><circle cx="12" cy="12" r="5.2" fill="#f3cd7c"/>',
+    moon: '<path fill="#f1e2b8" d="M15.5 2.5a9.5 9.5 0 1 0 6 16.2A8 8 0 0 1 15.5 2.5z"/>',
+    balloon: '<path d="M12 16.5c.6 2-1.2 3-.4 5.5" fill="none" stroke="#b9a79b" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="12" cy="9" rx="6.2" ry="7.4" fill="#e7a59d"/><path d="M10.6 16l1.4 1.6 1.4-1.6z" fill="#d98f87"/><ellipse cx="9.6" cy="6.2" rx="1.4" ry="2.2" fill="#f4c9c3"/>',
+    bird: '<path fill="#9fc0e2" d="M3 13c0-4 3.2-6.5 7-6.5 2.2 0 3.6.8 4.6 2l4.9-1.3-2.9 3.6c.2 4-3 6.7-7 6.7-3.6 0-6.6-1.6-6.6-4.5z"/><path fill="#86abd3" d="M7 12.5c1.5-2 4.5-2 6 0-1 2.5-4.5 3-6 0z"/><circle cx="15.2" cy="10.3" r=".9" fill="#46332b"/><path fill="#e7bd62" d="M19.5 7.2l2.5.9-2.4.9z"/>',
+    rainbow: '<g fill="none" stroke-width="2.6" stroke-linecap="round"><path stroke="#e7a59d" d="M2.5 18a9.5 9.5 0 0 1 19 0"/><path stroke="#eec067" d="M5.5 18a6.5 6.5 0 0 1 13 0"/><path stroke="#9fc0e2" d="M8.5 18a3.5 3.5 0 0 1 7 0"/></g>',
+    kite: '<path d="M11 15c-1 2.5 2 3.5 0 7" fill="none" stroke="#b9a79b" stroke-width="1.2" stroke-linecap="round"/><path fill="#a9c7a3" d="M12 1.5l6 7-6.5 7.5L6 8.5z"/><path fill="#8fb489" d="M12 1.5l6 7H6z"/>',
+    comet: '<path d="M2 21L13 10" stroke="#eec067" stroke-width="2.4" stroke-linecap="round" opacity=".55"/><path d="M4 15l6-6M9 20l6-6" stroke="#eec067" stroke-width="1.4" stroke-linecap="round" opacity=".4"/><path fill="#e7bd62" d="M16 2.5l1.7 4.3 4.3 1.7-4.3 1.7L16 14.5l-1.7-4.3L10 8.5l4.3-1.7z"/>'
+  };
+  const skyArt = (name, cls) => {
+    const src = (SKY.images || {})[name];
+    if (src) return el('img', { class: 'skyart ' + (cls || ''), src, alt: '', loading: 'lazy', decoding: 'async', 'data-sky': name });
+    const s = el('span', { class: 'skyart ' + (cls || ''), 'aria-hidden': 'true', 'data-sky': name });
+    s.innerHTML = `<svg viewBox="0 0 24 24">${SKY_SVG[name] || SKY_SVG.star}</svg>`;
+    return s;
+  };
+  // Quantas estrelas tem o céu deste bebé. Chamado em cada desenho do ecrã, para a marca nunca descer.
+  const skyCount = () => {
+    const n = new Set(state.log.map(e => e.food)).size;
+    if (n > (state.baby.sky || 0)) state.baby.sky = n; // fica guardado no próximo save()
+    return state.baby.sky || 0;
+  };
+  const skyThings = n => CFG.milestones.map((m, i) => ({ at: m, name: (SKY.things || [])[i] || 'comet', on: n >= m }));
+  // Posições fixas (sempre as mesmas para a mesma estrela), espalhadas pelo céu.
+  const skySpot = i => { const r = k => { const x = Math.sin((i + 1) * k) * 43758.5453; return x - Math.floor(x); }; 
+    const y = 4 + r(78.233) * 90; let x = 3 + r(12.9898) * 94;
+    if (y < 50 && x < 52) x = 52 + x * .85; // o canto de cima à esquerda fica livre para o título
+    return { x, y, s: 6 + Math.round(r(39.425) * 5), d: (r(5.13) * 4).toFixed(1) }; };
+  const skyStars = (n, max, k = 1) => Array.from({ length: Math.min(n, max) }, (_, i) => {
+    const p = skySpot(i), st = skyArt('star', 'skystar');
+    st.style.cssText = `left:${p.x.toFixed(1)}%;top:${p.y.toFixed(1)}%;width:${Math.round(p.s * k)}px;height:${Math.round(p.s * k)}px;animation-delay:-${p.d}s`;
+    return st;
+  });
+  const skyLayer = full => {
+    const n = skyCount(), things = skyThings(n).filter(x => x.on);
+    if (!n) return null;
+    return el('div', { class: 'skygrow', 'aria-hidden': 'true', 'data-stars': String(n) }, skyStars(n, 60),
+      full ? el('div', { class: 'skyobjs' }, skyArt(nightNow() ? 'moon' : 'sun'), things.map(x => skyArt(x.name))) : null);
+  };
+  // Folha «O céu de …»: o céu em grande e o que já lá está (e o que vem a seguir, sem pressa).
+  const openSky = () => {
+    const n = skyCount(), things = skyThings(n), next = things.find(x => !x.on), name = state.baby.name;
+    openSheet(sheetHead('', name ? t().skyOf(name) : t().skyTitle),
+      el('div', { class: 'sky skybig' }, el('div', { class: 'skygrow', 'aria-hidden': 'true' }, skyStars(n, 120, 1.5),
+        el('div', { class: 'skyobjs' }, skyArt(nightNow() ? 'moon' : 'sun'), things.filter(x => x.on).map(x => skyArt(x.name))))),
+      el('p', { class: 'muted' }, t().skyLead),
+      el('div', { class: 'skylist' },
+        el('div', { class: 'skyrow on' }, skyArt('star'), el('span', {}, t().skyStarsN(n))),
+        things.map(x => el('div', { class: 'skyrow' + (x.on ? ' on' : '') }, skyArt(x.name), el('span', {}, t().skyThings[x.name], el('small', {}, x.on ? ' ✓' : ' · ' + t().skyAt(x.at)))))),
+      next ? el('p', { class: 'info' }, t().skyNext(next.at - n, t().skyThings[next.name])) : null);
+  };
+  const skyRow = () => {
+    const n = skyCount(); if (!n) return null;
+    return el('button', { class: 'rowlink skylink', onclick: openSky }, skyArt('star'),
+      el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, state.baby.name ? t().skyOf(state.baby.name) : t().skyTitle), el('span', { class: 'muted' }, t().skyStarsN(n))), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
+  };
+  const skyHero = (hello, { foods, fresh, isToday, back, add }) => {
+    const on = nuvemOn() && state.onboarded && isToday;
+    const dayNum = Math.floor(parse(todayIso()).getTime() / 864e5);
+    const next = CFG.milestones.find(m => m > new Set(state.log.map(e => e.food)).size);
+    let nv = null;
+    if (on) {
+      const art = nuvemArt(); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
+      nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => openStage() }, art);
+    }
+    const hero = el('section', { class: 'sky' + (on ? ' hasnv' : '') + (isToday ? '' : ' past') },
+      skyLayer(isToday),
+      el('div', { class: 'skytop' }, hello, nv),
+      on ? el('p', { class: 'skysay' }, NV.pick(NV.PHRASES.daily, dayNum)) : null,
+      el('div', { class: 'glance' },
+        el('div', { class: 'gchips' },
+          el('span', {}, t().sumFoods(foods)),
+          fresh ? el('span', { class: 'new' }, t().sumNew(fresh)) : null,
+          isToday && next ? el('span', {}, t().nextMilestone(next)) : null),
+        isToday ? el('button', { class: 'skyadd', onclick: add }, icon('plus', 16), t().add)
+          : el('button', { onclick: back }, '‹ ' + t().today)));
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(es => {
+        const seen = hero.isConnected && es[es.length - 1].intersectionRatio > .45;
+        document.body.classList.toggle('skyon', seen && on);
+        if (!hero.isConnected) io.disconnect();
+      }, { threshold: [0, .45, 1] });
+      io.observe(hero);
+    }
+    return hero;
+  };
   // Uma vez por dia, a nuvem aparece com uma frase de incentivo.
   const maybePeek = () => {
     const today = todayIso();
     let seen = ''; try { seen = localStorage.getItem('pn-nuvem-peek') || ''; } catch { /* sem armazenamento */ }
-    if (seen === today || tab !== 'today' || nightNow()) return;
+    if (seen === today || tab !== 'today' || nightNow() || document.querySelector('.skysay')) return; // no topo do «Hoje» a frase do dia já está à vista
     try { localStorage.setItem('pn-nuvem-peek', today); } catch { /* só não fica lembrado */ }
     const dayNum = Math.floor(parse(today).getTime() / 864e5);
     setTimeout(() => {
@@ -2536,13 +2647,18 @@
     const pool = hasRecipes() && day === today ? eligible() : [];
     const daily = pool.length ? pool[dayNum % pool.length] : null;
 
-    return [
-      babySwitch(),
-      el('div', { class: 'hello' },
-        el('p', { class: 'muted' }, state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
-          : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint)),
-        el('h1', {}, day === today ? t().today : long(day))),
-      calWide ?       el('div', { class: 'card cal' },
+    const who = state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
+      : state.baby.name || (age !== null ? t().ageMonths(age) : t().setupHint);
+    // Com mais de um bebé, a troca faz-se ao tocar no nome (abre uma folha), para não gastar uma linha do ecrã.
+    const hello = el('div', { class: 'hello' },
+      state.babies.length > 1 ? el('button', { class: 'muted babypick', 'aria-label': `${t().babies}: ${who}`,
+        onclick: () => openSheet(sheetHead('', t().babies), el('div', { onclick: e => { if (e.target.closest && e.target.closest('.chip')) closeSheet(); } }, babySwitch())) }, who, ' ▾')
+        : el('p', { class: 'muted' }, who),
+      el('h1', {}, day === today ? t().today : long(day)));
+
+    // «Hoje» numa só tela: no ecrã ficam o topo, as refeições do dia em resumo, uma linha «Para ti hoje» e três botões.
+    // O calendário, o dia completo, os cartões (lembretes, conta, semana do bebé, sugestões) e as ligações abrem em folhas.
+    const calNode = calWide ?       el('div', { class: 'card cal' },
         el('div', { class: 'calhead' },
           el('button', { 'aria-label': t().prevMonth, onclick: () => shiftMonth(-1) }, '‹'),
           el('strong', {}, monthTitle),
@@ -2557,8 +2673,8 @@
           Array.from({ length: daysInMonth }, (_, i) => cell(i + 1))),
         el('div', { class: 'callegend' },
           [['df', t().legendFoods], hasRecipes() && ['dp', t().legendPlan], ['dn', t().legendNotes], ['dr', t().legendReactions]].filter(Boolean).map(([c, label]) =>
-            el('span', {}, el('i', { class: c }), label)))) : weekCard,
-      weekCardToday(),
+            el('span', {}, el('i', { class: c }), label)))) : weekCard;
+    const forYou = [
       pending.map(e => el('div', { class: 'card watch' },
         el('p', { class: 'eyebrow' }, t().checkEyebrow),
         el('h2', {}, t().checkTitle(fname(F.byId.get(e.food)))),
@@ -2566,7 +2682,8 @@
         el('div', { class: 'btnrow' },
           el('button', { class: 'ghost', onclick: () => answer(e, false) }, t().checkNone),
           el('button', { class: 'danger', onclick: () => answer(e, true) }, t().checkYes)))),
-      el('div', { class: 'card' },
+      weekCardToday()].flat(Infinity).filter(Boolean);
+    const dayCard = el('div', { class: 'card dayfull' },
         el('p', { class: 'eyebrow daytitle' }, long(day)),
         el('h2', {}, t().daySummary),
         (entries.length || planned.length || note || dayJournal.length) ? el('div', { class: 'sumchips' },
@@ -2587,7 +2704,8 @@
         note && el('button', { class: 'daynote', 'aria-label': t().editNote, onclick: openNote }, icon('note', 18), el('span', {}, note)),
         dayJournal.map(e => el('button', { class: 'daynote', 'aria-label': t().edit, onclick: () => openJournalForm(e) }, icon(e.audio ? 'mic' : 'journal', 18),
           el('span', {}, e.title || e.text.slice(0, 140) || t().voiceNote))),
-        ),
+        );
+    forYou.push(...[
       startCard(),
       syncCard(),
       due.length ? el('button', { class: 'card nudge', onclick: () => { tab = 'allergens'; render(); window.scrollTo(0, 0); } },
@@ -2601,8 +2719,8 @@
           el('span', { class: 'rtxt' }, nextFoods.length && el('span', { class: 'eyebrow' }, t().recipeOfDay), el('span', { class: 'rname' }, rx(daily).t), el('span', { class: 'muted' }, recipeMeta(daily))),
           el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))) : null,
       planned.length ? el('div', { class: 'card' }, el('h2', {}, t().planDay), el('div', { class: 'rlist' }, planned.map(recipeRow))) : null,
-      // Diário e guias: uma linha cada, para o ecrã Hoje caber quase sem deslizar.
-      el('div', { class: 'card links' },
+      phaseCard()].filter(Boolean));
+    const linksCard = el('div', { class: 'card links' },
         el('button', { class: 'rowlink jrow', onclick: () => { tab = 'journal'; render(); window.scrollTo(0, 0); } }, icon('journal', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname hand' }, state.baby.name ? t().journalOf(state.baby.name) : t().journalYours),
             el('span', { class: 'muted' }, state.baby.journal.length ? t().memories(state.baby.journal.length) : t().optJournalHint)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
@@ -2611,10 +2729,42 @@
         // Clube das mães (parceria): uma linha, com a ligação.
         partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener' }, icon('heart', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
-        inviteRow('hoje')),
-      phaseCard(),
+        skyRow(),
+        inviteRow('hoje'));
 
-      el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
+    todaySheets = {
+      cal: () => [sheetHead('', t().calTitle), el('div', { class: 'calsheet', onclick: e => { if (e.target.closest && e.target.closest('.cday')) closeSheet(); } }, calNode)],
+      day: () => [sheetHead('', t().daySummary), dayCard],
+      foryou: () => forYou.length ? [sheetHead('', t().forYou), el('div', { class: 'foryoulist' }, forYou)] : null,
+      more: () => [sheetHead('', t().moreTitle), linksCard]
+    };
+    const names = rows => [...new Set(rows.map(e => fname(F.byId.get(e.food))))].join(', ');
+    const mealTile = m => {
+      const rows = entries.filter(e => e.meal === m), late = day === todayIso() && mealsLate().includes(m);
+      return el('button', { class: 'mealtile' + (rows.length ? ' has' : ''), 'aria-label': rows.length ? `${t().meals[m]}: ${names(rows)}` : t().addToMeal(t().meals[m]) + (late ? `, ${t().mealLate}` : ''),
+        onclick: () => rows.length ? openLive('day') : openPicker(day, m) },
+        el('span', { class: 'mtname' }, t().meals[m], late && el('i', { class: 'mdot', 'aria-hidden': 'true' })),
+        rows.length ? el('span', { class: 'mtfoods' }, names(rows)) : el('span', { class: 'mtadd', 'aria-hidden': 'true' }, icon('plus', 18)));
+    };
+    const extra = entries.filter(e => !e.meal).length + (note ? 1 : 0) + dayJournal.length;
+    const first = forYou[0] && forYou[0].querySelector('h2, .rname');
+    const nav = (ic, label, fn) => el('button', { class: 'tnav', onclick: fn }, icon(ic, 18), el('span', {}, label));
+
+    return [
+      skyHero(hello, { foods: entries.length, fresh, isToday: day === today, back: () => go(today), add: openAdd }),
+      el('div', { class: 'card daycard' },
+        el('div', { class: 'alghead' }, el('h2', {}, t().daySummary),
+          el('button', { class: 'linkish', onclick: () => openLive('day') }, t().dayOpen, extra ? ` (+${extra})` : '')),
+        el('div', { class: 'mealgrid' }, MEALS.map(mealTile))),
+      forYou.length ? el('button', { class: 'card foryou', onclick: () => openLive('foryou') },
+        el('span', { class: 'rtxt' }, el('span', { class: 'eyebrow' }, t().forYou), el('span', { class: 'rname' }, first ? first.textContent : '')),
+        forYou.length > 1 ? el('span', { class: 'fycount', 'aria-hidden': 'true' }, '+' + (forYou.length - 1)) : null,
+        el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
+      el('div', { class: 'todaynav' },
+        nav('calendar', t().calTitle, () => openLive('cal')),
+        nav('journal', t().journalTitle, () => { tab = 'journal'; render(); window.scrollTo(0, 0); }),
+        nav('more', t().moreTitle, () => openLive('more'))),
+      day === today ? null : el('button', { class: 'fab', 'aria-label': t().add, onclick: openAdd }, icon('plus', 26))
     ];
   };
 
@@ -3166,6 +3316,8 @@
     const view = welcome ? viewWelcome : EXTRA[tab] ? EXTRA[tab][0] : TABS.find(x => x[0] === tab)[2];
     const main = $('view'), key = welcome ? 'welcome' : tab;
     main.replaceChildren(...view().flat(Infinity).filter(Boolean));
+    document.body.classList.toggle('onetela', key === 'today');
+    liveSync(key === 'today');
     if (key !== shown) {
       if (shown && window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: '/' + key, title: key, event: false });
       shown = key; main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter');

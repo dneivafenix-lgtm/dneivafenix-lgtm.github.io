@@ -12,6 +12,11 @@ window.DiaryConfig = {
   fallbackLanguage: 'en',
   // Marcos do desafio (número de alimentos provados).
   milestones: [10, 25, 50, 75, 100],
+  // O céu que cresce (topo do «Hoje»): uma estrela por alimento novo e um elemento por marco, pela ordem de `things`.
+  // images: para trocar um desenho por uma imagem (peluche/feltro, fundo transparente), pôr aqui o ficheiro, por exemplo
+  // { star: 'img/ceu/estrela.webp', balloon: 'img/ceu/balao.webp' }. Nomes: star, sun, moon, balloon, bird, rainbow, kite, comet.
+  // Sem imagem, fica o desenho simples da app. Ver docs/ceu-imagens-para-o-browser.md.
+  sky: { things: ['balloon', 'bird', 'rainbow', 'kite', 'comet'], images: {} },
   // Prémios dos marcos: certificado para partilhar e, quando os códigos existirem na loja, um código de desconto.
   // Códigos ativos no Shopify desde 21/11 (excluem kits e packs, por margem).
   // Por regra da loja, estes códigos não acumulam com as campanhas.
