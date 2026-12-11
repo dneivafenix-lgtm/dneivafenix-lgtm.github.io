@@ -934,3 +934,28 @@ dialog .card.links{border:0;padding:0}
 /* Sem filas que deslizam de lado: as etiquetas quebram de linha e a tabela do relatório cabe no ecrã. */
 .report table{width:100%;table-layout:auto}
 .report th{overflow-wrap:anywhere}
+
+/* ---------- O céu que cresce ---------- */
+/* Estrelas (uma por alimento novo) e elementos dos marcos, por trás do texto do topo. Desenhos simples; trocam-se por imagens em config.js > sky.images. */
+.skygrow{position:absolute;inset:0;pointer-events:none;z-index:0}
+.sky>:not(.skygrow){position:relative;z-index:1}
+.skyart{display:block;flex:none}
+.skyart svg{display:block;width:100%;height:100%}
+img.skyart{object-fit:contain}
+.skystar{position:absolute;opacity:.8;animation:skytwinkle 4.2s ease-in-out infinite}
+@keyframes skytwinkle{0%,100%{opacity:.8;transform:scale(1)}50%{opacity:.4;transform:scale(.82)}}
+.skyobjs{position:absolute;top:8px;right:12px;display:flex;flex-direction:row-reverse;gap:5px}
+.sky.hasnv .skyobjs{right:94px}
+.skyobjs .skyart{width:24px;height:24px;filter:drop-shadow(0 2px 3px rgba(70,51,43,.14))}
+.sky.skybig{display:block;height:200px;margin:6px 0 12px;padding:0;border-radius:22px}
+.skybig .skyobjs{top:auto;bottom:16px;right:50%;transform:translateX(50%);gap:12px}
+.skybig .skyobjs .skyart{width:46px;height:46px}
+.skybig .skystar{transform-origin:center}
+.skylist{display:grid;gap:8px;margin:12px 0}
+.skyrow{display:flex;align-items:center;gap:12px;color:var(--muted)}
+.skyrow .skyart{width:30px;height:30px;opacity:.35;filter:grayscale(1)}
+.skyrow.on{color:var(--ink)}
+.skyrow.on .skyart{opacity:1;filter:none}
+.skyrow small{font-size:inherit;color:var(--muted)}
+.skylink .skyart{width:22px;height:22px}
+@media (prefers-reduced-motion:reduce){.skystar{animation:none}}

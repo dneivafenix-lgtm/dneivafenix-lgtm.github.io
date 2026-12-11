@@ -1124,3 +1124,21 @@ Object.assign(window.DiaryI18n.fr, {
   syncAskYes: 'Oui, garder dans mon compte',
   syncCardTitle: 'Gardez le journal dans votre compte', syncCardLead: 'Créez un compte pour ne pas perdre le journal si vous changez de téléphone. C’est le compte de la boutique Petit Nuvem, sans mot de passe.',
   syncBackupBtn: 'Garder dans mon compte' });
+
+// O céu que cresce: uma estrela por alimento novo e um elemento por marco.
+Object.assign(window.DiaryI18n.pt, { skyTitle: 'O céu do bebé', skyOf: n => `O céu de ${n}`, skyLead: 'Cada alimento novo acende uma estrela. O céu só cresce: o que já lá está, fica.',
+  skyStarsN: n => n === 1 ? '1 estrela: 1 alimento novo' : `${n} estrelas: ${n} alimentos novos`, skyAt: n => `aos ${n} alimentos`,
+  skyNext: (n, thing) => n === 1 ? `Falta 1 alimento novo para aparecer ${thing}. Sem pressa.` : `Faltam ${n} alimentos novos para aparecer ${thing}. Sem pressa.`,
+  skyThings: { balloon: 'um balão', bird: 'um passarinho', rainbow: 'um arco-íris', kite: 'um papagaio de papel', comet: 'uma estrela cadente' } });
+Object.assign(window.DiaryI18n.en, { skyTitle: 'Baby’s sky', skyOf: n => `${n}’s sky`, skyLead: 'Every new food lights a star. The sky only grows: what is there, stays.',
+  skyStarsN: n => n === 1 ? '1 star: 1 new food' : `${n} stars: ${n} new foods`, skyAt: n => `at ${n} foods`,
+  skyNext: (n, thing) => n === 1 ? `1 more new food and ${thing} arrives. No rush.` : `${n} more new foods and ${thing} arrives. No rush.`,
+  skyThings: { balloon: 'a balloon', bird: 'a little bird', rainbow: 'a rainbow', kite: 'a kite', comet: 'a shooting star' } });
+Object.assign(window.DiaryI18n.es, { skyTitle: 'El cielo del bebé', skyOf: n => `El cielo de ${n}`, skyLead: 'Cada alimento nuevo enciende una estrella. El cielo solo crece: lo que ya está, se queda.',
+  skyStarsN: n => n === 1 ? '1 estrella: 1 alimento nuevo' : `${n} estrellas: ${n} alimentos nuevos`, skyAt: n => `a los ${n} alimentos`,
+  skyNext: (n, thing) => n === 1 ? `Falta 1 alimento nuevo para que llegue ${thing}. Sin prisa.` : `Faltan ${n} alimentos nuevos para que llegue ${thing}. Sin prisa.`,
+  skyThings: { balloon: 'un globo', bird: 'un pajarito', rainbow: 'un arcoíris', kite: 'una cometa', comet: 'una estrella fugaz' } });
+Object.assign(window.DiaryI18n.fr, { skyTitle: 'Le ciel de bébé', skyOf: n => `Le ciel de ${n}`, skyLead: 'Chaque nouvel aliment allume une étoile. Le ciel ne fait que grandir : ce qui y est, y reste.',
+  skyStarsN: n => n === 1 ? '1 étoile : 1 nouvel aliment' : `${n} étoiles : ${n} nouveaux aliments`, skyAt: n => `à ${n} aliments`,
+  skyNext: (n, thing) => n === 1 ? `Encore 1 nouvel aliment et ${thing} arrive. Rien ne presse.` : `Encore ${n} nouveaux aliments et ${thing} arrive. Rien ne presse.`,
+  skyThings: { balloon: 'un ballon', bird: 'un petit oiseau', rainbow: 'un arc-en-ciel', kite: 'un cerf-volant', comet: 'une étoile filante' } });

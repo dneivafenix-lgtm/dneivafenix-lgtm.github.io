@@ -47,6 +47,7 @@
     method: METHODS.includes(b.method) ? b.method : '', premature: !!b.premature, eczema: !!b.eczema, diet: ['veg', 'vegan'].includes(b.diet) ? b.diet : '',
     avoid: (Array.isArray(b.avoid) ? b.avoid : []).filter(a => F.allergens.includes(a)),
     marcos: Array.isArray(b.marcos) ? b.marcos.filter(m => CFG.milestones.includes(m)) : null,
+    sky: Math.max(0, Math.min(999, Math.round(+b.sky || 0))),
     prizes: (Array.isArray(b.prizes) ? b.prizes : []).filter(m => CFG.milestones.includes(m)),
     bought: { week: DATE.test(b.bought?.week) ? b.bought.week : '', lines: (Array.isArray(b.bought?.lines) ? b.bought.lines : []).filter(x => typeof x === 'string').slice(0, 300) }
   });
@@ -2058,6 +2059,68 @@
   // Visual 2.0: topo do «Hoje» sobre o céu. A nuvem e a frase do dia ficam em destaque (só onde a nuvem existe: em português),
   // com o dia num relance (alimentos de hoje, novos, próximo marco) e o registo à mão. Enquanto este topo está à vista,
   // a nuvem do canto esconde-se (classe «skyon» no body), para não haver duas nuvens no ecrã. O registo faz-se nos mosaicos das refeições e no botão redondo.
+  // ---------- O céu que cresce ----------
+  // O céu do topo do «Hoje» ganha uma estrela por cada alimento novo e um elemento por cada marco (balão, passarinho,
+  // arco-íris, papagaio de papel, estrela cadente). É a imagem do caminho já feito: nunca murcha. Por isso conta o máximo
+  // de alimentos diferentes que o bebé já teve (state.baby.sky), mesmo que um registo seja apagado depois.
+  const SKY = CFG.sky || { things: [], images: {} };
+  const SKY_SVG = {
+    star: '<path fill="#e7bd62" d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6-2.6 7.9-2.6-7.9L1.5 12l7.9-2.6z"/>',
+    sun: '<g stroke="#eec067" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></g><circle cx="12" cy="12" r="5.2" fill="#f3cd7c"/>',
+    moon: '<path fill="#f1e2b8" d="M15.5 2.5a9.5 9.5 0 1 0 6 16.2A8 8 0 0 1 15.5 2.5z"/>',
+    balloon: '<path d="M12 16.5c.6 2-1.2 3-.4 5.5" fill="none" stroke="#b9a79b" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="12" cy="9" rx="6.2" ry="7.4" fill="#e7a59d"/><path d="M10.6 16l1.4 1.6 1.4-1.6z" fill="#d98f87"/><ellipse cx="9.6" cy="6.2" rx="1.4" ry="2.2" fill="#f4c9c3"/>',
+    bird: '<path fill="#9fc0e2" d="M3 13c0-4 3.2-6.5 7-6.5 2.2 0 3.6.8 4.6 2l4.9-1.3-2.9 3.6c.2 4-3 6.7-7 6.7-3.6 0-6.6-1.6-6.6-4.5z"/><path fill="#86abd3" d="M7 12.5c1.5-2 4.5-2 6 0-1 2.5-4.5 3-6 0z"/><circle cx="15.2" cy="10.3" r=".9" fill="#46332b"/><path fill="#e7bd62" d="M19.5 7.2l2.5.9-2.4.9z"/>',
+    rainbow: '<g fill="none" stroke-width="2.6" stroke-linecap="round"><path stroke="#e7a59d" d="M2.5 18a9.5 9.5 0 0 1 19 0"/><path stroke="#eec067" d="M5.5 18a6.5 6.5 0 0 1 13 0"/><path stroke="#9fc0e2" d="M8.5 18a3.5 3.5 0 0 1 7 0"/></g>',
+    kite: '<path d="M11 15c-1 2.5 2 3.5 0 7" fill="none" stroke="#b9a79b" stroke-width="1.2" stroke-linecap="round"/><path fill="#a9c7a3" d="M12 1.5l6 7-6.5 7.5L6 8.5z"/><path fill="#8fb489" d="M12 1.5l6 7H6z"/>',
+    comet: '<path d="M2 21L13 10" stroke="#eec067" stroke-width="2.4" stroke-linecap="round" opacity=".55"/><path d="M4 15l6-6M9 20l6-6" stroke="#eec067" stroke-width="1.4" stroke-linecap="round" opacity=".4"/><path fill="#e7bd62" d="M16 2.5l1.7 4.3 4.3 1.7-4.3 1.7L16 14.5l-1.7-4.3L10 8.5l4.3-1.7z"/>'
+  };
+  const skyArt = (name, cls) => {
+    const src = (SKY.images || {})[name];
+    if (src) return el('img', { class: 'skyart ' + (cls || ''), src, alt: '', loading: 'lazy', decoding: 'async', 'data-sky': name });
+    const s = el('span', { class: 'skyart ' + (cls || ''), 'aria-hidden': 'true', 'data-sky': name });
+    s.innerHTML = `<svg viewBox="0 0 24 24">${SKY_SVG[name] || SKY_SVG.star}</svg>`;
+    return s;
+  };
+  // Quantas estrelas tem o céu deste bebé. Chamado em cada desenho do ecrã, para a marca nunca descer.
+  const skyCount = () => {
+    const n = new Set(state.log.map(e => e.food)).size;
+    if (n > (state.baby.sky || 0)) state.baby.sky = n; // fica guardado no próximo save()
+    return state.baby.sky || 0;
+  };
+  const skyThings = n => CFG.milestones.map((m, i) => ({ at: m, name: (SKY.things || [])[i] || 'comet', on: n >= m }));
+  // Posições fixas (sempre as mesmas para a mesma estrela), espalhadas pelo céu.
+  const skySpot = i => { const r = k => { const x = Math.sin((i + 1) * k) * 43758.5453; return x - Math.floor(x); }; 
+    const y = 4 + r(78.233) * 90; let x = 3 + r(12.9898) * 94;
+    if (y < 50 && x < 52) x = 52 + x * .85; // o canto de cima à esquerda fica livre para o título
+    return { x, y, s: 6 + Math.round(r(39.425) * 5), d: (r(5.13) * 4).toFixed(1) }; };
+  const skyStars = (n, max, k = 1) => Array.from({ length: Math.min(n, max) }, (_, i) => {
+    const p = skySpot(i), st = skyArt('star', 'skystar');
+    st.style.cssText = `left:${p.x.toFixed(1)}%;top:${p.y.toFixed(1)}%;width:${Math.round(p.s * k)}px;height:${Math.round(p.s * k)}px;animation-delay:-${p.d}s`;
+    return st;
+  });
+  const skyLayer = full => {
+    const n = skyCount(), things = skyThings(n).filter(x => x.on);
+    if (!n) return null;
+    return el('div', { class: 'skygrow', 'aria-hidden': 'true', 'data-stars': String(n) }, skyStars(n, 60),
+      full ? el('div', { class: 'skyobjs' }, skyArt(nightNow() ? 'moon' : 'sun'), things.map(x => skyArt(x.name))) : null);
+  };
+  // Folha «O céu de …»: o céu em grande e o que já lá está (e o que vem a seguir, sem pressa).
+  const openSky = () => {
+    const n = skyCount(), things = skyThings(n), next = things.find(x => !x.on), name = state.baby.name;
+    openSheet(sheetHead('', name ? t().skyOf(name) : t().skyTitle),
+      el('div', { class: 'sky skybig' }, el('div', { class: 'skygrow', 'aria-hidden': 'true' }, skyStars(n, 120, 1.5),
+        el('div', { class: 'skyobjs' }, skyArt(nightNow() ? 'moon' : 'sun'), things.filter(x => x.on).map(x => skyArt(x.name))))),
+      el('p', { class: 'muted' }, t().skyLead),
+      el('div', { class: 'skylist' },
+        el('div', { class: 'skyrow on' }, skyArt('star'), el('span', {}, t().skyStarsN(n))),
+        things.map(x => el('div', { class: 'skyrow' + (x.on ? ' on' : '') }, skyArt(x.name), el('span', {}, t().skyThings[x.name], el('small', {}, x.on ? ' ✓' : ' · ' + t().skyAt(x.at)))))),
+      next ? el('p', { class: 'info' }, t().skyNext(next.at - n, t().skyThings[next.name])) : null);
+  };
+  const skyRow = () => {
+    const n = skyCount(); if (!n) return null;
+    return el('button', { class: 'rowlink skylink', onclick: openSky }, skyArt('star'),
+      el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, state.baby.name ? t().skyOf(state.baby.name) : t().skyTitle), el('span', { class: 'muted' }, t().skyStarsN(n))), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
+  };
   const skyHero = (hello, { foods, fresh, isToday, back, add }) => {
     const on = nuvemOn() && state.onboarded && isToday;
     const dayNum = Math.floor(parse(todayIso()).getTime() / 864e5);
@@ -2068,6 +2131,7 @@
       nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => openStage() }, art);
     }
     const hero = el('section', { class: 'sky' + (on ? ' hasnv' : '') + (isToday ? '' : ' past') },
+      skyLayer(isToday),
       el('div', { class: 'skytop' }, hello, nv),
       on ? el('p', { class: 'skysay' }, NV.pick(NV.PHRASES.daily, dayNum)) : null,
       el('div', { class: 'glance' },
@@ -2665,6 +2729,7 @@
         // Clube das mães (parceria): uma linha, com a ligação.
         partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener' }, icon('heart', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
+        skyRow(),
         inviteRow('hoje'));
 
     todaySheets = {
