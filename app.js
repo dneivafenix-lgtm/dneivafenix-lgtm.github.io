@@ -2409,7 +2409,7 @@
   // caderno no ecrã grande da nuvem e nas Definições. Depois de qualquer mudança, as últimas trocas do modo IA
   // (pn-nuvem-chat) também se apagam, para nada do que foi esquecido voltar por lá.
   const CD_FEEL = { tired: 'Estavas cansada.', work: 'Tinhas muito trabalho.', sad: 'Estavas em baixo.', lonely: 'Sentias-te sozinha.',
-    guilt: 'Sentias culpa.', anxious: 'Estavas ansiosa.', proud: 'Estavas orgulhosa.', ok: 'Estavas bem.', help: 'Foi um momento muito difícil.',
+    guilt: 'Sentias culpa.', anxious: 'Estavas ansiosa.', proud: 'Estavas orgulhosa.', ok: 'Estavas bem.',
     refusal: 'Contaste-me que o bebé não quis comer.' };
   const openCaderno = onChange => {
     const PH = NV.PHRASES.caderno, today = todayIso();
@@ -2459,8 +2459,8 @@
           changed(n ? PH.fixed : PH.forgot, 'happy');
         })),
         name ? forgetBtn(t().nvCdName, () => { store(x => { delete x.name; }); changed(PH.forgot, 'care'); }) : null);
-      // Como andaste
-      const moodLis = moods.map(([d, v]) => row(CD_FEEL[v] || t().nvCdTalkedDay, dayName(d),
+      // Como andaste (os dias de um pedido de ajuda não aparecem: não se volta a pôr à frente da mãe o pior momento; «Esquecer tudo» apaga-os)
+      const moodLis = moods.filter(([, v]) => v !== 'help').map(([d, v]) => row(CD_FEEL[v] || t().nvCdTalkedDay, dayName(d),
         forgetBtn(dayName(d), () => { store(x => { if (x.moods) delete x.moods[d]; }); changed(PH.forgot, 'care'); })));
       // O que o bebé recusou (fica no diário; só deixa de falar disso)
       const foodLis = refusals(m).map(e => row(fname(F.byId.get(e.food)), [dayName(e.date), state.baby.name].filter(Boolean).join(' · '),

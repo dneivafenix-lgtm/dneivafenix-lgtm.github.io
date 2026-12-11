@@ -56,10 +56,13 @@ module.exports = async ({ browser, base }) => {
   await p.context().close();
 
   // 2. Nas Definições: esquecer o cansaço e a recusa → a nuvem já não fala disso; o diário fica igual.
-  ({ st, init } = seed());
+  ({ st, init } = seed({ moods: { [ago(1)]: 'tired', [ago(3)]: 'proud', [ago(4)]: 'help' } }));
   p = await open(browser, base, { st, init });
   await fromSettings(p);
-  ok(/O caderno da nuvem/.test(await p.locator('#sheetBody').innerText()), 'abre-se nas Definições');
+  const cd = await p.locator('#sheetBody').innerText();
+  ok(/O caderno da nuvem/.test(cd), 'abre-se nas Definições');
+  ok(!/muito difícil/.test(cd) && /Estavas orgulhosa/.test(cd) && (await me(p)).moods[ago(4)] === 'help',
+    'o dia de um pedido de ajuda não aparece no caderno (continua guardado até «Esquecer tudo»)');
   await rowBtn(p, 'Estavas cansada', 'Esquecer').click(); await p.waitForTimeout(200);
   await rowBtn(p, 'Abacate', 'Esquecer').click(); await p.waitForTimeout(200);
   let m = await me(p);
