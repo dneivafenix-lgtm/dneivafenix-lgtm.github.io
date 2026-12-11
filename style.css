@@ -669,7 +669,7 @@ dialog .points{margin-top:8px}
 .nvimg{display:block;width:100%;height:auto}
 .nvface{position:absolute;left:15.99%;top:29.09%;width:63.5%;height:auto;opacity:0;transform:translate(var(--ex,0),var(--ey,0));transition:opacity .12s ease,transform .3s ease-out}
 /* caras por estado: sem cara por cima = olhos fechados (a dormir) */
-.nvchar:not([data-mood]) .f-open,.nvchar[data-mood=idle] .f-open{opacity:1;animation:nvblink 4.6s infinite}
+.nvchar:not([data-mood]) .f-open,.nvchar[data-mood=idle] .f-open{opacity:1}
 .nvchar[data-mood=happy] .f-happy,.nvchar[data-mood=listen] .f-listen,.nvchar[data-mood=think] .f-listen,.nvchar[data-mood=care] .f-care{opacity:1}
 .nvchar[data-mood=talk] .f-open{opacity:1}
 .nvchar[data-mood=talk] .f-talk{opacity:1;transition:none;animation:nvmouth .34s steps(1) infinite}
@@ -959,3 +959,15 @@ dialog .card.links{border:0;padding:0}
 .ciopts button:active{transform:scale(.96)}
 .skysay:not(.skyask) p{margin:0}
 @media (prefers-reduced-motion:reduce){.ciopts button{transition:none}.ciopts button:active{transform:none}}
+
+/* ---------- Movimento vivo (molas em app.js: nvTick) ---------- */
+/* Com as molas ligadas, o transform da nuvem vem do JavaScript (posição, inclinação, achatar) e os olhos seguem sem transição do CSS. */
+.nvchar.live{transform-origin:50% 85%;transition:none;will-change:transform}
+.nvchar.live .nvface{transition:opacity .12s ease}
+/* Pestanejar (ritmo variado, dado pelo JavaScript): a cara de olhos abertos some-se por um instante e vê-se o corpo de olhos fechados. */
+.nvchar.blink:not([data-mood]) .f-open,.nvchar.blink[data-mood=idle] .f-open{opacity:0;transition:none}
+/* A falar com gravação: a boca abre e fecha com o volume da voz (--mouth), em vez de um ritmo fixo. */
+.nvchar.env[data-mood=talk] .f-talk{animation:none;opacity:var(--mouth,0);transition:opacity .05s linear}
+.nvchar.env[data-mood=talk]:not([data-tone=care]) .nvbody{animation:none}
+.nvbig{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.nvbig *{-webkit-user-drag:none}
