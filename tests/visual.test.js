@@ -37,8 +37,11 @@ module.exports = async ({ browser, base }) => {
   await m.context().close();
 
   // «Hoje» numa só tela: cabe sem deslizar no iPhone 13 (Safari e ecrã inteiro) e no iPhone SE, com e sem registos de hoje,
-  // nos 4 idiomas, com a frase mais comprida da nuvem e com dois bebés.
+  // nos 4 idiomas, com a pergunta do dia ou a frase mais comprida da nuvem, e com dois bebés.
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+  const yesterday = new Date(Date.now() - 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+  const NOON = `{ const D = Date, off = new D().setHours(12, 0, 0, 0) - D.now();
+    window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off); } static now() { return D.now() + off; } }; }`;
   const withToday = (extra, n) => {
     const st = state(extra, 9);
     ['carrot', 'banana', 'oats', 'pear', 'broccoli'].slice(0, n).forEach((f, i) => st.babies[0].log.push({ id: 't' + i, food: f, date: today, like: 1,
@@ -47,14 +50,17 @@ module.exports = async ({ browser, base }) => {
   };
   const fits = async q => q.evaluate(() => {
     const s = document.querySelector('.skysay');
-    if (s) s.textContent = 'Mesmo nos dias em que te sentes em baixo, o teu bebé tem em ti o sítio mais seguro do mundo.';
+    if (s && !s.classList.contains('skyask')) s.textContent = 'Mesmo nos dias em que te sentes em baixo, o teu bebé tem em ti o sítio mais seguro do mundo.';
     const e = document.scrollingElement;
     return { tall: e.scrollHeight - e.clientHeight, wide: document.documentElement.scrollWidth - innerWidth };
   });
   for (const [w, h] of [[390, 844], [390, 664], [375, 667]]) for (const lang of ['pt', 'en', 'es', 'fr']) for (const n of [0, 5]) {
     const st = withToday({ lang }, n);
     if (n) st.babies.push(Object.assign(JSON.parse(JSON.stringify(st.babies[0])), { id: 'b2', name: 'Maria Leonor' }));
-    const q = await open(browser, base, { st, wait: 700, ctx: { viewport: { width: w, height: h } } });
+    // Em português: sem registos fica a pergunta do dia (com a lembrança de ontem, que é a mais comprida); com registos, a frase do dia.
+    const me = n ? { checkin: today } : { checkin: yesterday, days: [yesterday], moods: { [yesterday]: 'sad' } };
+    const q = await open(browser, base, { st, wait: 700, init: NOON + `localStorage.setItem('pn-nuvem-me', '${JSON.stringify(me)}');`, ctx: { viewport: { width: w, height: h } } });
+    if (lang === 'pt') ok(await q.locator('.skyask').count() === (n ? 0 : 1), n ? 'pt com a frase do dia' : 'pt com a pergunta do dia');
     const r = await fits(q);
     ok(r.tall <= 0 && r.wide <= 0 && !q.errs.length, `«Hoje» sem deslizar a ${w}×${h}, ${lang}, ${n ? 'com registos de hoje e dois bebés' : 'sem registos de hoje'}` + (r.tall > 0 ? ` (sobram ${r.tall} px)` : '') + q.errs.join(' | '));
     await q.context().close();
