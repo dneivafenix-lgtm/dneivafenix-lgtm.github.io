@@ -132,11 +132,80 @@ module.exports = async ({ browser, base }) => {
   await q.locator('#sheet .islelink').click(); await q.waitForTimeout(600);
   ok(await q.locator('#sheet .isle').count() === 1, '«Mais» tem a linha da ilha, que a abre');
   await q.context().close();
-  for (const [w, h] of [[375, 667], [390, 664]]) for (const lang of ['pt', 'en', 'es', 'fr']) {
+  for (const [w, h] of [[375, 667], [390, 664], [390, 844]]) for (const lang of ['pt', 'en', 'es', 'fr']) {
     q = await open(browser, base, { st: isleState(ALL, { lang }), wait: 700, ctx: { viewport: { width: w, height: h } } });
     const r = await q.evaluate(() => ({ tall: document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight, wide: document.documentElement.scrollWidth - innerWidth,
-      btn: !!document.querySelector('.sky .islebtn') }));
+      btn: !!document.querySelector('.sky .islebtn'), line: document.body.classList.contains('isleline') || !document.getElementById('isleInline').hidden,
+      big: performance.getEntriesByType('resource').some(x => /ilha\/ilha\.webp/.test(x.name)), nv: !!(document.querySelector('.skynv') || {}).offsetParent }));
     ok(r.btn && r.tall <= 0 && r.wide <= 0, `«Hoje» com a ilha sem deslizar a ${w}×${h}, ${lang}` + (r.tall > 0 ? ` (sobram ${r.tall} px)` : ''));
+    ok(!r.line && !r.big && r.nv === (lang === 'pt'), `${w}×${h}, ${lang}: sem espaço não há ilha em linha nem imagens grandes, e a nuvem fica no topo ${JSON.stringify(r)}`);
     await q.context().close();
   }
+
+  // A ilha em linha (ecrãs grandes): com espaço por baixo dos botões, a cena viva ocupa-o sem criar scroll; a nuvem passa do topo para a ilha
+  // (nunca há duas); tocar na ilha abre a folha e, em português, tocar na nuvem abre a conversa; o ciclo pára quando não está à vista.
+  const inl = q => q.evaluate(() => {
+    const box = document.getElementById('isleInline'), s = box && box.querySelector('.isle'), se = document.scrollingElement;
+    const b = box && box.getBoundingClientRect(), r = s && s.getBoundingClientRect();
+    const shown = [...document.querySelectorAll('.nvchar')].filter(e => e.getClientRects().length && !e.closest('dialog') && getComputedStyle(e.closest('.nvdock') || e).opacity !== '0').length;
+    return { on: !!box && !box.hidden && document.body.classList.contains('isleline'), h: b ? Math.round(b.height) : 0, loop: s ? s.dataset.loop : '',
+      inside: !!r && r.left >= b.left - 1 && r.right <= b.right + 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1,
+      tall: se.scrollHeight - se.clientHeight, wide: document.documentElement.scrollWidth - innerWidth, nuvens: shown,
+      top: !!(document.querySelector('.skynv') || {}).offsetParent, mini: !!(document.querySelector('.glance .islebtn') || {}).offsetParent,
+      talk: !!(box && box.querySelector('button.islenv')), horta: box ? box.querySelectorAll('.islething:not(.marco)').length : 0,
+      empty: !!(box && box.querySelector('.isleinlempty')), nulls: box ? [...box.childNodes].filter(x => x.nodeType === 3).length : 0 };
+  });
+  for (const [w, h, lang, dark] of [[1024, 1366, 'pt'], [1366, 1024, 'en', 1], [1000, 1150, 'pt', 1]]) {
+    q = await open(browser, base, { st: isleState(MEIO, { lang }), ctx: { viewport: { width: w, height: h }, ...(dark ? { colorScheme: 'dark' } : {}) } });
+    v = await inl(q);
+    ok(v.on && v.h >= 170 && v.inside && v.tall <= 0 && v.wide <= 0 && v.horta === 15 && !v.nulls, `em linha ${w}×${h}, ${lang}: a ilha ocupa o espaço que sobra sem criar scroll ${JSON.stringify(v)}`);
+    ok(v.nuvens === 1 && !v.top && !v.mini && v.talk === (lang === 'pt'), `em linha ${w}×${h}, ${lang}: uma só nuvem (a da ilha), sem a do topo nem a ilha pequenina`);
+    ok(v.loop === 'on', `em linha ${w}×${h}: a ilha está viva`);
+    ok(!q.errs.length, `em linha ${w}×${h}: sem erros ` + q.errs.join(' | '));
+    await q.context().close();
+  }
+  q = await open(browser, base, { st: isleState(MEIO), ctx: { viewport: { width: 1024, height: 1366 } } });
+  await q.locator('#isleInline .isleopen').dispatchEvent('click'); await q.waitForTimeout(700);
+  ok(await q.locator('#sheet .isle').count() === 1 && (await inl(q)).loop === 'paused', 'em linha: tocar na ilha abre a folha e a do «Hoje» fica em pausa');
+  await q.locator('#sheet .sheethead .x').click(); await q.waitForTimeout(700);
+  ok((await inl(q)).loop === 'on', 'em linha: ao fechar a folha volta a mexer');
+  await q.locator('#isleInline .islenv').dispatchEvent('click'); await q.waitForTimeout(900);
+  v = await inl(q);
+  ok(await q.locator('dialog.nvstage[open]').count() === 1 && v.loop === 'paused' && !(await sheet(q)), 'em linha: tocar na nuvem da ilha abre a conversa (e não a folha); a ilha fica em pausa');
+  await q.evaluate(() => document.querySelector('dialog.nvstage').close()); await q.waitForTimeout(900);
+  ok((await inl(q)).loop === 'on', 'em linha: fechada a conversa, volta a mexer');
+  await q.evaluate(() => { document.getElementById('isleInline').style.transform = 'translateY(4000px)'; }); await q.waitForTimeout(500);
+  ok((await inl(q)).loop === 'paused', 'em linha: fora do ecrã fica em pausa');
+  await q.evaluate(() => { document.getElementById('isleInline').style.transform = ''; }); await q.waitForTimeout(500);
+  ok((await inl(q)).loop === 'on', 'em linha: de volta ao ecrã, volta a mexer');
+  await q.locator('.tabs button').nth(1).click(); await q.waitForTimeout(500);
+  ok(await q.evaluate(() => !document.getElementById('isleInline') && !document.body.classList.contains('isleline') && !document.querySelector('.isleinline')), 'em linha: noutro separador a ilha sai e o ciclo pára');
+  await q.locator('.tabs button').first().click(); await q.waitForTimeout(600);
+  ok((await inl(q)).on, 'em linha: de volta ao «Hoje», a ilha volta');
+  // Registar uma refeição: a nuvem da ilha fica contente e dá um salto (como fazia a do topo), depois de a folha fechar.
+  await q.locator('.skyadd').click(); await q.waitForTimeout(500);
+  await q.locator('#sheet .addopt').first().click(); await q.waitForTimeout(500);
+  await q.locator('#sheet .addopt').nth(1).click(); await q.waitForTimeout(500);
+  await q.locator('#sheet .pickrow').first().click(); await q.waitForTimeout(200);
+  await q.locator('#sheet .primary').click(); await q.waitForTimeout(700);
+  ok(await q.evaluate(() => { const c = document.querySelector('#isleInline .nvchar'); return c.dataset.mood === 'happy' && /g-hop/.test(c.querySelector('.nvgest').className) && document.querySelectorAll('.nvchar').length >= 1; }),
+    'em linha: ao registar uma refeição, a nuvem da ilha salta de alegria');
+  ok((await inl(q)).nuvens === 1, 'em linha: depois do registo continua a haver uma só nuvem');
+  await q.setViewportSize({ width: 390, height: 664 }); await q.waitForTimeout(600);
+  v = await inl(q);
+  ok(!v.on && v.top && v.tall <= 0, 'em linha: ao encolher a janela a ilha sai e a nuvem volta ao topo ' + JSON.stringify(v));
+  ok(!q.errs.length, 'em linha: sem erros ' + q.errs.join(' | '));
+  await q.context().close();
+  // Primeira vez: a nuvem apresenta-se a partir da ilha (a conversa cresce de onde ela mora).
+  q = await open(browser, base, { st: isleState(MEIO), nuvemIntro: true, wait: 2200, ctx: { viewport: { width: 1024, height: 1366 } } });
+  v = await q.evaluate(() => { const s = document.querySelector('dialog.nvstage[open]'), n = document.querySelector('#isleInline .islenv').getBoundingClientRect();
+    const o = s ? s.style.getPropertyValue('--nvo').split(' ').map(parseFloat) : []; return { open: !!s, near: o.length === 2 && Math.abs(o[0] - (n.left + n.width / 2)) < 2 && Math.abs(o[1] - (n.top + n.height / 2)) < 2 }; });
+  ok(v.open && v.near, 'em linha: na primeira vez a nuvem apresenta-se a partir da ilha ' + JSON.stringify(v));
+  await q.context().close();
+  // Ainda sem alimentos: a ilha vazia, com a nuvem e uma frase; com «reduzir movimento», parada.
+  q = await open(browser, base, { st: isleState([]), ctx: { viewport: { width: 1024, height: 1366 }, reducedMotion: 'reduce' } });
+  v = await inl(q);
+  ok(v.on && v.empty && !v.horta && v.nuvens === 1 && v.tall <= 0, 'em linha: sem alimentos, a ilha vazia com «A ilha cresce com cada alimento novo» ' + JSON.stringify(v));
+  ok(await q.evaluate(() => !document.querySelector('#isleInline .isle').getAnimations({ subtree: true }).length && !document.querySelector('#isleInline .isle').dataset.loop), 'em linha: com «reduzir movimento» fica parada');
+  await q.context().close();
 };

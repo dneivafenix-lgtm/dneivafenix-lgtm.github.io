@@ -1010,4 +1010,21 @@ dialog .card.links{border:0;padding:0}
 .isleshoot{position:absolute;width:3.6%;transform-origin:50% 50%}
 .isleshoot img{position:relative;width:100%;height:auto}
 .isleshoot::before{content:'';position:absolute;left:55%;top:42%;width:520%;height:16%;border-radius:999px;background:linear-gradient(to right,rgba(255,231,170,.9),rgba(255,231,170,0))}
+/* A ilha em linha (ecrãs grandes): o espaço que sobra no «Hoje». Tocar abre a folha; em português, tocar na nuvem abre a conversa. */
+.isleinline{position:relative;flex:none;border-radius:26px;overflow:hidden;box-shadow:var(--shadow);
+  background:linear-gradient(to bottom,var(--veil),var(--veil-soft)),var(--sky) 50% 30%/cover no-repeat,var(--card)}
+.isleinline:not([hidden]){display:flex;align-items:center;justify-content:center}
+.isleinline.night{background:linear-gradient(to bottom,rgba(52,56,92,.78),rgba(92,86,120,.5) 55%,var(--veil-soft)),var(--sky) 50% 30%/cover no-repeat,#3b3550}
+.isleopen{position:absolute;inset:0;z-index:0;width:100%;padding:0;border:0;background:none;border-radius:inherit;-webkit-tap-highlight-color:transparent}
+.isleinline .isle{position:relative;z-index:1;flex:none;margin:0;max-width:none;aspect-ratio:auto;border-radius:0;background:none;overflow:visible;pointer-events:none}
+.isleinline .isledeep{z-index:0}
+.isleinline.paused *{animation-play-state:paused!important}
+.isleinltitle{position:absolute;z-index:2;left:20px;bottom:14px;margin:0;font-family:var(--title);font-size:20px;line-height:1.2;color:var(--ink);pointer-events:none}
+.isleinline.night .isleinltitle{color:#f4ecdf}
+.isleinlempty{position:absolute;z-index:2;right:20px;top:16px;max-width:min(60%,300px);margin:0;text-align:right;font-size:15px;color:var(--body);pointer-events:none}
+.isleinline.night .isleinlempty{color:#efe6da}
+/* Com a ilha em linha à vista, a nuvem mora só lá: sai do topo e do canto, e a ilha pequenina do relance também sai. */
+body.isleline .skynv,body.isleline .glance .islebtn{display:none}
+body.isleline .nvdock{opacity:0;pointer-events:none}
+body.isleline .nvpeek{display:none}
 @media (prefers-reduced-motion:reduce){.isle *,.islebtn img,.islebtn.new::after{animation:none!important}}
