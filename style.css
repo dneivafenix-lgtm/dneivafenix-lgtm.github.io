@@ -735,6 +735,13 @@ body.bare .nvdock{display:none}
 .nvleft{display:flex;gap:8px}
 .nvai{font-size:13px;font-weight:800;letter-spacing:.02em}
 .nvainote{min-height:18px;margin:0;text-align:center;max-width:420px}
+.nvtimes{margin:0;text-align:center;max-width:420px;font-size:11px;opacity:.75;font-variant-numeric:tabular-nums}
+.nvtimes:empty{display:none}
+.nvmem li{padding-top:10px;gap:4px}
+.nvmemh{margin:18px 0 0}
+.nvmem .nvitemhead{align-items:flex-start}
+.nvmem .nvitemhead b{font-size:inherit}
+.nvmem .nvitemhead span{font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .nvpanel input[type=password]{min-height:48px;border-radius:14px;border:1px solid var(--edge);padding:0 14px;font:inherit;font-size:16px;background:var(--card);color:var(--ink)}
 .nvscene{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:0}
 .nvsay{position:relative;max-width:min(420px,100%);padding:14px 18px;border-radius:22px;background:var(--card);box-shadow:var(--shadow);font-size:17px;line-height:1.45;color:var(--ink)}

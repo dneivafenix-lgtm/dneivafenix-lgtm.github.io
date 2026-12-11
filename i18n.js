@@ -958,9 +958,12 @@ Object.assign(window.DiaryI18n.pt, {
   nvAiTitle: 'Nuvem com IA (teste)', nvAiKey: 'Chave da API do Claude', nvAiSave: 'Guardar chave', nvAiRemove: 'Desligar a IA e apagar a chave', nvAiForget: 'Apagar a memória da nuvem',
   nvAiOn: 'A IA está ligada neste telemóvel: a nuvem responde com o Claude.', nvAiOff: 'A IA está desligada: a nuvem responde com as frases feitas. Cola uma chave da API do Claude para a ligar.',
   nvAiKeyBad: 'Essa chave não parece certa. Começa por sk-ant-.', nvAiSaved: 'IA ligada', nvAiRemoved: 'IA desligada', nvAiForgot: 'Memória apagada',
-  nvAiPrivacy: 'Só para teste. A chave fica guardada apenas neste telemóvel. Com a IA ligada, o que dizes à nuvem e o resumo do dia do bebé são enviados à Anthropic (Claude) para ela responder, e cada resposta gasta crédito da tua conta da API.',
+  nvAiPrivacy: 'Só para teste. A chave fica guardada apenas neste telemóvel. Com a IA ligada, o que dizes à nuvem, o que ela se lembra de ti e o resumo do dia do bebé são enviados à Anthropic (Claude) para ela responder, e cada resposta gasta crédito da tua conta da API.',
   nvAiFail: m => `Respondi sem IA: ${m}`, nvAiBadKey: 'a chave não é válida.', nvAiLimit: 'limite de pedidos ou conta sem crédito.', nvAiBusy: 'o Claude está ocupado, tenta daqui a pouco.',
-  nvAiRefused: 'o pedido não foi aceite.', nvAiOffline: 'sem ligação à IA.'
+  nvAiRefused: 'o pedido não foi aceite.', nvAiOffline: 'sem ligação à IA.',
+  nvMemTitle: 'O que a nuvem sabe de mim', nvMemLead: 'Fica só neste telemóvel. Toca no ✕ para a nuvem esquecer uma coisa.', nvMemProfile: 'O que é estável',
+  nvMemNotes: 'Notas das conversas', nvMemEmpty: 'Ainda nada.', nvMemDel: 'Esquecer', nvMemClear: 'Esquecer tudo',
+  nvTimesAvg: (n, sent, end) => `${n === 1 ? 'Última resposta' : `Média das últimas ${n} respostas`}: 1.ª frase ${sent}, fim ${end}.`
 });
 
 // «Hoje» numa só tela: títulos das folhas e dos botões.
