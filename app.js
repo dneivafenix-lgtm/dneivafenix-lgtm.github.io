@@ -2081,6 +2081,71 @@
   const isleFresh = () => { const { order, n } = isleGrow(), v = state.baby.ilhaVista; return order.length > v.g || CFG.milestones.some(m => m <= n && m > v.n); };
   const isleTitle = () => state.baby.name ? t().isleOf(state.baby.name) : t().isleTitle;
   const upFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
+  // A ilha viva (como o planeta do Tolan): quase tudo é CSS (a ilha flutua, nuvens passam, a horta balança ao vento, o baloiço,
+  // o papagaio, o balão e o passarinho mexem-se, as estrelas cintilam a ritmos diferentes, o sol roda devagar). Este ciclo só faz
+  // o que precisa de JS: a entrada da ilha, a nuvem que acena e às vezes vai até uma planta, as rajadas de vento, as estrelas
+  // cadentes à noite e o parallax ao inclinar o telemóvel (só se o telemóvel já der a orientação; aqui não se pede autorização).
+  // Um só requestAnimationFrame, que pára quando a folha fecha e espera quando o separador fica escondido. Só transform e opacity.
+  // Com «reduzir movimento» nada disto liga.
+  let isleStop = null;
+  const isleLive = (scene, { art, nv, horta, night }) => {
+    if (isleStop) isleStop();
+    if (CALM || !scene.animate) return;
+    const near = scene.querySelector('.islenear'), far = scene.querySelector('.islefar'), box = scene.querySelector('.islebox');
+    const layers = [...scene.querySelectorAll('.islelayer')].map(x => [x, +x.dataset.depth]);
+    near.animate([{ transform: 'translateY(16%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 90, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    setTimeout(() => { if (night || !nv.isConnected) return; nvGesture(art, 'wiggle'); setMood(art, 'happy', 1500); }, 560); // a nuvem acena
+    const rnd = (a, b) => a + Math.random() * (b - a), t0 = performance.now();
+    const due = { gust: t0 + rnd(3500, 6500), wander: night ? Infinity : t0 + rnd(5000, 8000), shoot: night ? t0 + rnd(1800, 4000) : Infinity, calm: 0 };
+    let raf = 0, px = 0, py = 0, tx = 0, ty = 0, base = null, walking = false;
+    const clamp = v => Math.max(-1, Math.min(1, v));
+    const orient = e => { if (e.gamma == null) return; if (!base) base = [e.gamma, e.beta]; tx = clamp((e.gamma - base[0]) / 18); ty = clamp((e.beta - base[1]) / 18); };
+    // A nuvem vai até uma planta ao lado, inclina-se para ela (como quem cuida da horta) e volta.
+    const wander = () => {
+      const pick = horta.filter(h => Math.abs(h.uv[1] - ISLE.NUVEM[1]) < .6 && Math.abs(h.uv[0] - ISLE.NUVEM[0]) > .28);
+      if (!pick.length || walking) return;
+      const h = pick[Math.floor(Math.random() * pick.length)], W = box.clientWidth, H = box.clientHeight, L = ISLE.LAWN;
+      const side = Math.sign(h.uv[0] - ISLE.NUVEM[0]), gap = (ISLE.NUVEM[2] * .42 + h.uv[2] * .3) * W;
+      const dx = Math.max(-.3 * W, Math.min(.3 * W, (h.uv[0] - ISLE.NUVEM[0]) * L.rx * W - side * gap)), dy = (h.uv[1] - ISLE.NUVEM[1]) * L.ry * H * .6;
+      const at = (f, r, lift = 0) => `translate(${(dx * f).toFixed(1)}px,${(dy * f - lift).toFixed(1)}px) rotate(${r}deg)`;
+      const z = nv.style.zIndex; if (h.uv[1] > ISLE.NUVEM[1]) nv.style.zIndex = +h.style.zIndex - 1;
+      walking = true;
+      const a = nv.animate([{ transform: 'none' }, { transform: at(.33, side * 3, 5), offset: .08 }, { transform: at(.66, side * 2, 0), offset: .15 }, { transform: at(1, side * 2, 4), offset: .22 },
+        { transform: at(1, side * 8), offset: .32 }, { transform: at(1, side * 8), offset: .58 }, { transform: at(1, 0), offset: .66 },
+        { transform: at(.5, -side * 3, 5), offset: .8 }, { transform: 'none' }], { duration: 8200, easing: 'ease-in-out' });
+      setTimeout(() => { if (!nv.isConnected) return; setMood(art, 'care', 2000); h.firstChild.animate([{ transform: 'none' }, { transform: `rotate(${-side * 6}deg)`, offset: .3 }, { transform: `rotate(${side * 3}deg)`, offset: .6 }, { transform: 'none' }], { duration: 1100, easing: 'ease-in-out' }); }, 8200 * .34);
+      a.finished.catch(() => {}).then(() => { walking = false; nv.style.zIndex = z; });
+    };
+    // Estrela cadente pequena, à noite.
+    const shoot = () => {
+      const s = el('span', { class: 'isleshoot', 'aria-hidden': 'true', style: `left:${rnd(40, 88).toFixed(1)}%;top:${rnd(4, 26).toFixed(1)}%` }, el('img', { src: 'img/ceu/estrela.webp', alt: '' }));
+      far.append(s);
+      s.animate([{ transform: 'translate(0,0) rotate(-24deg)', opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .7 }, { transform: 'translate(-150px,66px) rotate(-24deg)', opacity: 0 }],
+        { duration: 1300, easing: 'cubic-bezier(.4,0,.8,.6)' }).finished.catch(() => {}).then(() => s.remove());
+    };
+    const tick = now => {
+      if (!scene.isConnected || !sheetShown()) return stop();
+      if (now > due.gust) { scene.classList.add('gust'); due.calm = now + 4600; due.gust = now + rnd(11000, 19000); }
+      if (due.calm && now > due.calm) { scene.classList.remove('gust'); due.calm = 0; }
+      if (now > due.wander) { wander(); due.wander = now + rnd(14000, 22000); }
+      if (now > due.shoot) { shoot(); due.shoot = now + rnd(6000, 13000); }
+      px += (tx - px) * .08; py += (ty - py) * .08;
+      // Parallax: só escreve enquanto as camadas ainda não chegaram ao sítio (com o telemóvel parado, não faz nada).
+      if (Math.abs(tx - px) + Math.abs(ty - py) > .001) for (const [x, d] of layers) x.style.transform = `translate3d(${(px * d).toFixed(2)}px,${(py * d * .6).toFixed(2)}px,0)`;
+      raf = requestAnimationFrame(tick);
+    };
+    const vis = () => {
+      if (document.hidden) { cancelAnimationFrame(raf); raf = 0; scene.dataset.loop = 'paused'; }
+      else if (!raf && scene.isConnected) { raf = requestAnimationFrame(tick); scene.dataset.loop = 'on'; }
+    };
+    const stop = () => {
+      cancelAnimationFrame(raf); raf = 0; scene.dataset.loop = 'off';
+      removeEventListener('deviceorientation', orient); document.removeEventListener('visibilitychange', vis);
+      if (isleStop === stop) isleStop = null;
+    };
+    addEventListener('deviceorientation', orient); document.addEventListener('visibilitychange', vis);
+    isleStop = stop; scene.dataset.loop = 'on'; raf = requestAnimationFrame(tick);
+  };
   const openIsle = () => {
     const { order, foods, n } = isleGrow(), b = state.baby, was = { ...b.ilhaVista }, night = nightNow(), L = ISLE.LAWN, D = ISLE.DIM;
     b.ilhaVista = { g: order.length, n }; save();
@@ -2091,17 +2156,24 @@
       let w = exact ? s : s * .9 * Math.sqrt(iw / ih), h = w * ih / iw;
       if (!exact && Math.max(w, h) > s * 1.25) { const k = s * 1.25 / Math.max(w, h); w *= k; h *= k; }
       const fx = L.cx + u * L.rx, fy = L.cy + v * L.ry;
-      return `left:${((fx - w / 2) * 100).toFixed(2)}%;top:${((fy - h * .93 / AR) * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;z-index:${Math.round(fy * 100) + 50}`;
+      // --wd: atraso do vento (da esquerda para a direita, como uma onda que atravessa a horta).
+      return `left:${((fx - w / 2) * 100).toFixed(2)}%;top:${((fy - h * .93 / AR) * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;z-index:${Math.round(fy * 100) + 50};--wd:${(fx * 2.4).toFixed(2)}`;
     };
     const cap = el('p', { class: 'islecap', 'aria-live': 'polite' });
+    // Ao tocar: primeiro um saltinho de mola (achata, estica e assenta), depois a legenda.
     const tell = (title, line, node) => {
-      cap.replaceChildren(el('b', {}, title), line ? el('span', {}, line) : null);
-      scene.querySelectorAll('.on').forEach(x => x.classList.remove('on')); if (node) node.classList.add('on');
-      if (node && !CALM && node.animate) node.animate([{ transform: 'none' }, { transform: 'translateY(-9%) scale(1.06)', offset: .4 }, { transform: 'none' }],
-        { duration: 460, easing: 'cubic-bezier(.34,1.4,.64,1)' });
+      const say = () => {
+        cap.replaceChildren(el('b', {}, title), line ? el('span', {}, line) : null);
+        scene.querySelectorAll('.on').forEach(x => x.classList.remove('on')); if (node) node.classList.add('on');
+      };
+      const tgt = node && (node === nv ? art : node.firstChild);
+      if (!tgt || CALM || !tgt.animate) return say();
+      tgt.animate([{ transform: 'none' }, { transform: 'scale(1.14,.84)', offset: .18 }, { transform: 'translateY(-12%) scale(.93,1.09)', offset: .45 },
+        { transform: 'scale(1.04,.96)', offset: .74 }, { transform: 'none' }], { duration: 540, easing: 'ease-out' });
+      setTimeout(say, 140);
     };
-    const thing = (cls, file, pos, label, say, fresh) => {
-      const b = el('button', { class: cls + (fresh ? ' fresh' : ''), style: pos, 'aria-label': label, onclick: () => say(b) },
+    const thing = (cls, file, pos, label, say, fresh, k) => {
+      const b = el('button', { class: cls + (fresh ? ' fresh' : ''), style: pos, 'aria-label': label, 'data-k': k, onclick: () => say(b) },
         el('img', { src: file, alt: '', loading: 'lazy', decoding: 'async', draggable: false }));
       return b;
     };
@@ -2110,10 +2182,11 @@
     const horta = order.slice(0, ISLE.SLOTS.length).map((g, i) => {
       const ids = foods.get(g) || [], names = ids.map(id => fname(F.byId.get(id)));
       const line = ids.length ? t().isleTried(ids.length) + ': ' + names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : '') : '';
-      return thing('islething', `img/ilha/horta-${g}.webp`, spot(...D[g], ISLE.SLOTS[i]), t().isleGroups[g], node => tell(t().isleGroups[g], line, node), i >= was.g);
+      const x = thing('islething', `img/ilha/horta-${g}.webp`, spot(...D[g], ISLE.SLOTS[i]), t().isleGroups[g], node => tell(t().isleGroups[g], line, node), i >= was.g, g);
+      x.uv = ISLE.SLOTS[i]; return x;
     });
     const marcos = Object.entries(ISLE.ISLE_MARCOS).filter(([m, name]) => n >= +m && ISLE.MARCO_SPOT[name]).map(([m, name]) =>
-      thing('islething marco', `img/ilha/marco-${name}.webp`, spot(...D[name], ISLE.MARCO_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n));
+      thing('islething marco', `img/ilha/marco-${name}.webp`, spot(...D[name], ISLE.MARCO_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n, name));
     // A nuvem mora no meio da ilha (em todos os idiomas; a conversa com ela continua só em português, no topo do «Hoje»).
     const art = nuvemArt(); art.dataset.mood = night ? 'sleep' : 'idle';
     const nv = el('button', { class: 'islenv', style: spot(663, 629, ISLE.NUVEM, true), 'aria-label': t().isleNuvemLabel,
@@ -2122,15 +2195,19 @@
     const skyPos = (name, [x, y, w]) => `left:${x - w / 2}%;top:${(y - w * D[name][1] / D[name][0] / 2).toFixed(2)}%;width:${w}%`;
     const sun = night ? 'lua' : 'sol';
     const stars = ISLE.starSpots(n).map((p, i) => el('img', { class: 'islestar' + (i >= was.n ? ' fresh' : ''), src: 'img/ceu/estrela.webp', alt: '', loading: 'lazy', decoding: 'async',
-      style: `left:${p.x.toFixed(1)}%;top:${p.y.toFixed(1)}%;width:${p.s.toFixed(1)}%;animation-delay:-${p.d}s` }));
+      style: `left:${p.x.toFixed(1)}%;top:${p.y.toFixed(1)}%;width:${p.s.toFixed(1)}%;animation-duration:${(3.2 + (i * 7 % 5) * .75).toFixed(2)}s;animation-delay:-${p.d}s` }));
     const skyThings = [...Object.entries(ISLE.SKY_MARCOS), ['100', 'balao-ar']].filter(([m]) => n >= +m).map(([m, name]) =>
       thing('islesky' + (['balao', 'papagaio', 'balao-ar'].includes(name) ? ' float' : ''), name === 'balao-ar' ? 'img/ilha/marco-balao-ar.webp' : `img/ceu/${name}.webp`,
-        skyPos(name, ISLE.SKY_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n));
+        skyPos(name, ISLE.SKY_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n, name));
+    // Três camadas, para o parallax ao inclinar o telemóvel: nuvens ao longe, o céu e a ilha (que flutua, com a sombra por baixo).
     const scene = el('div', { class: 'isle' + (night ? ' night' : '') },
-      el('div', { class: 'islestars', 'aria-hidden': 'true' }, stars),
-      el('img', { class: 'islesun', src: `img/ceu/${sun}.webp`, alt: '', loading: 'lazy', decoding: 'async', style: skyPos(sun, ISLE.SKY_SPOT[sun]) }),
-      skyThings,
-      el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: 'img/ilha/ilha.webp', alt: '', decoding: 'async', draggable: false }), horta, marcos, nv));
+      el('div', { class: 'islelayer isledeep', 'aria-hidden': 'true', 'data-depth': 3 }, el('i', { class: 'islecloud c1' }), el('i', { class: 'islecloud c2' }), el('i', { class: 'islecloud c3' })),
+      el('div', { class: 'islelayer islefar', 'data-depth': 6 },
+        el('div', { class: 'islestars', 'aria-hidden': 'true' }, stars),
+        el('img', { class: 'islesun ' + sun, src: `img/ceu/${sun}.webp`, alt: '', loading: 'lazy', decoding: 'async', style: skyPos(sun, ISLE.SKY_SPOT[sun]) }),
+        skyThings),
+      el('div', { class: 'islelayer islenear', 'data-depth': 11 }, el('i', { class: 'isleshade', 'aria-hidden': 'true' }),
+        el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: 'img/ilha/ilha.webp', alt: '', decoding: 'async', draggable: false }), horta, marcos, nv)));
     // O que nasceu desde a última visita brota agora, com uma mola suave (só transform e opacity; nada com «reduzir movimento»).
     const fresh = [...scene.querySelectorAll('button.fresh')];
     if (!CALM && scene.animate) {
@@ -2139,6 +2216,7 @@
       scene.querySelectorAll('.islestar.fresh').forEach((x, i) => x.animate([{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'none' }],
         { duration: 600, delay: 300 + Math.min(i * 40, 1400), easing: 'ease-out', fill: 'backwards' }));
     }
+    isleLive(scene, { art, nv, horta, night });
     if (fresh.length && was.g + was.n) tell(t().isleNew(fresh.length), '');
     else cap.append(el('span', {}, t().isleTap));
     const next = CFG.milestones.find(m => m > n), coming = next ? [ISLE.ISLE_MARCOS[next], ISLE.SKY_MARCOS[next]].filter(Boolean).map(x => t().isleA[x]) : [];

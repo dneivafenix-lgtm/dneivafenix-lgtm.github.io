@@ -60,9 +60,9 @@ module.exports = async ({ browser, base }) => {
   ok(/A ilha de Tomás/.test(await sheet(q)) && /Sem pressa/.test(await sheet(q)) && !/undefined/.test(await sheet(q)), 'início: o título com o nome do bebé e o próximo marco, sem pressa');
   ok((await saved(q)).babies[0].ilha.join() === 'cenoura,banana' || (await saved(q)).babies[0].ilha.join() === 'banana,cenoura', 'início: os grupos ficam guardados com o diário');
   // Tocar num objeto: o nome do grupo e quantos alimentos já provou.
-  await q.locator('#sheet .islething[aria-label="Cenoura"]').click(); await q.waitForTimeout(300);
+  await q.locator('#sheet .islething[aria-label="Cenoura"]').dispatchEvent('click'); await q.waitForTimeout(300); // a ilha flutua (nunca está «parada»): o toque vai direto ao objeto
   ok(/Cenoura\s*1 alimento provado: Cenoura/.test(await q.locator('#sheet .islecap').innerText()), 'tocar num objeto mostra o grupo e quantos alimentos já provou');
-  await q.locator('#sheet .islenv').click(); await q.waitForTimeout(200);
+  await q.locator('#sheet .islenv').dispatchEvent('click'); await q.waitForTimeout(200);
   ok(/nuvem/i.test(await q.locator('#sheet .islecap').innerText()), 'a nuvem mora na ilha e responde ao toque');
   await close(q); await q.waitForTimeout(300);
   ok(!(await q.locator('.islebtn.new').count()), 'depois de ver a ilha, a estrelinha de coisa nova sai');
@@ -101,10 +101,29 @@ module.exports = async ({ browser, base }) => {
   await openIt(q);
   v = await scene(q);
   ok(v.horta === 5 && v.stars === 12 && v.marcos.includes('casinha'), 'nunca murcha: 3 alimentos no diário, mas a ilha já teve 5 grupos e 12 alimentos');
-  await q.locator('#sheet .islething[aria-label="Ovo"]').click(); await q.waitForTimeout(200);
+  await q.locator('#sheet .islething[aria-label="Ovo"]').dispatchEvent('click'); await q.waitForTimeout(200);
   ok(/Ovo/.test(await q.locator('#sheet .islecap').innerText()), 'nunca murcha: um grupo sem registos continua lá e diz o nome');
-  ok(await q.evaluate(() => !document.querySelector('#sheet .isle').getAnimations({ subtree: true }).length), 'com «reduzir movimento» nada brota nem pisca');
+  ok(await q.evaluate(() => !document.querySelector('#sheet .isle').getAnimations({ subtree: true }).length && !document.querySelector('#sheet .isle').dataset.loop),
+    'com «reduzir movimento» nada brota, nada flutua e o ciclo não arranca');
   ok(await q.evaluate(() => /rgba\(28, 22, 19/.test(getComputedStyle(document.querySelector('#sheet .isle')).backgroundImage)), 'escuro: a cena tem o véu escuro, como o céu do topo');
+  await q.context().close();
+
+  // A ilha viva: flutua, a horta balança ao vento, as camadas mexem-se só com transform/opacity; ao tocar, saltinho de mola; o ciclo pára ao fechar.
+  q = await open(browser, base, { st: isleState(MEIO) });
+  await openIt(q);
+  const live = await q.evaluate(() => {
+    const s = document.querySelector('#sheet .isle'), a = s.getAnimations({ subtree: true });
+    const props = a.flatMap(x => x.effect.getKeyframes().flatMap(k => Object.keys(k))).filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k));
+    return { n: a.length, loop: s.dataset.loop, bob: getComputedStyle(s.querySelector('.islebox')).animationName, sway: getComputedStyle(s.querySelector('.islething:not(.marco) img')).animationName,
+      clouds: s.querySelectorAll('.islecloud').length, bad: [...new Set(props.filter(k => k !== 'transform' && k !== 'opacity'))] };
+  });
+  ok(live.n > 20 && live.loop === 'on' && live.bob === 'islebob' && live.sway === 'islesway' && live.clouds === 3, `viva: a ilha flutua, a horta balança, nuvens passam e o ciclo corre (${JSON.stringify(live)})`);
+  ok(!live.bad.length, 'viva: só se anima transform e opacity ' + live.bad.join(', '));
+  await q.locator('#sheet .islething').first().dispatchEvent('click'); await q.waitForTimeout(60);
+  ok(await q.evaluate(() => document.querySelector('#sheet .islething img').getAnimations().some(a => /scale\(1\.14/.test(JSON.stringify(a.effect.getKeyframes())))), 'viva: ao tocar, um saltinho de mola antes da legenda');
+  await q.locator('#sheet .sheethead .x').click(); await q.waitForTimeout(600);
+  ok(await q.evaluate(() => document.querySelector('.isle').dataset.loop === 'off'), 'viva: o ciclo pára quando a folha fecha');
+  ok(!q.errs.length, 'viva: sem erros ' + q.errs.join(' | '));
   await q.context().close();
 
   // «Mais» também abre a ilha; o «Hoje» continua numa só tela com a ilha pequenina (iPhone SE e iPhone 13, 4 idiomas).

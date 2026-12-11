@@ -957,9 +957,7 @@ dialog .card.links{border:0;padding:0}
 .islesun{position:absolute;height:auto;filter:drop-shadow(0 3px 6px rgba(70,51,43,.12))}
 .islesky,.islething,.islenv{position:absolute;display:block;padding:0;border:0;background:none;-webkit-tap-highlight-color:transparent;transform-origin:50% 100%}
 .islesky img,.islething img{width:100%;height:auto;pointer-events:none;filter:drop-shadow(0 3px 3px rgba(70,51,43,.18))}
-.islesky.float img,.islething.float img{animation:islefloat 6s ease-in-out infinite}
-@keyframes islefloat{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-5%) rotate(2deg)}}
-.islebox{position:absolute;left:2%;right:2%;bottom:4%;aspect-ratio:845/426}
+.islebox{position:absolute;left:2%;right:2%;bottom:5%;aspect-ratio:845/426}
 .isleimg{width:100%;height:auto;filter:drop-shadow(0 14px 18px rgba(70,51,43,.16))}
 .islenv{aspect-ratio:663/629}
 .islenv .nvchar{filter:drop-shadow(0 6px 8px rgba(70,51,43,.14))}
@@ -967,4 +965,49 @@ dialog .card.links{border:0;padding:0}
 .islecap{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;min-height:44px;margin:10px 2px 0;font-size:15px;line-height:1.35;color:var(--body)}
 .islecap b{color:var(--ink);font-family:var(--title);font-weight:400;font-size:18px}
 .islelead{margin:6px 2px 8px}
-@media (prefers-reduced-motion:reduce){.islebtn img,.islebtn.new::after,.islestar,.islesky.float img,.islething.float img{animation:none}}
+/* A ilha viva: tudo com transform/opacity, a ritmos e fases diferentes, para nunca mexer tudo ao mesmo tempo. */
+.islelayer{position:absolute;inset:0;pointer-events:none}
+.islelayer button{pointer-events:auto}
+.islenear,.islefar{will-change:transform}
+.islebox{will-change:transform;animation:islebob 8s ease-in-out infinite;transform-origin:50% 60%}
+@keyframes islebob{0%,100%{transform:translateY(0) rotate(-.5deg)}50%{transform:translateY(-6px) rotate(.5deg)}}
+.isleshade{position:absolute;left:20%;width:60%;bottom:1.2%;height:5%;border-radius:50%;background:radial-gradient(closest-side,rgba(70,51,43,.22),transparent);animation:isleshade 8s ease-in-out infinite}
+@keyframes isleshade{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.88);opacity:.65}}
+.night .isleshade{background:radial-gradient(closest-side,rgba(10,10,30,.3),transparent)}
+/* Nuvens de fundo a passar devagar (formas suaves, sem imagens nem filtros). */
+.islecloud{position:absolute;display:block;width:44%;aspect-ratio:2.6/1;opacity:.7;will-change:transform;animation:isledrift 70s linear infinite;
+  background:radial-gradient(closest-side,#fff 30%,rgba(255,255,255,0)) 4% 70%/42% 70% no-repeat,radial-gradient(closest-side,#fff 30%,rgba(255,255,255,0)) 38% 20%/46% 90% no-repeat,
+    radial-gradient(closest-side,#fff 30%,rgba(255,255,255,0)) 80% 64%/40% 72% no-repeat}
+.islecloud.c1{top:16%;animation-delay:-18s}
+.islecloud.c2{top:38%;width:34%;opacity:.55;animation-duration:95s;animation-delay:-70s}
+.islecloud.c3{top:58%;width:52%;opacity:.5;animation-duration:120s;animation-delay:-35s}
+@keyframes isledrift{from{transform:translateX(-120%)}to{transform:translateX(330%)}}
+.night .islecloud{opacity:.16}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .islecloud{opacity:.14}}
+:root[data-theme=dark] .islecloud{opacity:.14}
+/* Vento na horta: cada objeto balança à volta da base, em onda da esquerda para a direita (--wd); de vez em quando, uma rajada. */
+.islething:not(.marco) img{transform-origin:50% 100%;animation:islesway 7s ease-in-out infinite;animation-delay:calc(var(--wd,0) * 1s - 7s)}
+@keyframes islesway{0%,100%{transform:rotate(-1.4deg)}50%{transform:rotate(1.4deg)}}
+.isle.gust .islething:not(.marco){animation:islegust 1.9s ease-in-out calc(var(--wd,0) * .6s) 1}
+@keyframes islegust{0%,100%{transform:none}30%{transform:rotate(3deg) skewX(-2deg)}60%{transform:rotate(-1.5deg)}82%{transform:rotate(.6deg)}}
+.islething[data-k=baloico] img{transform-origin:50% 8%;animation:isleswing 4.8s ease-in-out infinite}
+@keyframes isleswing{0%,100%{transform:rotate(-3.5deg)}50%{transform:rotate(3.5deg)}}
+.islething[data-k=moinho] img{transform-origin:50% 100%;animation:islesway 9s ease-in-out infinite -2s}
+.islesky img{transform-origin:50% 100%}
+.islesky[data-k=balao] img{animation:islefloat 6s ease-in-out infinite}
+.islesky[data-k=balao-ar] img{animation:islefloat 9s ease-in-out infinite -4s}
+@keyframes islefloat{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-8%) rotate(2deg)}}
+.islesky[data-k=papagaio] img{transform-origin:50% 95%;animation:islekite 3.6s ease-in-out infinite}
+@keyframes islekite{0%,100%{transform:rotate(-6deg)}35%{transform:rotate(5deg) translateY(-3%)}70%{transform:rotate(-2deg) translateX(2%)}}
+.islesky[data-k=passarinho] img{animation:islehop 9s ease-in-out infinite -3s}
+@keyframes islehop{0%,70%,100%{transform:none}74%{transform:translateY(-16%) scale(.96,1.05)}78%{transform:scale(1.06,.94)}82%{transform:translateY(-12%) rotate(-4deg)}86%,90%{transform:scale(1.04,.96)}93%{transform:none}}
+.islesky[data-k=estrela-cadente] img{animation:islefloat 7s ease-in-out infinite -1s}
+.islesun.sol{animation:islespin 140s linear infinite}
+.islesun.lua{transform-origin:50% 50%;animation:islemoon 12s ease-in-out infinite}
+@keyframes islespin{to{transform:rotate(360deg)}}
+@keyframes islemoon{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+/* Estrela cadente pequena (à noite): a estrela com um rasto. */
+.isleshoot{position:absolute;width:3.6%;transform-origin:50% 50%}
+.isleshoot img{position:relative;width:100%;height:auto}
+.isleshoot::before{content:'';position:absolute;left:55%;top:42%;width:520%;height:16%;border-radius:999px;background:linear-gradient(to right,rgba(255,231,170,.9),rgba(255,231,170,0))}
+@media (prefers-reduced-motion:reduce){.isle *,.islebtn img,.islebtn.new::after{animation:none!important}}
