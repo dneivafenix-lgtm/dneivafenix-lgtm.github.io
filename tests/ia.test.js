@@ -130,6 +130,15 @@ module.exports = async ({ browser, base }) => {
   await p.evaluate(() => { window.__tone = { tone: 'crise', about: ['bebe', 'respirar'] }; window.__reply = { text: 'Liga já para o 112.', meta: { mood: 'care', log: null, journal: null, remember: [] } }; });
   r = await type('o bebé está com a cara inchada e a respirar mal');
   ok(r.api.find(b => b.stream).model === 'claude-opus-5-5' && r.acts.some(a => /112/.test(a)), 'tom «crise» dado pelo leitor → modelo grande e botões de ajuda');
+
+  // Dúvida (afinado com os juízes de 11/12): vai para o modelo grande; o bloco «Da app» diz só como servir (nunca
+  // «aos N meses», que o modelo lia como idade para começar) e a mensagem acaba com o lembrete do formato.
+  await p.evaluate(() => { window.__tone = { tone: 'duvida', about: ['uvas'] }; window.__reply = { text: 'A app sugere cortar em quartos.', meta: { mood: 'idle', log: null, journal: null, remember: [] } }; });
+  r = await type('como é que corto as uvas?');
+  const dq = r.api.find(b => b.stream), dctx = dq ? dq.messages[dq.messages.length - 1].content : '';
+  ok(dq && dq.model === 'claude-opus-5-5', 'dúvida → modelo grande');
+  ok(/como servir/.test(dctx) && !/\(aos \d/.test(dctx) && /@@@ e o JSON\.\)$/.test(dctx), 'dúvida: bloco «Da app» sem idade de início e lembrete do formato no fim');
+  ok(/nunca dizes quando começar/.test(dq.system[0].text) && /Boa pergunta/.test(dq.system[0].text) && /App Store/.test(dq.system[0].text), 'instruções: alergénios, «Boa pergunta» e lojas');
   await p.evaluate(() => { window.__tone = { tone: 'leve', about: [] }; });
 
   // «Sim» solto, sem a nuvem ter perguntado nada: é a mãe a acompanhar a conversa; não vai para a IA.

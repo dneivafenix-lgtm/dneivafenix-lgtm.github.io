@@ -32,7 +32,7 @@ window.DiaryConfig = {
   // Modo IA (só em teste, com a chave de quem testa): um leitor de tom rápido (routerModel) lê cada mensagem e escolhe
   // o modelo. Os tons em `deep` (e a primeira semana da mãe na app) vão para o modelo grande; o resto vai para o rápido.
   nuvem: { enabled: true, model: 'claude-opus-5-5', fastModel: 'claude-haiku-5-5', routerModel: 'claude-haiku-5-5',
-    deep: ['emocional', 'crise', 'primeira-semana'], silenceMs: 1600 },
+    deep: ['emocional', 'crise', 'duvida', 'primeira-semana'], silenceMs: 1600 },
   // Subscrição.
   // enforce: false = modo de teste, tudo desbloqueado. Só passar a true quando os pagamentos e as contas estiverem a funcionar,
   // porque sem servidor a app não tem como saber quem pagou.

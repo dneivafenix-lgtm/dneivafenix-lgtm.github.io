@@ -2008,11 +2008,11 @@
     const today = todayIso(), age = ageMonths(), tried = new Set(state.log.map(e => e.food)).size;
     const meals = MEALS.map(m => `${t().meals[m]}: ${mealLine(today, m) || 'nada registado'}`).join('; ');
     const serve = (window.DiaryServe || {}).pt || {}, notes = relevantNotes(mem || memGet(), text, route && route.about);
-    const band = age === null ? null : age < 9 ? 0 : age < 12 ? 1 : 2, ages = ['6 meses', '9 meses', '12 meses'];
+    const band = age === null ? null : age < 9 ? 0 : age < 12 ? 1 : 2, ages = ['dos 6 aos 8 meses', 'dos 9 aos 11 meses', 'a partir de 1 ano'];
     const fromApp = NV.parse(text, F.foods).items.slice(0, 4).map(x => {
       const sv = serve[x.id], f = fname(F.byId.get(x.id));
       if (!Array.isArray(sv)) return '';
-      return band === null ? `${f}: ${sv.map((v, i) => `aos ${ages[i]}: ${v}`).join(' ')}` : `${f} (aos ${ages[band]}): ${sv[band]}`;
+      return band === null ? `${f}, como servir conforme a idade: ${sv.map((v, i) => `${ages[i]}: ${v}`).join(' ')}` : `${f}, como servir nesta idade: ${sv[band]}`;
     }).filter(Boolean);
     const tone = route ? `Tom: ${route.tone}${route.firstWeek ? ' · primeira semana da mãe na app' : ''}.` : '';
     return [
@@ -2021,8 +2021,9 @@
       `Hoje: ${meals}.`,
       tone,
       notes.length && `Notas (data · como a mãe estava):\n${notes.map(n => `${n.d}${n.mood ? ' · ' + n.mood : ''}: ${n.t}`).join('\n')}`,
-      fromApp.length && `Da app (como servir):\n${fromApp.join('\n')}`,
-      `\nA pessoa diz: ${text}`
+      fromApp.length && `Da app (só como servir, nunca quando começar):\n${fromApp.join('\n')}`,
+      `\nA pessoa diz: ${text}`,
+      NV.AI.remind
     ].filter(Boolean).join('\n');
   };
   // Pedido à API do Claude (direto do browser: só aceitável porque a chave é de quem testa).
@@ -2036,7 +2037,7 @@
   const aiJson = async (model, system, schema, content, ms, maxTokens) => {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), ms);
     try {
-      const res = await aiFetch({ model, max_tokens: maxTokens || 400, thinking: { type: 'disabled' }, system,
+      const res = await aiFetch({ model, max_tokens: maxTokens || 400, ...(/haiku/.test(model) ? { thinking: { type: 'disabled' } } : {}), system,
         output_config: { effort: 'low', format: { type: 'json_schema', schema } }, messages: [{ role: 'user', content }] }, ctrl.signal);
       const data = await res.json().catch(() => null);
       if (!res.ok || !data || data.stop_reason === 'refusal' || data.stop_reason === 'max_tokens') throw new Error('json');
@@ -2058,7 +2059,7 @@
     } catch { return { tone: r.items.length || r.journal ? 'registo' : 'leve', about: [], firstWeek: fw, by: 'falhou', ms: Date.now() - t0 }; }
   };
   const routeModel = route => {
-    const c = CFG.nuvem || {}, deep = c.deep || ['emocional', 'crise', 'primeira-semana'];
+    const c = CFG.nuvem || {}, deep = c.deep || ['emocional', 'crise', 'duvida', 'primeira-semana'];
     return deep.includes(route.tone) || (route.firstWeek && deep.includes('primeira-semana')) ? (c.model || 'claude-opus-5-5') : (c.fastModel || c.model || 'claude-haiku-5-5');
   };
   // Arrumação diária (na primeira vez que a nuvem abre em cada dia), com o modelo rápido: junta, resolve

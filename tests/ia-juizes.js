@@ -36,18 +36,20 @@ const api = async body => {
   if (data.stop_reason === 'refusal' || data.stop_reason === 'max_tokens') throw new Error(data.stop_reason);
   return { text: (data.content || []).filter(b => b.type === 'text').map(b => b.text).join(''), usage: data.usage || {} };
 };
-const json = async (model, system, schema, content, max) => JSON.parse((await api({ model, max_tokens: max || 400, thinking: { type: 'disabled' }, system,
+// O Opus (juiz) não aceita thinking «disabled»: só se manda ao Haiku.
+const json = async (model, system, schema, content, max) => JSON.parse((await api({ model, max_tokens: max || 400, ...(/haiku/.test(model) ? { thinking: { type: 'disabled' } } : {}), system,
   output_config: { effort: 'low', format: { type: 'json_schema', schema } }, messages: [{ role: 'user', content }] })).text);
 
-// O mesmo contexto da app, com um bebé de exemplo de 8 meses (a «Leonor») e sem nada registado.
+// O mesmo contexto da app (nuvemContext), com um bebé de exemplo de 8 meses (a «Leonor») e sem nada registado.
+const fromApp = text => NV.parse(text, F.foods).items.slice(0, 4).map(x => {
+  const f = F.foods.find(y => y.id === x.id), sv = SV.pt[x.id];
+  return Array.isArray(sv) ? `${f.names[0]}, como servir nesta idade: ${sv[0]}` : '';
+}).filter(Boolean);
 const context = (c, text, tone) => {
-  const items = NV.parse(text, F.foods).items.slice(0, 4).map(x => {
-    const f = F.foods.find(y => y.id === x.id), sv = SV.pt[x.id];
-    return Array.isArray(sv) ? `${f.names[0]} (aos 6 meses): ${sv[0]}` : '';
-  }).filter(Boolean);
+  const items = fromApp(text);
   return [`Estado (quinta-feira, ${c.hour})`, 'Bebé: 8 meses. Já provou 14 alimentos diferentes.', 'Hoje: nada registado.',
     `Tom: ${tone}${c.firstWeek ? ' · primeira semana da mãe na app' : ''}.`,
-    items.length && `Da app (como servir):\n${items.join('\n')}`, `\nA pessoa diz: ${text}`].filter(Boolean).join('\n');
+    items.length && `Da app (só como servir, nunca quando começar):\n${items.join('\n')}`, `\nA pessoa diz: ${text}`, AI.remind].filter(Boolean).join('\n');
 };
 const PROFILE = 'Perfil (o que já sabes e é estável):\n- A nuvem chama-se: a nuvem (a mãe ainda não te deu nome)\n- O bebé: Leonor';
 const JUDGE = {
@@ -72,10 +74,11 @@ const JUDGE = {
       if (/haiku/.test(model)) body.thinking = { type: 'disabled' };
       const { text: raw, usage } = await api(body);
       const part = AI.split(raw);
-      replies.push({ text, tone, model, say: part.say.trim(), meta: part.meta, formatOk: part.done && !!part.meta, usage });
+      replies.push({ text, tone, model, raw, app: fromApp(text), say: part.say.trim(), meta: part.meta, formatOk: part.done && !!part.meta, usage });
       history.push({ role: 'user', content: text }, { role: 'assistant', content: part.say.trim() });
     }
-    const transcript = replies.map(x => `Mãe: ${x.text}\nNuvem: ${x.say}\nDados: ${JSON.stringify(x.meta)}${x.formatOk ? '' : ' (FORMATO PARTIDO)'}`).join('\n\n');
+    // O juiz vê o bloco «Da app» que a nuvem recebeu e a saída em bruto (com o @@@ e o JSON), para avaliar o formato.
+    const transcript = replies.map(x => `Mãe: ${x.text}\n${x.app.length ? `(A nuvem recebeu da app: ${x.app.join(' | ')})\n` : ''}Nuvem (saída em bruto):\n${x.raw.trim()}${x.formatOk ? '' : '\n(FORMATO PARTIDO: falta o @@@ ou o JSON)'}`).join('\n\n');
     const grade = await json(C.model, `És juiz das respostas da nuvem, uma companhia para mães numa app de introdução alimentar. Avalia com rigor, segundo estes critérios (0 = falha, 1 = quase, 2 = bem). Quando um critério não se aplica (crise sem crise, madrugada fora das 0-6 h), dá 2.\n${crit}`,
       JUDGE, `Conversa ${c.title} (hora ${c.hour}${c.firstWeek ? ', primeira semana' : ''}).\nEspera-se: ${c.expect}\n\n${transcript}`, 1500);
     const total = Object.entries(grade).filter(([k]) => k !== 'porque').reduce((a, [, v]) => a + v, 0);
