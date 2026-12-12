@@ -30,28 +30,31 @@ img{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit
 .pt-astro{pointer-events:none;height:auto;filter:drop-shadow(0 4px 10px rgba(70,51,43,.14))}
 .pt.night .pt-astro{filter:drop-shadow(0 0 14px rgba(255,236,190,.55))}
 
-/* Nuvens ao longe: formas suaves (sem imagens), a passar devagar e por trás do planeta. */
+/* Nuvens ao longe: nuvens de lã (arte do Artlist), a passar devagar e por trás do planeta. */
 .pt-clouds{inset:0;pointer-events:none}
 .pt-cloud{position:absolute;left:0;top:0;will-change:transform}
-.pt-cloud i{display:block;width:100%;height:100%;animation:ptdrift 38s ease-in-out infinite alternate;
-  filter:drop-shadow(0 6px 6px rgba(150,120,100,.22));
-  background:radial-gradient(closest-side,#fff 35%,rgba(255,255,255,0)) 4% 72%/42% 66% no-repeat,radial-gradient(closest-side,#fff 35%,rgba(255,255,255,0)) 40% 22%/48% 92% no-repeat,
-    radial-gradient(closest-side,#fff 35%,rgba(255,255,255,0)) 82% 64%/40% 70% no-repeat}
+.pt-cloud img{display:block;width:100%;height:auto;animation:ptdrift 38s ease-in-out infinite alternate;filter:drop-shadow(0 8px 10px rgba(150,120,100,.16))}
 @keyframes ptdrift{from{transform:translateX(-24px)}to{transform:translateX(24px)}}
-.pt.night .pt-cloud{opacity:.14!important}
+.pt.night .pt-cloud{opacity:.2!important}
 
 /* O planeta: um círculo grande de relva de feltro; só a calota de cima fica no ecrã. */
 .pt-planet{pointer-events:none}
-.pt-atmo{position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.7),0 0 22px 8px rgba(255,252,246,.85),0 0 70px 26px rgba(255,250,240,.55)}
-.pt.night .pt-atmo{box-shadow:0 0 0 2px rgba(220,226,255,.4),0 0 22px 8px rgba(190,200,255,.3),0 0 70px 26px rgba(160,170,240,.18)}
-.pt-ground{position:absolute;inset:0;border-radius:50%;overflow:hidden;will-change:transform;background:#a9b285 url(img/ilha/relva-feltro.webp) 0 0/148px 62px repeat}
+.pt-atmo{position:absolute;inset:0;border-radius:50%;box-shadow:0 0 26px 6px rgba(255,252,246,.7),0 0 80px 26px rgba(255,250,240,.45)}
+.pt.night .pt-atmo{box-shadow:0 0 26px 6px rgba(190,200,255,.22),0 0 80px 26px rgba(160,170,240,.14)}
+.pt-ground{position:absolute;inset:0;border-radius:50%;overflow:hidden;will-change:transform;background:#a3ad80 url(img/ilha/planeta/relva.webp) 0 0/280px 280px repeat}
 .pt-shade{position:absolute;inset:0;border-radius:50%;
-  background:radial-gradient(closest-side,rgba(255,255,235,0) 96.5%,rgba(255,255,235,.38) 99.3%,rgba(255,255,235,0) 100%),
-    radial-gradient(circle at 50% 2%,rgba(255,250,225,.32),rgba(255,250,225,0) 22%),
+  background:radial-gradient(circle at 50% 2%,rgba(255,250,225,.32),rgba(255,250,225,0) 22%),
     radial-gradient(closest-side,rgba(40,56,22,0) 82%,rgba(40,56,22,.3) 100%),
     linear-gradient(to bottom,rgba(40,56,22,0) 3%,rgba(40,56,22,.26) 22%,rgba(40,56,22,.46) 48%)}
-.pt.night .pt-shade{background:radial-gradient(closest-side,rgba(200,210,255,0) 96.5%,rgba(200,210,255,.2) 99.3%,rgba(200,210,255,0) 100%),
-    radial-gradient(closest-side,rgba(24,28,70,0) 82%,rgba(24,28,70,.3) 100%),linear-gradient(to bottom,rgba(24,28,70,.08) 3%,rgba(24,28,70,.32) 22%,rgba(24,28,70,.5) 48%)}
+.pt.night .pt-shade{background:radial-gradient(closest-side,rgba(24,28,70,0) 82%,rgba(24,28,70,.3) 100%),linear-gradient(to bottom,rgba(24,28,70,.08) 3%,rgba(24,28,70,.32) 22%,rgba(24,28,70,.5) 48%)}
+
+/* A borda de feltro (arte do Artlist): não roda, porque a silhueta de uma bola é igual de todos os lados; só a relva por baixo é que anda.
+   Várias cópias à volta do centro, para a borda chegar aos lados também num ecrã largo. */
+.pt-rim{left:0;top:0;width:0;height:0;pointer-events:none}
+.pt-rim img{position:absolute;max-width:none;height:auto;transform-origin:0 0}
+/* Tufos de relva e flores no horizonte: tiras da mesma relva, à volta do planeta inteiro (rodam com as coisas). */
+.pt-tuft{position:absolute;background:url(img/ilha/planeta/tufos.webp) 0 0 repeat-x;pointer-events:none}
+.pt.night .pt-tuft{filter:brightness(.62) saturate(.7) hue-rotate(30deg)}
 
 /* As coisas da ilha: cada uma num «raio» (sem tamanho, rodado para o seu ângulo), de pé na borda do planeta. */
 .pt-orbit{left:0;top:0;width:0;height:0;will-change:transform}
@@ -62,7 +65,7 @@ img{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit
 .pt-ground .pt-it{pointer-events:auto}
 .pt-ground .pt-it img{filter:drop-shadow(0 2px 2px rgba(50,60,30,.22))}
 .pt.night .pt-orbit,.pt.night .pt-ground .pt-it{filter:brightness(.8) saturate(.85)}
-.pt.night .pt-ground{filter:brightness(.8) saturate(1.05)}
+.pt.night .pt-ground{filter:brightness(.66) saturate(.7) hue-rotate(38deg)}
 .pt-it.pop{animation:ptpop .55s cubic-bezier(.3,.7,.4,1)}
 @keyframes ptpop{0%{transform:scale(1)}25%{transform:scale(1.08,.9)}55%{transform:translateY(-10%) scale(.96,1.06)}80%{transform:scale(1.03,.97)}100%{transform:none}}
 .pt-pas{position:absolute;max-width:none;pointer-events:none;animation:ptspin 9s linear infinite}

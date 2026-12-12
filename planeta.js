@@ -8,7 +8,7 @@
   const NIGHT = Q.has('noite') ? true : Q.has('dia') ? false : h >= 22 || h < 6;
   const $ = id => document.getElementById(id);
   const root = $('pt'), strip = $('ptStrip'), planet = $('ptPlanet'), ground = $('ptGround'), orbit = $('ptOrbit'),
-    nv = $('ptNv'), walk = $('ptWalk'), hint = $('ptHint'), label = $('ptLabel'), astro = $('ptAstro'), cloudsBox = $('ptClouds');
+    nv = $('ptNv'), rim = $('ptRim'), walk = $('ptWalk'), hint = $('ptHint'), label = $('ptLabel'), astro = $('ptAstro'), cloudsBox = $('ptClouds');
   root.classList.toggle('night', NIGHT);
   if (NIGHT) nv.classList.add('sleep');
 
@@ -98,8 +98,33 @@
     return { b, hgt };
   };
 
+  // A borda de feltro: medidas do círculo dentro de cada imagem (centro x, cimo do círculo e raio, em píxeis da imagem), e o passo entre cópias.
+  const RIM = { dia: { w: 2000, h: 528, cx: 999.2, top: 42.7, r: 1652.3, step: 60, n: 2 }, noite: { w: 2000, h: 398, cx: 999.6, top: 82.1, r: 2255.2, step: 42, n: 3 } };
+  const TUFT = [1718, 108]; // a tira de tufos (largura, altura) — é contínua, por isso as peças encaixam umas nas outras
+  const buildRim = () => {
+    rim.textContent = '';
+    const g = RIM[NIGHT ? 'noite' : 'dia'], k = R / g.r;
+    for (let i = -g.n; i <= g.n; i++) {
+      const im = make('img', '', { src: `img/ilha/planeta/borda-${NIGHT ? 'noite' : 'dia'}.webp`, alt: '', width: g.w, height: g.h, draggable: false, decoding: 'async' });
+      Object.assign(im.style, { width: g.w * k + 'px', transform: `rotate(${i * g.step}deg) translate(${-g.cx * k}px,${-(g.top + g.r) * k}px)` });
+      rim.append(im);
+    }
+    const tile = Math.round(U * .72);
+    ground.style.backgroundSize = `${tile}px ${tile}px`;
+  };
+  const tufts = () => {
+    const th = U * .085, sw = TUFT[0] * th / TUFT[1], n = Math.ceil(2 * Math.PI * R / (U * .28)), pw = 2 * Math.PI * R / n;
+    for (let i = 0; i < n; i++) {
+      const t = make('div', 'pt-tuft');
+      Object.assign(t.style, { width: pw + 1 + 'px', height: th + 'px', left: -pw / 2 + 'px', bottom: R - th * .3 + 'px', backgroundSize: `${sw}px ${th}px`, backgroundPosition: `${-(i * pw) % sw}px 0` });
+      const s = make('div', 'pt-spoke'); s.style.transform = `rotate(${i * 360 / n}deg)`; s.append(t);
+      orbit.append(s); spokes.push({ s, a: i * 2 * Math.PI / n, vis: true });
+    }
+  };
+
   const build = () => {
     orbit.textContent = ''; ground.textContent = ''; spokes.length = 0;
+    tufts();
     for (const it of ITEMS) {
       const w = it.w * U, { b, hgt } = itemEl(it, w);
       b.style.bottom = R - hgt * SINK + (it.lift || 0) * U + 'px';
@@ -138,14 +163,18 @@
   };
 
   // Nuvens ao longe: andam a um terço da velocidade da relva (parallax) e dão a volta ao ecrã.
-  const CLOUDS = [{ y: .27, w: .5, o: .7, x: .1, p: .16 }, { y: .4, w: .44, o: .8, x: .7, p: .24 }, { y: .47, w: .8, o: .9, x: .3, p: .34 }, { y: .5, w: .6, o: .85, x: 1.1, p: .38 }];
+  // Ficam por cima da nuvem (até ~30% da altura), para a silhueta dela nunca se confundir com uma nuvem de lã.
+  const CLOUDS = [{ y: .13, w: .22, o: .7, x: .05, p: .14, n: 1 }, { y: .2, w: .3, o: .85, x: .62, p: .2, n: 2 }, { y: .27, w: .26, o: .9, x: .28, p: .26, n: 3 }, { y: .24, w: .2, o: .8, x: 1.05, p: .3, n: 4 }];
+  const CLOUD_DIM = { 1: [520, 335], 2: [520, 325], 3: [520, 323], 4: [520, 316] };
   const clouds = [];
   const buildClouds = () => {
     cloudsBox.textContent = ''; clouds.length = 0;
     for (const [i, c] of CLOUDS.entries()) {
-      const e = make('div', 'pt-cloud'), w = c.w * U * 1.2;
-      Object.assign(e.style, { width: w + 'px', height: w / 2.6 + 'px', top: H * c.y + 'px', opacity: c.o });
-      const inner = make('i'); inner.style.animationDelay = -i * 9 + 's'; e.append(inner);
+      const e = make('div', 'pt-cloud'), w = c.w * U * 1.2, [cw, ch] = CLOUD_DIM[c.n];
+      const nvTop = TOP - U * .34 * 629 / 663 * .96, ht = w * ch / cw; // nunca encostada à cabeça da nuvem
+      Object.assign(e.style, { width: w + 'px', height: ht + 'px', top: Math.max(H * .08, Math.min(H * c.y, nvTop - ht - H * .04)) + 'px', opacity: c.o });
+      const inner = make('img', '', { src: `img/ilha/planeta/nuvem-feltro-${c.n}.webp`, alt: '', width: cw, height: ch, draggable: false, decoding: 'async' });
+      inner.style.animationDelay = -i * 9 + 's'; e.append(inner);
       cloudsBox.append(e); clouds.push({ e, w, x: c.x * W, p: c.p });
     }
   };
@@ -157,9 +186,10 @@
     TOP = H * .55; CX = W / 2; CY = TOP + R;
     Object.assign(planet.style, { left: CX - R + 'px', top: TOP + 'px', width: 2 * R + 'px', height: 2 * R + 'px' });
     Object.assign(orbit.style, { left: CX + 'px', top: CY + 'px' });
+    Object.assign(rim.style, { left: CX + 'px', top: CY + 'px' });
     const nw = U * .34, nh = nw * 629 / 663;
     Object.assign(nv.style, { width: nw + 'px', left: CX - nw / 2 + 'px', top: TOP - nh * .96 + 'px' });
-    build(); buildSky(); buildClouds();
+    build(); buildRim(); buildSky(); buildClouds();
     draw();
   };
 
