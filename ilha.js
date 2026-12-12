@@ -85,7 +85,7 @@ window.DiaryIsle = (() => {
   const LIFE_FROM = { borboleta: 3, joaninha: 5, coelhinho: 8, cesto: 12, flores: [0, 8, 16] };
   // Céu: [x, y, largura] em % da cena (centro da coisa). Marcos no céu: 10 balão, 25 passarinho, 50 arco-íris, 75 papagaio, 100 estrela cadente.
   const SKY_MARCOS = { 10: 'balao', 25: 'passarinho', 50: 'arco-iris', 75: 'papagaio', 100: 'estrela-cadente' };
-  const SKY_SPOT = { sol: [13, 12, 16], lua: [13, 12, 14], balao: [86, 15, 10], passarinho: [37, 28, 10], 'arco-iris': [60, 11, 20],
+  const SKY_SPOT = { sol: [13, 12, 16], lua: [13, 12, 14], balao: [86, 15, 10], passarinho: [24, 27, 10], 'arco-iris': [60, 11, 20],
     papagaio: [75, 24, 7], 'estrela-cadente': [37, 8, 12], 'balao-ar': [12, 35, 9] };
   const STARS = 50; // no máximo, para o céu não ficar cheio de pontinhos
 
@@ -104,9 +104,9 @@ window.DiaryIsle = (() => {
   const skyline = x => { for (let i = 1; i < SKYLINE.length; i++) { const [x0, y0] = SKYLINE[i - 1], [x1, y1] = SKYLINE[i]; if (x <= x1) return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return 60; };
   // Posição de cada estrela: sempre a mesma para a mesma estrela, espalhada pelo céu, longe do sol/lua, dos marcos e da ilha.
   const starSpots = n => {
-    const out = [], busy = Object.entries(SKY_SPOT).map(([k, [x, y, w]]) => [x, y, w, w * DIM[MARCO_ART[k] || k][1] / DIM[MARCO_ART[k] || k][0]]);
+    const out = [], busy = Object.entries(SKY_SPOT).map(([k, [x, y, w]]) => [x, y, w, w * DIM[MARCO_ART[k] || k][1] / DIM[MARCO_ART[k] || k][0]]).concat([[SIGN[0], SIGN[1] - 2.4, SIGN[2] * .8, 4.4]]); // e o letreiro com o nome
     const rnd = (i, k) => { const x = Math.sin((i + 1) * k) * 43758.5453; return x - Math.floor(x); };
-    for (let i = 0, k = 0; out.length < Math.min(n, STARS) && k < 8000; k++) {
+    for (let i = 0, k = 0; out.length < Math.min(n, STARS) && k < 30000; k++) {
       const x = 4 + rnd(k, 12.9898) * 92, y = 3 + rnd(k, 78.233) * 44;
       if (y > skyline(x) - 3) continue; // por trás da ilha não se via
       if (busy.some(([bx, by, w, h]) => Math.abs(bx - x) < w / 2 + 2.5 && Math.abs(by - y) < h / 2 + 2.5)) continue;
@@ -115,10 +115,96 @@ window.DiaryIsle = (() => {
     }
     return out;
   };
+
+  // ---------- Decorar a ilha ----------
+  // A mãe põe a ilha a seu gosto: enfeites que se ganham com o caminho do bebé (nunca se perdem) e que ela põe, mexe, vira,
+  // aumenta ou guarda na caixa; os 24 objetos da horta e os marcos também se mudam de sítio (a casa de cada um é só o lugar de
+  // origem), mas nunca saem da ilha. Lugares em frações da imagem da ilha, com (x, y) no pé da coisa (y negativo = no céu, por cima da ilha).
+  // Cada enfeite: imagem, largura (fração da ilha), onde pode ficar (zone) e como se ganha: `by` (o que conta) e `at` (a partir de
+  // quanto chega cada cópia; o número de cópias é quantos valores de `at` já se alcançaram).
+  //   ground = relva, terra ou caminho (sem água nem a clareira da nuvem) · sky = céu por cima da ilha · air = a flutuar (céu ou por
+  //   cima da ilha) · tree = numa árvore (encaixa no ramo mais perto).
+  const DECO = {
+    flores: { img: 'flores', w: .056, zone: 'ground', by: 'foods', at: [0, 0, 5, 10, 15, 20], tint: true },
+    cesto: { img: 'cesto', w: .05, zone: 'ground', by: 'foods', at: [5] },
+    regador: { img: 'regador', w: .052, zone: 'ground', by: 'days', at: [3] },
+    joaninha: { img: 'joaninha', w: .032, zone: 'ground', by: 'foods', at: [8] },
+    borboleta: { img: 'borboleta', w: .046, zone: 'ground', by: 'foods', at: [12] },
+    coelhinho: { img: 'coelhinho', w: .04, zone: 'ground', by: 'streak', at: [7] },
+    presente: { img: 'presente', w: .042, zone: 'ground', by: 'foods', at: [10, 25, 50, 75, 100] },
+    'nuvem-chuva': { img: 'nuvem-chuva', w: .09, zone: 'air', by: 'refusals', at: [3] },
+    balao: { img: 'balao', w: .055, zone: 'sky', by: 'foods', at: [10] },
+    passarinho: { img: 'passarinho', w: .048, zone: 'tree', by: 'foods', at: [25] },
+    estrela: { img: 'estrela', w: .036, zone: 'sky', by: 'foods', at: [50, 75, 100] },
+    papagaio: { img: 'papagaio', w: .05, zone: 'sky', by: 'foods', at: [75] }
+  };
+  const DECO_S = [.78, 1, 1.32]; // pequeno, normal, grande
+  const DECO_MAX = Object.values(DECO).reduce((n, d) => n + d.at.length, 0);
+  const NAME_MAX = 24;
+  // Quantas cópias de cada enfeite a mãe já ganhou. `st` = { foods, days, streak, refusals } (foods = alimentos diferentes, o máximo de sempre).
+  const earned = st => Object.fromEntries(Object.entries(DECO).map(([k, d]) => [k, d.at.filter(v => (+st[d.by] || 0) >= v).length]));
+  // O que falta para a próxima cópia: { by, at } (ou null, se já tem todas).
+  const nextEarn = (k, st) => { const d = DECO[k], have = earned(st)[k]; return have < d.at.length ? { by: d.by, at: d.at[have] } : null; };
+  // Contas do diário para as regras: alimentos diferentes, dias com registos, a maior sequência de dias seguidos e as recusas.
+  const stats = (log, foods) => {
+    const days = [...new Set(log.map(e => e.date))].sort();
+    let streak = 0, run = 0, prev = null;
+    for (const d of days) { const t = Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)); run = prev !== null && t - prev === 864e5 ? run + 1 : 1; prev = t; if (run > streak) streak = run; }
+    return { foods: Math.max(foods || 0, new Set(log.map(e => e.food)).size), days: days.length, streak, refusals: log.filter(e => e.like === -1).length };
+  };
+  // O chão da ilha (relva, horta e caminho): o contorno de cima da ilha, medido sobre ilha.webp.
+  const GROUND = [[.075, .47], [.1, .42], [.125, .345], [.175, .318], [.225, .285], [.3, .253], [.35, .235], [.4, .215], [.45, .19], [.5, .17], [.56, .16], [.6, .155],
+    [.65, .16], [.7, .19], [.75, .235], [.8, .265], [.85, .285], [.88, .32], [.905, .4], [.93, .47], [.94, .55], [.92, .6], [.9, .632], [.867, .678], [.833, .712],
+    [.767, .725], [.733, .762], [.7, .78], [.6, .8], [.55, .797], [.5, .79], [.45, .79], [.4, .786], [.367, .77], [.333, .774], [.3, .782], [.267, .768],
+    [.233, .742], [.2, .712], [.167, .71], [.133, .677], [.095, .64], [.068, .58], [.068, .5]];
+  const WATER = [[.765, .545, .1, .088], [.66, .585, .065, .05]]; // o lago (elipses: x, y, raio x, raio y)
+  const CLEARING = [.497, .422, .13, .078]; // a clareira da nuvem: fica livre
+  const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  const inEll = (x, y, [cx, cy, rx, ry]) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
+  const water = (x, y) => WATER.some(e => inEll(x, y, e));
+  const ground = (x, y) => inPoly(x, y, GROUND) && !water(x, y) && !inEll(x, y, CLEARING);
+  // A linha de cima do chão (para o céu acabar por cima da ilha).
+  const groundTop = x => { let best = 1; for (let i = 0; i < GROUND.length; i++) { const [x0, y0] = GROUND[i], [x1, y1] = GROUND[(i + 1) % GROUND.length]; if ((x0 - x) * (x1 - x) <= 0 && x0 !== x1) best = Math.min(best, y0 + (y1 - y0) * (x - x0) / (x1 - x0)); } return best; };
+  const SKY_TOP = -.36; // mais acima fica por trás do topo do «Hoje»
+  // O letreiro com o nome da ilha, por cima do meio da ilha (em % da cena: centro x, fundo y, largura máxima): o céu fica livre ali.
+  const SIGN = [50, 30, 40];
+  const sky = (x, y) => x > .04 && x < .96 && y > SKY_TOP && y < groundTop(x) - .03;
+  const air = (x, y) => x > .04 && x < .96 && y > SKY_TOP && y < .72 && !inEll(x, y, CLEARING);
+  // Ramos onde pousa o passarinho (e onde pendura o baloiço): as árvores do desenho e as árvores de fruta que já nasceram.
+  const PERCH = [[.8, .088], [.447, .098], [.512, .03]];
+  const SWING = [[.735, .38]]; // o ramo da árvore grande
+  const isTree = k => /^arvore-/.test(k);
+  const perches = (kind, trees = []) => {
+    if (kind === 'baloico') return SWING.concat(trees.map(([x, y, w]) => [x + w * .62, y + .012]));
+    return PERCH.concat(trees.map(([x, y, w, k]) => { const [iw, ih] = DIM[k] || [1, 1.4]; return [x + w * .08, y - w * ih / iw * (1200 / 807) * .86]; }));
+  };
+  const SNAP = .07;
+  // Encaixa (x, y) no ramo mais perto; null se não houver nenhum perto.
+  const snapTree = (x, y, kind, trees) => { let best = null, d0 = SNAP; for (const p of perches(kind, trees)) { const d = Math.hypot(p[0] - x, (p[1] - y) * .8); if (d < d0) { d0 = d; best = p; } } return best; };
+  // Pode ficar aqui? (o peixe só na água; o resto pela zona do enfeite.) Devolve o sítio onde fica (o ramo, numa árvore) ou null.
+  const ZONE = { peixe: 'water', baloico: 'tree' };
+  const zoneOf = k => DECO[k] ? DECO[k].zone : ZONE[k] || 'ground';
+  const fits = (zone, x, y, kind, trees) => {
+    if (zone === 'tree') return snapTree(x, y, kind, trees);
+    const ok = zone === 'sky' ? sky(x, y) : zone === 'air' ? air(x, y) : zone === 'water' ? water(x, y) && inPoly(x, y, GROUND) : ground(x, y);
+    return ok ? [x, y] : null;
+  };
+  // Um sítio livre para um enfeite novo: o primeiro lugar da zona longe das outras coisas (busy = [[x, y], …]), a começar pelo meio da frente.
+  const freeSpot = (zone, busy, kind, trees) => {
+    if (zone === 'tree') return perches(kind, trees).find(p => !busy.some(b => Math.hypot(b[0] - p[0], b[1] - p[1]) < .03)) || null;
+    const pts = [], [cx, cy] = zone === 'sky' ? [.5, -.18] : zone === 'air' ? [.36, .2] : [.5, .62];
+    for (let y = -.34; y < .8; y += .025) for (let x = .06; x < .95; x += .025) if (fits(zone, x, y, kind, trees)) pts.push([+x.toFixed(3), +y.toFixed(3)]);
+    pts.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+    for (const gap of [.06, .04, .025]) { const p = pts.find(q => !busy.some(b => Math.hypot(b[0] - q[0], b[1] - q[1]) < gap)); if (p) return p; }
+    return pts[0] || null;
+  };
+  // As cores das flores (só nesta imagem): natural, lilás, pêssego e amarelo-manteiga.
+  const TINTS = ['', 'hue-rotate(-42deg) saturate(1.08)', 'hue-rotate(22deg) saturate(1.12)', 'hue-rotate(48deg) saturate(.9) brightness(1.04)'];
     // Um dia em cada quatro (sempre o mesmo para a mesma data) passa uma nuvem de chuva por cima da horta.
   const rainy = day => { let h = 7; for (const c of String(day)) h = (h * 31 + c.charCodeAt(0)) % 9973; return h % 4 === 0; };
   // Neve de 1 de dezembro a 28 de fevereiro.
   const snowy = d => { const m = d.getMonth() + 1; return m === 12 || m === 1 || (m === 2 && d.getDate() <= 28); };
   return { GROUPS, BY_CAT, group, ART, GARDEN, DIM, file, HOME, NUVEM, ISLE_MARCOS, MARCO_ART, MARCO_SPOT, PAS, LIFE, LIFE_FROM, SKY_MARCOS, SKY_SPOT, STARS,
-    grow, starSpots, rainy, snowy };
+    grow, starSpots, rainy, snowy, DECO, DECO_S, DECO_MAX, NAME_MAX, earned, nextEarn, stats, GROUND, WATER, CLEARING, ground, water, sky, air, groundTop, SKY_TOP, SIGN,
+    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, TINTS };
 })();

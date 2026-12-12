@@ -426,6 +426,14 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
   for (const [k, list] of Object.entries(NEW)) list.forEach((t, i) => CLIPS.set(t, `${NAMES[k]}-${i + 1}`));
   for (const n of [3, 7, 14, 21, 30]) CLIPS.set(PHRASES.streak(n), 'streak-' + n);
   const clip = text => CLIPS.get(text) || null;
+  // Decorar a ilha: quando chega um enfeite novo à caixa, quando chega a nuvenzinha de chuva (3 recusas) e quando a mãe acaba de decorar.
+  PHRASES.ilha = {
+    nova: ['Olha, há uma coisa nova para a ilha! Põe-na onde mais gostares.', 'Chegou um mimo novo à caixa da ilha. Fica à tua espera, sem pressa.'],
+    chuva: 'Chegou uma nuvenzinha de chuva à caixa. Até as nuvens choram às vezes, e está tudo bem.',
+    feito: 'Ficou mesmo com o teu toque. Gosto tanto de morar aqui!'
+  };
+  // Frases novas ainda sem gravação (só balão, nunca a voz do telemóvel). Quando houver o .mp3 em audio/nuvem/, juntar ao CLIPS e tirar daqui.
+  const TODO = { 'ilha-nova-1': PHRASES.ilha.nova[0], 'ilha-nova-2': PHRASES.ilha.nova[1], 'ilha-chuva': PHRASES.ilha.chuva, 'ilha-feito': PHRASES.ilha.feito };
 
-  window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip };
+  window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip, TODO };
 })();
