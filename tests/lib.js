@@ -52,6 +52,13 @@ const open = async (browser, base, { device = 'iPhone 13', st = state(), init = 
     if (consent) localStorage.setItem('pn-consent', consent);
     if (!intro) { localStorage.setItem('pn-nuvem-intro', '1'); localStorage.setItem('pn-nuvem-peek', '2099-01-01'); }
   }, [st, nuvemIntro, consent]);
+  // Os testes contam com o dia (de noite a nuvem dorme, não diz a frase do dia nem passeia). Fora das 8h–20h, a página passa a ver
+  // as 14h10 de hoje — a não ser que o próprio teste escolha a hora (`at(h)`, com setHours).
+  if (!/setHours\(/.test(init)) await ctx.addInitScript(() => {
+    const h = new Date().getHours(); if (h >= 8 && h < 20) return;
+    const T = new Date(); T.setHours(14, 10, 0, 0); const T0 = T.getTime(), D0 = Date.now(), RD = Date;
+    window.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [T0 + (RD.now() - D0)])); } static now() { return T0 + (RD.now() - D0); } };
+  });
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   page.errs = [];
