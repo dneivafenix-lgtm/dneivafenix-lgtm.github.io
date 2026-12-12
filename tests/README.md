@@ -23,6 +23,7 @@ Sai com erro (código 1) se algum teste falhar e lista os que falharam.
 | `ficheiros.test.js` | Sem browser. Os ficheiros da cache do `sw.js` existem; todos os scripts do `index.html` estão na cache; todas as fotos (alimentos, como servir, receitas) existem; cada frase gravada da nuvem tem o seu `.mp3`; os clipes animados e as caras existem; en/es/fr têm todas as chaves do pt (exceto as da nuvem, que só fala português); se mudaram ficheiros servidos em relação ao `main`, a versão da cache subiu. |
 | `arranque.test.js` | Primeira vez: aparece o arranque. Com registos, nos 4 idiomas: os separadores abrem sem erros, sem ficheiros em falta e sem «undefined». |
 | `instalar.test.js` | Pedido para pôr a app no ecrã principal (iPhone, Android, já instalada, menos de 3 registos, máximo de 3 pedidos) e a cópia de segurança aos 7 dias no iPhone sem a app. |
+| `voz.test.js` | Pedidos à nuvem sem IA (por escrito, como por voz): «o ovo correu bem/mal» (cartão, «sim», aviso do 112), «o que comeu hoje?», «o que lhe dou hoje?», «afinal não foi cenoura, foi abóbora», «apaga o lanche», «afinal gostou da pera», «Desfazer», a dica dos primeiros 7 dias e casos que não podem mexer em nada. |
 | `nuvem.test.js` | A nuvem abre, responde com gravações que existem, só guarda uma refeição depois do «sim», não guarda depois do «não», mostra o SNS 24 e o 112 num pedido de ajuda, e fica parada com «reduzir movimento». |
 
 ## Escrever um teste novo

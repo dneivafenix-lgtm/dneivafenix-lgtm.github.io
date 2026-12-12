@@ -727,6 +727,8 @@ dialog .points{margin-top:8px}
 .nvdock:focus-visible{outline:2px solid var(--brand);outline-offset:4px;border-radius:24px}
 body.bare .nvdock{display:none}
 .nvpeek{position:fixed;z-index:31;bottom:calc(76px + env(safe-area-inset-bottom) + var(--nvy,0px) + 86px);max-width:min(260px,calc(100vw - 32px));padding:12px 14px;border:0;border-radius:18px;background:var(--card);color:var(--ink);font:500 15px/1.4 inherit;text-align:left;box-shadow:var(--shadow);animation:nvpop .3s var(--ease-out)}
+.nvpeektry{display:block;margin-top:6px;font-size:13px;font-weight:400;line-height:1.35;color:var(--muted)}
+.nvfix li{font-weight:600}
 .nvpeek[data-side=r]{right:16px;border-bottom-right-radius:6px}.nvpeek[data-side=l]{left:16px;border-bottom-left-radius:6px}
 @keyframes nvpop{from{opacity:0;transform:translateY(8px) scale(.96)}}
 /* o palco */

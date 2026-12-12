@@ -38,7 +38,8 @@ const state = (extra = {}, n = 9) => {
 // Abre a app num telemóvel. `st` = estado (null = primeira vez), `init` = código a correr antes da página.
 // A página guarda os erros em `page.errs` (erros de JavaScript e ficheiros que faltam).
 // `consent`: resposta ao aviso da medição dos anúncios ('no' por omissão, para o aviso não tapar a nuvem; null = ainda sem resposta).
-const open = async (browser, base, { device = 'iPhone 13', st = state(), init = '', nuvemIntro = false, wait = 1500, ctx: ctxOpts = {}, consent = 'no', path = '' } = {}) => {
+// `time`: hora fixa do relógio da página (ex.: a meio da tarde, para a nuvem não estar a dormir).
+const open = async (browser, base, { device = 'iPhone 13', st = state(), init = '', nuvemIntro = false, wait = 1500, ctx: ctxOpts = {}, consent = 'no', path = '', time = null } = {}) => {
   const { devices } = require('playwright');
   const ctx = await browser.newContext({ ...devices[device], locale: 'pt-PT', timezoneId: 'Europe/Lisbon', serviceWorkers: 'block', ...ctxOpts });
   await ctx.route(/goatcounter|gc\.zgo\.at/, r => r.abort());
@@ -53,6 +54,7 @@ const open = async (browser, base, { device = 'iPhone 13', st = state(), init = 
     if (!intro) { localStorage.setItem('pn-nuvem-intro', '1'); localStorage.setItem('pn-nuvem-peek', '2099-01-01'); }
   }, [st, nuvemIntro, consent]);
   if (init) await ctx.addInitScript(init);
+  if (time) await ctx.clock.setFixedTime(time);
   const page = await ctx.newPage();
   page.errs = [];
   page.on('pageerror', e => page.errs.push(e.message));
