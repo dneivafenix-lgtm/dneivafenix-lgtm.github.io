@@ -1240,3 +1240,21 @@ Object.assign(window.DiaryI18n.fr, { decoPill: 'Décorer', decoTitle: 'Décorer 
     streak: (k, n) => `${k} : arrive avec des notes ${n} jours d’affilée.`, refusals: (k, n) => `${k} : arrive après ${n} refus. Même les nuages pleurent.` },
   decoBad: { ground: 'Pas ici. Choisissez l’herbe, le potager ou le chemin.', sky: 'Celle-ci va dans le ciel, au-dessus de l’île.', air: 'Pas ici. Montez-la un peu.',
     tree: 'Celui-ci va dans un arbre. Amenez-le sur une branche.', water: 'Le poisson reste dans la mare.' } });
+
+// Zonas da ilha (protótipo): a horta (escolher os alimentos) e a casinha (o diário).
+Object.assign(window.DiaryI18n.pt, { zoneBack: 'Ilha', hortaTitle: 'A horta', hortaHint: 'Toca numa planta para escolher os alimentos.', hortaFarm: 'No pomar e na quinta',
+  hortaAll: 'Todos os alimentos', hortaMore: 'Mais opções', hortaSeedName: g => `${g} (semente)`, hortaOther: '+ Outro grupo', hortaGo: 'Ir à horta',
+  hortaSeedLong: 'Ainda é uma semente: nasce na ilha com o primeiro alimento deste grupo.', hortaBasket: s => `No cesto: ${s}`,
+  hortaSave: (n, meal) => `Guardar no ${meal.toLowerCase()}` + (n ? ` (${n})` : ''), casaTitle: 'A casinha', casaPages: 'Ver todas as páginas' });
+Object.assign(window.DiaryI18n.en, { zoneBack: 'Island', hortaTitle: 'The garden', hortaHint: 'Tap a plant to choose the foods.', hortaFarm: 'Orchard and farm',
+  hortaAll: 'All foods', hortaMore: 'More options', hortaSeedName: g => `${g} (seed)`, hortaOther: '+ Another group', hortaGo: 'Go to the garden',
+  hortaSeedLong: 'Still a seed: it grows on the island with the first food from this group.', hortaBasket: s => `In the basket: ${s}`,
+  hortaSave: (n, meal) => `Save to ${meal.toLowerCase()}` + (n ? ` (${n})` : ''), casaTitle: 'The little house', casaPages: 'See all pages' });
+Object.assign(window.DiaryI18n.es, { zoneBack: 'Isla', hortaTitle: 'El huerto', hortaHint: 'Toca una planta para elegir los alimentos.', hortaFarm: 'Frutales y granja',
+  hortaAll: 'Todos los alimentos', hortaMore: 'Más opciones', hortaSeedName: g => `${g} (semilla)`, hortaOther: '+ Otro grupo', hortaGo: 'Ir al huerto',
+  hortaSeedLong: 'Aún es una semilla: nace en la isla con el primer alimento de este grupo.', hortaBasket: s => `En la cesta: ${s}`,
+  hortaSave: (n, meal) => `Guardar: ${meal.toLowerCase()}` + (n ? ` (${n})` : ''), casaTitle: 'La casita', casaPages: 'Ver todas las páginas' });
+Object.assign(window.DiaryI18n.fr, { zoneBack: 'Île', hortaTitle: 'Le potager', hortaHint: 'Touchez une plante pour choisir les aliments.', hortaFarm: 'Verger et ferme',
+  hortaAll: 'Tous les aliments', hortaMore: 'Plus d’options', hortaSeedName: g => `${g} (graine)`, hortaOther: '+ Autre groupe', hortaGo: 'Aller au potager',
+  hortaSeedLong: 'Encore une graine : elle pousse sur l’île avec le premier aliment de ce groupe.', hortaBasket: s => `Dans le panier : ${s}`,
+  hortaSave: (n, meal) => `Enregistrer au ${meal.toLowerCase()}` + (n ? ` (${n})` : ''), casaTitle: 'La maisonnette', casaPages: 'Voir toutes les pages' });

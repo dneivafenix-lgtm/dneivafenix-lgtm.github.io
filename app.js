@@ -234,7 +234,7 @@
     $('sheetBody').replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); if (!sheet.open) sheet.showModal(); $('sheetBody').scrollTop = 0;
   };
   // Folhas do «Hoje» (calendário, dia, «Para ti hoje», mais): refazem-se quando o ecrã se redesenha, para não ficarem com dados antigos.
-  let todaySheets = null, liveKey = '', liveMark = null;
+  let todaySheets = null, liveKey = '', liveMark = null, todayAdd = null;
   const openLive = k => {
     const kids = todaySheets && todaySheets[k] && todaySheets[k](); if (!kids) return;
     liveKey = k; liveMark = el('span', { hidden: true }); openSheet(liveMark, kids);
@@ -466,6 +466,14 @@
     } }, icon('repeat', 16), el('span', {}, el('b', {}, t().sameYesterday), ' · ', [...new Set(before.map(e => fname(F.byId.get(e.food))))].join(', '))));
     return out.length ? el('div', { class: 'quicks' }, out) : null;
   };
+  // Uma linha da lista de alimentos (foto, nome, coração, «novo», alergénio e o visto): marca e desmarca no conjunto `picked`.
+  const pickRow = (x, picked) => el('button', { class: 'pickrow', role: 'checkbox', 'aria-checked': String(picked.has(x.id)),
+    'aria-label': `${fname(x)}${x.allergen ? ', ' + t().allergenBadge : ''}${avoided(x) ? ', ' + t().avoidMark : ''}`,
+    onclick: e => { picked.has(x.id) ? picked.delete(x.id) : picked.add(x.id); e.currentTarget.setAttribute('aria-checked', String(picked.has(x.id))); } },
+    foodArt(x, 'pthumb'),
+    el('span', { class: 'pname' }, fname(x), state.favFoods.includes(x.id) && el('span', { class: 'pfav', 'aria-hidden': 'true' }, icon('heart', 14)), countFor(x.id) ? null : el('span', { class: 'newtag' }, t().newTag)),
+    x.allergen && el('span', { class: 'palg' }, el('i', {}), t().allergenShort),
+    el('span', { class: 'pbox', 'aria-hidden': 'true' }, icon('check', 16)));
   const openPicker = (date, meal) => {
     if (!meal) return openMealPick(date);
     if (!hasRecipes()) pickMode = 'foods';
@@ -500,13 +508,8 @@
         : pickCat === 'recent' ? recent.map(id => F.byId.get(id)) : pickCat === 'fav' ? F.foods.filter(x => !fav(x)) : F.foods.filter(x => x.cat === pickCat);
       cats.hidden = !!ql;
       list.className = 'picklist';
-      list.replaceChildren(...(items.length ? items.map(x => el('button', { class: 'pickrow', role: 'checkbox', 'aria-checked': String(picked.has(x.id)),
-        'aria-label': `${fname(x)}${x.allergen ? ', ' + t().allergenBadge : ''}${avoided(x) ? ', ' + t().avoidMark : ''}`,
-        onclick: e => { picked.has(x.id) ? picked.delete(x.id) : picked.add(x.id); e.currentTarget.setAttribute('aria-checked', String(picked.has(x.id))); sync(); } },
-        foodArt(x, 'pthumb'),
-        el('span', { class: 'pname' }, fname(x), !fav(x) && el('span', { class: 'pfav', 'aria-hidden': 'true' }, icon('heart', 14)), countFor(x.id) ? null : el('span', { class: 'newtag' }, t().newTag)),
-        x.allergen && el('span', { class: 'palg' }, el('i', {}), t().allergenShort),
-        el('span', { class: 'pbox', 'aria-hidden': 'true' }, icon('check', 16)))) : [emptyNote(t().noResults)]));
+      list.replaceChildren(...(items.length ? items.map(x => pickRow(x, picked)) : [emptyNote(t().noResults)]));
+      list.onclick = e => { if (e.target.closest && e.target.closest('.pickrow')) sync(); };
     };
     const input = el('input', { class: 'search', type: 'search', 'aria-label': t().search, oninput: e => { q = e.target.value; fill(); } });
     const recent = recentFoods(date);
@@ -1484,6 +1487,11 @@
   const deleteJournal = e => openSheet(sheetHead('', t().journalTitle), el('p', { style: 'margin-top:10px' }, t().journalDelete),
     el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
       el('button', { class: 'danger', onclick: () => { dropMedia(e); state.baby.journal = state.baby.journal.filter(x => x.id !== e.id); save(); closeSheet(); render(); } }, t().remove)));
+  // Escrever na página de um dia (só texto): a página do diário e o caderno da casinha (zonas da ilha) guardam daqui.
+  const journalAdd = (book, date, title, text) => {
+    const e = { book, id: 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date, title, text, audio: false, secs: 0, mood: '', photo: false, at: date === todayIso() ? nowHM() : '' };
+    state.baby.journal.push(e); save(); return e;
+  };
   // Diário: um caderno com uma página por dia. Tudo o que se escreve num dia vai para a mesma página.
   const viewJournal = () => {
     const J = state.baby.journal.filter(e => e.book === jbook), today = todayIso(), name = state.baby.name, mkey = d => jbook === 'parents' ? d + '|p' : d;
@@ -1517,8 +1525,8 @@
       oninput: () => { area.style.height = 'auto'; area.style.height = area.scrollHeight + 'px'; saveBtn.disabled = !area.value.trim(); } });
     const saveBtn = el('button', { class: 'primary small', disabled: true, onclick: () => {
       const text = area.value.trim(); if (!text) return;
-      state.baby.journal.push({ book: jbook, id: 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: jday, title: question, text, audio: false, secs: 0, mood: '', photo: false, at: jday === today ? nowHM() : '' });
-      jq = null; save(); render(); toast(t().jSaved);
+      journalAdd(jbook, jday, question, text);
+      jq = null; render(); toast(t().jSaved);
     } }, t().jSavePage);
     const writer = el('div', { class: 'jwriter' },
       question && el('p', { class: 'jq hand' }, question),
@@ -2133,7 +2141,7 @@
     // A nuvem vai até uma planta da horta, inclina-se para ela (como quem cuida da horta) e volta; o regador dá uma inclinadela.
     const wander = () => {
       const pick = horta.filter(h => ISLE.GARDEN.includes(h.dataset.k));
-      if (!pick.length || walking || art.dataset.mood !== 'idle') return;
+      if (!pick.length || walking || art.dataset.mood !== 'idle' || document.body.classList.contains('zoning')) return;
       const h = pick[Math.floor(Math.random() * pick.length)], W = box.clientWidth, H = box.clientHeight, N = ISLE.NUVEM, [hx, hy, hw] = h.at;
       const side = Math.sign(hx - N[0]) || 1, gap = (N[2] * .42 + hw * .3) * W;
       const dx = Math.max(-.3 * W, Math.min(.3 * W, (hx - N[0]) * W - side * gap)), dy = (hy - N[1]) * H * .8;
@@ -2300,7 +2308,10 @@
         el('img', { class: 'islesun ' + sun, src: `img/ceu/${sun}.webp`, alt: '', loading: 'lazy', decoding: 'async', style: skyPos(sun, ISLE.SKY_SPOT[sun]) }),
         skyThings),
       el('div', { class: 'islelayer islenear', 'data-depth': 11 }, el('i', { class: 'isleshade', 'aria-hidden': 'true' }),
-        el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: 'img/ilha/ilha.webp', alt: '', decoding: 'async', draggable: false }), horta, marcos, life, nv,
+        el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: 'img/ilha/ilha.webp', alt: '', decoding: 'async', draggable: false }),
+          world ? el('button', { class: 'islebed', 'aria-label': t().hortaTitle, onclick: () => zoneOpen('horta'), // a terra da horta: leva à horta (zonas)
+            style: `left:${pc(ISLE.BED[0])};top:${pc(ISLE.BED[1])};width:${pc(ISLE.BED[2] - ISLE.BED[0])};height:${pc(ISLE.BED[3] - ISLE.BED[1])};z-index:51` }) : null,
+          horta, marcos, life, nv,
           isleDeco().items.map(decoNode))),
       snow);
     // O letreiro com o nome da ilha (no mundo do «Hoje»), por cima do meio da ilha.
@@ -2377,10 +2388,11 @@
   const wpopClose = () => { if (wpop) { wpop.remove(); wpop = null; } document.querySelectorAll('#isleWorld .isle .on').forEach(x => x.classList.remove('on')); };
   document.addEventListener('pointerdown', e => { if (wpop && !wpop.contains(e.target) && !(e.target.closest && e.target.closest('#isleWorld .isle button'))) wpopClose(); }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && wpop) wpopClose(); });
-  const wpopOpen = (node, title, lines) => {
+  const wpopOpen = (node, title, lines, act) => {
     wpopClose();
     if (!node.isConnected) return;
-    const pop = wpop = el('div', { class: 'wpop', role: 'status' }, el('b', {}, title), lines.filter(Boolean).map(l => el('span', {}, l)));
+    const pop = wpop = el('div', { class: 'wpop', role: 'status' }, el('b', {}, title), lines.filter(Boolean).map(l => el('span', {}, l)),
+      act ? el('button', { class: 'linkish wpopgo', onclick: () => { wpopClose(); act[1](); } }, act[0]) : null);
     document.body.append(pop);
     const r = node.getBoundingClientRect(), W = document.documentElement.clientWidth, pw = pop.offsetWidth, ph = pop.offsetHeight;
     const head = document.querySelector('header.top').getBoundingClientRect().bottom, cx = r.left + r.width / 2;
@@ -2480,9 +2492,11 @@
     WL = { off, big: p => p ? `translate(${((M.x - L.x) * p).toFixed(1)}px,${((M.y - L.y) * p).toFixed(1)}px) scale(${(1 + (k - 1) * p).toFixed(4)})` : '' };
     wsGo(wsState || wsSaved(), true);
     if (decoMode) decoLayout(true);
+    if (zone) zoneLayout(true);
   };
-  const worldOff = () => { if (decoMode) decoLeave(true); if (worldStop) { worldStop(); worldStop = null; } wpopClose(); worldS = null; worldOn = false; WL = null; document.body.classList.remove('isleline', 'onworld', 'worldnight'); };
+  const worldOff = () => { zoneDrop(); if (decoMode) decoLeave(true); if (worldStop) { worldStop(); worldStop = null; } wpopClose(); worldS = null; worldOn = false; WL = null; document.body.classList.remove('isleline', 'onworld', 'worldnight'); };
   const worldBuild = () => {
+    zoneDrop(); // redesenhou-se (depois de guardar, outro idioma…): sai da zona sem viagem
     if (worldStop) { worldStop(); worldStop = null; }
     wpopClose();
     const box = $('isleWorld');
@@ -2494,9 +2508,11 @@
     // num marco: o que é e quando chegou; na nuvem (fora do português): quem é.
     const tell = (title, line, node) => {
       const g = node && node.dataset.k, ids = ISLE.HOME[g] ? S.foods.get(g) || [] : null;
+      // Zonas da ilha: a casinha leva para dentro (o diário); o balão de um grupo tem «Ir à horta».
+      if (g === 'casinha' && zoneOpen('casa')) return;
       const lines = ids ? [ids.length ? t().isleTried(ids.length) + ': ' + ids.map(id => fname(F.byId.get(id))).join(', ') : '',
         first.get(g) ? t().isleSince(fmtDate(first.get(g), { day: 'numeric', month: 'long' })) : ''] : [line];
-      const show = () => wpopOpen(node, title, lines);
+      const show = () => wpopOpen(node, title, lines, ids ? [t().hortaGo, () => zoneOpen('horta', { group: g })] : null);
       if (isleHop(node === S.nv ? S.art : node.firstChild)) setTimeout(show, 140); else show();
     };
     S = isleScene({ world: true, was, tell, onNuvem: pt ? () => { wpopClose(); openStage({ from: S.nv }); } : () => tell(t().isleNuvemLabel, t().isleNuvem, S.nv) });
@@ -2607,7 +2623,7 @@
       if (decoMode && !was.onButton) decoMenuClose();
     };
     box.onpointerdown = e => {
-      if (e.button > 0 || !zoomEls()) return;
+      if (e.button > 0 || !zoomEls() || zone) return; // numa zona, a ilha não se mexe com o dedo
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       if (ptrs.size === 1) { worldEat = false; addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up); }
       if (ptrs.size === 2) {
@@ -2838,6 +2854,243 @@
         decoPush(); const d = isleDeco(); Object.assign(d, { name: '', items: [], moved: {} }); save();
         if (decoMode) decoMode.name.value = ''; closeSheet(); decoRefresh();
       } }, t().decoReset)));
+  // ---------- As zonas da ilha (protótipo) ----------
+  // Cada momento do dia acontece num sítio da ilha: o mundo aproxima-se dessa zona, a nuvem vai lá e a zona passa a mexer-se.
+  // · A horta (escolher os alimentos): «Adicionar», uma refeição vazia, a terra da horta ou «Ir à horta» no balão de um grupo. As 10
+  //   plantas da horta ficam grandes e com o nome; as que ainda não nasceram aparecem como sementes (nunca bloqueiam nada); os outros
+  //   14 grupos (pomar e quinta), «Todos os alimentos» (a pesquisa de sempre) e «Mais opções» (a folha do registo) ficam na bandeja.
+  //   Num grupo escolhem-se os alimentos (vários, e de vários grupos: ficam no cesto) e guarda-se com addFoods, como na escolha de sempre.
+  // · A casinha (o diário): a casinha ou o botão «Diário». O mundo entra pela casinha e abre-se o interior, com a nuvem ao lado do caderno
+  //   (a página do dia, guardada com journalAdd); enquanto a mãe escreve, a nuvem escreve também (lápis e linhas) e olha para a página.
+  // Viagem curta: nas 3 primeiras visitas a cada zona até 700 ms, depois 300 ms (contagem em pn-zonas); tocar durante a viagem salta para
+  // o fim; «‹ Ilha» e Esc voltam da mesma maneira. Só transform e opacity, em transições CSS com a curva ease-out (nunca a partir de
+  // scale(0)). Com «reduzir movimento» não há viagem: a zona aparece e desaparece só com opacidade. O registo por voz com a nuvem não passa por aqui.
+  const ZONE_KEY = 'pn-zonas', ZONE_EASE = 'cubic-bezier(.23,1,.32,1)';
+  let zone = null, zoneEat = 0;
+  const zoneVisits = () => { try { return JSON.parse(localStorage.getItem(ZONE_KEY) || '{}') || {}; } catch { return {}; } };
+  const zoneCount = kind => { try { const v = zoneVisits(); v[kind] = (+v[kind] || 0) + 1; localStorage.setItem(ZONE_KEY, JSON.stringify(v)); } catch { /* sem contagem: a viagem fica a calma */ } };
+  const groupShort = g => String(t().isleGroups[g]).split(/,|\s(?:e|&|y|et)\s/)[0];
+  // A câmara: o recorte da ilha (frações da imagem) cabe na caixa B do ecrã ({l, t, r, b}). Devolve o transform do palco e onde fica
+  // cada ponto da ilha no ecrã (a ilha ocupa no palco 96 % da largura, a 2 % da esquerda e a 5 % do fundo: ver .islebox).
+  const zoneCam = (frame, B) => {
+    const { L } = WL0, s = L.s, sx = f => (.02 + .96 * f) * s, sy = f => (.3044 + .6456 * f) * s;
+    const [x0, y0, x1, y1] = frame, k = Math.max(1, Math.min((B.r - B.l) / (sx(x1) - sx(x0)), (B.b - B.t) / (sy(y1) - sy(y0)), 4));
+    const tx = (B.l + B.r) / 2 - L.x - k * (sx(x0) + sx(x1)) / 2, ty = (B.t + B.b) / 2 - L.y - k * (sy(y0) + sy(y1)) / 2;
+    return { k, css: `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${k.toFixed(4)})`, at: (fx, fy) => [L.x + tx + k * sx(fx), L.y + ty + k * sy(fy)] };
+  };
+  // O recorte e o sítio da nuvem de cada zona (a casinha conta a partir do sítio onde está, que a mãe pode ter mudado ao decorar).
+  const zoneSpot = kind => {
+    const Z = ISLE.ZONES[kind], o = Z.at ? isleAt(Z.at) : [0, 0];
+    return { frame: Z.frame.map((v, i) => v + o[i % 2]), nuvem: [Z.nuvem[0] + o[0], Z.nuvem[1] + o[1], Z.nuvem[2]] };
+  };
+  const zoneNv = ([x, y, sc]) => {
+    const nv = worldS.nv, box = nv.parentNode, N = ISLE.NUVEM;
+    return `translate(${((x - N[0]) * box.offsetWidth).toFixed(1)}px,${((y - N[1]) * box.offsetHeight).toFixed(1)}px) scale(${sc})`;
+  };
+  const zoneInert = on => [document.querySelector('.wdock'), document.querySelector('.wtop'), $('tabs')].forEach(x => { if (x) x.inert = on; });
+  // Uma viagem: cada [elemento, transform] vai para o sítio numa transição CSS de `ms`; tocar no ecrã a meio salta para o fim.
+  const zoneTrip = (moves, ms, done) => {
+    const z = zone;
+    const end = () => { if (z.moving !== end) return; z.moving = null; clearTimeout(z.tripT); done(); };
+    moves.forEach(([n, tf]) => { if (!n) return; n.style.transition = ms ? `transform ${ms}ms ${ZONE_EASE}` : 'none'; n.style.transform = tf; });
+    z.moving = end; z.moves = moves;
+    if (ms) z.tripT = setTimeout(end, ms + 40); else end();
+  };
+  const zoneSkip = () => {
+    const z = zone; if (!z || !z.moving) return;
+    z.moves.forEach(([n]) => { if (n) n.style.transition = 'none'; });
+    z.ui.forEach(n => { n.style.transitionProperty = 'none'; }); // corta a entrada a meio (a zona fica logo à vista)
+    void document.body.offsetWidth;
+    z.moving();
+  };
+  // O toque que salta a viagem não carrega no que aparece debaixo do dedo.
+  document.addEventListener('pointerdown', () => { if (zone && zone.moving) { zoneSkip(); zoneEat = Date.now(); } }, true);
+  document.addEventListener('click', e => { if (zoneEat && Date.now() - zoneEat < 600) { zoneEat = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && zone && !zone.leaving && !sheet.open && !wpop && !document.querySelector('.nvstage[open]')) { e.preventDefault(); zoneLeave(); } }, true);
+  // Põe a câmara e a nuvem no sítio da zona (com viagem, ou logo, ao redesenhar ou mudar o tamanho do ecrã).
+  const zoneLayout = (quick, ms = 0, done) => {
+    const stage = document.querySelector('#isleWorld .wstage');
+    if (!zone || zone.leaving || !WL0 || !stage || !worldS) return;
+    const spot = zoneSpot(zone.kind), de = document.documentElement, W = de.clientWidth, H = de.clientHeight;
+    const head = document.querySelector('header.top').getBoundingClientRect().bottom;
+    document.body.style.setProperty('--zt', Math.round(head) + 'px');
+    const B = zone.kind === 'horta' ? { l: 8, r: W - 8, t: zone.ui[0].getBoundingClientRect().bottom + 34, b: H - zone.ui[1].offsetHeight - 28 } : { l: 0, r: W, t: head, b: H };
+    const cam = zone.cam = zoneCam(spot.frame, B);
+    if (zone.place) zone.place(cam);
+    const moves = [[stage, cam.css], [worldS.nv, zoneNv(spot.nuvem)]];
+    if (quick) moves.forEach(([n, tf]) => { n.style.transition = 'none'; n.style.transform = tf; });
+    else zoneTrip(moves, ms, done);
+  };
+  // Entrar numa zona. Devolve false quando não dá (outro dia, a decorar, sem o mundo): quem chama faz o de sempre.
+  const zoneOpen = (kind, opts = {}) => {
+    if (zone || decoMode || tab !== 'today' || day !== todayIso() || !worldS || !WL0 || !$('isleWorld') || !worldS.nv.isConnected) return false;
+    wpopClose(); closeSheet();
+    const visits = +zoneVisits()[kind] || 0, ms = CALM ? 0 : visits < 3 ? 700 : 300;
+    zoneCount(kind);
+    Object.assign(ZM, { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0, vz: 0, vx: 0, vy: 0, moving: false, hold: false }); zoomApply();
+    zone = { kind, ms, gentle: visits < 3, first: !visits, meal: MEALS.includes(opts.meal) ? opts.meal : mealNow(), basket: new Set(), ui: [], moving: null, saved: false, nvZ: worldS.nv.style.zIndex };
+    document.body.classList.add('zoning'); document.body.dataset.zone = kind; document.body.dataset.zoneTrip = String(ms);
+    $('isleWorld').classList.add('zoning'); zoneInert(true);
+    worldS.nv.getAnimations().forEach(a => a.cancel());
+    if (kind === 'horta') worldS.nv.style.zIndex = 130;
+    const ui = kind === 'horta' ? hortaUI() : casaUI();
+    Object.assign(zone, { ui: ui.nodes, place: ui.place });
+    // A zona aparece na segunda metade da viagem (na casinha, o interior cobre o mundo como quem entra pela porta).
+    ui.nodes.forEach(n => { n.classList.add('zui'); n.style.transitionDuration = (ms ? Math.round(ms * .5) : 160) + 'ms'; n.style.transitionDelay = Math.round(ms * .5) + 'ms'; document.body.append(n); });
+    void document.body.offsetWidth;
+    ui.nodes.forEach(n => n.classList.add('on'));
+    if (!CALM) nvGesture(worldS.art, 'hop');
+    zoneLayout(false, ms, () => { if (zone && !zone.leaving) { const f = zone.ui[0].querySelector('.zback'); if (f) f.focus({ preventScroll: true }); ui.after(opts); } });
+    return true;
+  };
+  // Voltar à ilha, com a mesma viagem curta. Depois de guardar alguma coisa, redesenha (a nuvem da ilha salta de alegria).
+  const zoneLeave = then => {
+    const z = zone; if (!z || z.leaving) return;
+    if (z.moving) zoneSkip();
+    wpopClose();
+    const stage = document.querySelector('#isleWorld .wstage'), ms = z.ms;
+    z.ui.forEach(n => { n.style.transitionProperty = 'opacity'; n.style.transitionDelay = '0ms'; n.style.transitionDuration = (ms ? Math.round(ms * .5) : 160) + 'ms'; n.classList.remove('on'); });
+    z.leaving = true;
+    const fin = () => { if (zone !== z) return; zoneDrop(); if (then) then(); else if (z.saved) render(); };
+    if (!stage || !worldS) return fin();
+    zoneTrip([[stage, wsState === 'min' && WL ? WL.big(1) : ''], [worldS.nv, 'none']], ms, () => setTimeout(fin, ms ? 0 : 170));
+  };
+  // Sair logo, sem viagem (o mundo vai ser redesenhado, ou mudou-se de separador).
+  const zoneDrop = () => {
+    const z = zone; if (!z) return;
+    zone = null; clearTimeout(z.tripT); clearTimeout(z.quietT);
+    z.ui.forEach(n => n.remove());
+    document.body.classList.remove('zoning'); delete document.body.dataset.zone;
+    const box = $('isleWorld'); if (box) box.classList.remove('zoning');
+    zoneInert(false);
+    const stage = document.querySelector('#isleWorld .wstage'); if (stage) stage.style.transition = '';
+    if (worldS && worldS.nv) { worldS.nv.style.transition = ''; worldS.nv.style.transform = ''; worldS.nv.style.zIndex = z.nvZ; }
+  };
+  const zoneBar = (title, sub) => el('div', { class: 'zonebar' }, el('button', { class: 'zback', onclick: () => zoneLeave() }, '‹ ', t().zoneBack),
+    el('div', { class: 'zbtitle' }, el('h2', {}, title), sub ? el('p', { class: 'muted' }, sub) : null));
+  // ---- A horta ----
+  const zoneMeals = after => el('div', { class: 'chips zmeals', role: 'group', 'aria-label': t().mealLabel }, MEALS.map(m =>
+    el('button', { class: 'chip', type: 'button', 'data-m': m, 'aria-pressed': String(!!zone && zone.meal === m), onclick: () => {
+      if (!zone) return; zone.meal = m;
+      document.querySelectorAll('.zmeals .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
+      hortaBasket(); if (after) after();
+    } }, t().meals[m])));
+  const hortaUI = () => {
+    const order = worldS.order;
+    const tile = g => el('button', { class: 'ztile' + (order.includes(g) ? '' : ' seed'), 'data-g': g, onclick: () => hortaGroup(g),
+      'aria-label': order.includes(g) ? t().isleGroups[g] : t().hortaSeedName(t().isleGroups[g]) },
+      el('span', { class: 'ztimg', 'aria-hidden': 'true' }, isleImg(ISLE.ART[g])), el('span', { class: 'ztname', 'aria-hidden': 'true' }, groupShort(g)));
+    const basket = el('div', { class: 'zbasket', 'aria-live': 'polite' });
+    zone.hint = zone.gentle && nuvemOn() && !nightNow() ? NV.PHRASES.zona.horta : t().hortaHint; // nas primeiras visitas, é a nuvem que explica
+    const tray = el('section', { class: 'zonetray', 'aria-label': t().hortaTitle },
+      zoneMeals(), basket,
+      el('p', { class: 'eyebrow' }, t().hortaFarm),
+      el('div', { class: 'ztgrid' }, ISLE.FARM.map(tile)),
+      el('div', { class: 'zfoot' },
+        el('button', { class: 'ghost small', onclick: () => openPicker(todayIso(), zone ? zone.meal : mealNow()) }, t().hortaAll),
+        el('button', { class: 'ghost small', onclick: () => todayAdd ? todayAdd() : openMealPick(todayIso()) }, t().hortaMore)));
+    const hits = el('div', { class: 'zonehits' });
+    zone.basketEl = basket; setTimeout(hortaBasket, 0);
+    return { nodes: [zoneBar(t().hortaTitle), tray, hits], place: cam => hortaHits(hits, cam),
+      after: opts => { if (opts.group) hortaGroup(opts.group); else if (zone.hint !== t().hortaHint) { setMood(worldS.art, 'happy', 1600); nvGesture(worldS.art, 'wiggle'); } } };
+  };
+  // As 10 plantas da horta, grandes e com o nome, por cima do desenho (as que ainda não nasceram: semente, com a planta clarinha).
+  const hortaHits = (hits, cam) => {
+    const order = worldS.order;
+    hits.replaceChildren(...ISLE.GARDEN.map(g => {
+      const on = order.includes(g), [x, y, w] = on ? isleAt(g) : ISLE.HOME[g], k = ISLE.ART[g], [iw, ih] = ISLE.DIM[k];
+      const [l, tp] = cam.at(x - w / 2, y - w * ih / iw * ISLE_AR * .96), [r, bt] = cam.at(x + w / 2, y);
+      // A fila de trás tem o nome por cima (a da frente, por baixo), para os nomes não taparem as plantas da outra fila.
+      // em cada fila, os nomes alternam entre duas alturas (as plantas vizinhas estão perto).
+      const back = ISLE.HOME[g][1] < .55, row = ISLE.GARDEN.filter(h => (ISLE.HOME[h][1] < .55) === back).sort((a, b) => ISLE.HOME[a][0] - ISLE.HOME[b][0]);
+      return el('button', { class: 'zplant' + (on ? '' : ' seed') + (back ? ' up' : '') + (row.indexOf(g) % 2 ? ' tier2' : ''), 'data-g': g, onclick: () => hortaGroup(g),
+        'aria-label': on ? t().isleGroups[g] : t().hortaSeedName(t().isleGroups[g]),
+        style: `left:${l.toFixed(1)}px;top:${tp.toFixed(1)}px;width:${(r - l).toFixed(1)}px;height:${(bt - tp).toFixed(1)}px;z-index:${Math.round(y * 100)}` },
+        on ? null : isleImg(k, { className: 'zghost' }), el('span', { class: 'zlabel', 'aria-hidden': 'true' }, groupShort(g)));
+    }));
+  };
+  // O cesto: o que já se escolheu (de um ou mais grupos) e o botão para guardar na refeição.
+  const hortaBasket = () => {
+    const b = zone && zone.basketEl; if (!b) return;
+    const ids = [...zone.basket];
+    b.classList.toggle('full', !!ids.length);
+    b.replaceChildren(...(ids.length ? [el('span', { class: 'zbtxt' }, t().hortaBasket(ids.map(id => fname(F.byId.get(id))).join(', '))),
+      el('button', { class: 'primary small', onclick: hortaSave }, t().hortaSave(ids.length, t().meals[zone.meal]))] : [el('span', { class: 'muted zbtxt' }, zone.hint || t().hortaHint)]));
+  };
+  // Os alimentos de um grupo (de foods.js), para escolher um ou vários, com a refeição e o guardar.
+  const hortaGroup = g => {
+    if (!zone) return;
+    const foods = F.foods.filter(f => ISLE.group(f.id, f.cat) === g), on = worldS.order.includes(g), tried = foods.filter(f => countFor(f.id)).length;
+    const saveBtn = el('button', { class: 'primary zsave', onclick: hortaSave });
+    const sync = () => { if (!zone) return; const n = zone.basket.size; saveBtn.disabled = !n; saveBtn.textContent = t().hortaSave(n, t().meals[zone.meal]); hortaBasket(); };
+    const list = el('div', { class: 'picklist', onclick: e => { if (e.target.closest && e.target.closest('.pickrow')) sync(); } }, foods.map(x => pickRow(x, zone.basket)));
+    sync();
+    openSheet(sheetHead('', t().isleGroups[g]),
+      el('p', { class: 'muted' }, on ? t().isleTried(tried) : t().hortaSeedLong),
+      zoneMeals(sync), list,
+      el('div', { class: 'pickbar zpickbar' }, el('button', { class: 'ghost', onclick: closeSheet }, t().hortaOther), saveBtn));
+  };
+  const hortaSave = () => {
+    if (!zone || !zone.basket.size) return;
+    const meal = zone.meal, n = addFoods(todayIso(), meal, [...zone.basket]);
+    zone.basket.clear(); zone.saved = true;
+    closeSheet(); toast(t().mealAdded(n, t().meals[meal]));
+    zoneLeave();
+  };
+
+  // ---- A casinha ----
+  // O interior. PROVISÓRIO: desenho feito só com CSS e com a arte que já existe (paredes creme, janela com o céu de nuvens, prateleira
+  // com o cesto, a bilha e o presente, mesinha); vai ser trocado por arte nova. O caderno é a página do dia do «Diário do bebé».
+  const casaUI = () => {
+    const today = todayIso(), book = 'baby', Q = t().questions;
+    const mine = () => state.baby.journal.filter(e => e.book === book && e.date === today);
+    const q0 = Q[Math.floor(parse(today).getTime() / 864e5) % Q.length];
+    let question = mine().some(e => e.title === q0) ? '' : q0;
+    const art = nuvemArt(); art.dataset.mood = 'idle';
+    const note = el('span', { class: 'casanote', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
+    const moments = el('div', { class: 'casamoments' });
+    const drawMoments = () => moments.replaceChildren(...mine().map(e => el('p', { class: 'jlines casamoment' }, e.text || t().voiceNote)));
+    const qEl = question ? el('p', { class: 'jq hand' }, question) : null;
+    let typed = 0;
+    // A nuvem escreve com a mãe: o lápis mexe-se, as linhas do papelinho dela aparecem e os olhos vão para a página.
+    const writing = () => {
+      if (!zone) return;
+      scene.classList.add('writing'); typed++;
+      [...note.children].forEach((x, i) => x.classList.toggle('on', i < Math.min(3, 1 + Math.floor(typed / 14))));
+      if (art.dataset.mood !== 'listen') setMood(art, 'listen');
+      art.style.setProperty('--ex', '4%'); art.style.setProperty('--ey', '6%');
+      clearTimeout(zone.quietT);
+      zone.quietT = setTimeout(() => { scene.classList.remove('writing'); setMood(art, 'idle'); art.style.removeProperty('--ex'); art.style.removeProperty('--ey'); }, 1400);
+      const say = scene.querySelector('.casasay'); if (say) say.remove();
+    };
+    const area = el('textarea', { class: 'jlines casaarea', rows: 4, maxLength: 4000, placeholder: t().journalPlaceholder, 'aria-label': t().journalText,
+      oninput: () => { saveBtn.disabled = !area.value.trim(); writing(); } });
+    const saveBtn = el('button', { class: 'primary small', disabled: true, onclick: () => {
+      const text = area.value.trim(); if (!text || !zone) return;
+      journalAdd(book, today, question, text);
+      zone.saved = true; question = ''; if (qEl) qEl.remove();
+      area.value = ''; saveBtn.disabled = true; typed = 0; drawMoments();
+      [...note.children].forEach(x => x.classList.remove('on'));
+      toast(t().jSaved); setMood(art, 'happy', 1800); nvGesture(art, 'hop');
+    } }, t().jSavePage);
+    const shelf = k => isleImg(k, { className: 'casaitem i-' + k, loading: 'eager' });
+    const scene = el('section', { class: 'casa', 'aria-label': t().casaTitle },
+      el('div', { class: 'casaroom', 'aria-hidden': 'true' },
+        el('div', { class: 'casawin' }), el('div', { class: 'casashelf' }, shelf('cesto'), shelf('bilha-leite'), shelf('presente')), el('div', { class: 'casafloor' })),
+      zoneBar(t().casaTitle),
+      el('div', { class: 'casadesk' },
+        el('div', { class: 'casanv' }, el('span', { class: 'casanvart' }, art), el('span', { class: 'casaslip', 'aria-hidden': 'true' }, note, el('span', { class: 'casapencil' }))),
+        el('div', { class: 'jpaper casabook' },
+          el('p', { class: 'jpdate hand' }, fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' })),
+          moments, qEl, area,
+          el('div', { class: 'jtools' }, saveBtn,
+            el('button', { class: 'ghost small withtag', onclick: () => { jbook = book; openJournalForm(null, today); } }, icon('photo', 18), t().jMedia),
+            el('button', { class: 'linkish casapages', onclick: () => { zoneDrop(); jbook = book; jday = today; tab = 'journal'; render(); window.scrollTo(0, 0); } }, t().casaPages)))));
+    drawMoments();
+    return { nodes: [scene], place: null, after: () => {
+      if (zone && zone.first && nuvemOn()) scene.querySelector('.casanv').append(el('p', { class: 'casasay', role: 'status' }, NV.PHRASES.zona.casa));
+    } };
+  };
   let isleFitT = 0;
   const isleFitSoon = () => { cancelAnimationFrame(isleFitT); isleFitT = requestAnimationFrame(() => { isleFitT = 0; if (tab === 'today' && $('isleWorld')) { wpopClose(); worldLayout(); } }); };
   let isleResizeT = 0;
@@ -3364,6 +3617,7 @@
         hasRecipes() ? opt('journal', t().optRecipe, t().optRecipeHint, premium(() => openRecipePicker(day)), ptag()) : null,
         opt('note', t().optNote, t().optNoteHint, openNote),
         opt('journal', t().optJournal, t().optJournalHint, () => openJournalForm(null, day))));
+    todayAdd = openAdd; // a horta (zonas da ilha) tem «Mais opções», que abre esta folha
     const fresh = entries.filter(e => firstSeen.get(e.food) === day).length, reacted = entries.filter(e => e.reaction).length;
 
     // Alergénios oferecidos nos últimos dois dias que ainda não têm resposta.
@@ -3475,7 +3729,7 @@
     const mealTile = m => {
       const rows = entries.filter(e => e.meal === m), late = day === todayIso() && mealsLate().includes(m);
       return el('button', { class: 'mealtile' + (rows.length ? ' has' : ''), 'aria-label': rows.length ? `${t().meals[m]}: ${names(rows)}` : t().addToMeal(t().meals[m]) + (late ? `, ${t().mealLate}` : ''),
-        onclick: () => rows.length ? openLive('day') : openPicker(day, m) },
+        onclick: () => rows.length ? openLive('day') : (day === todayIso() && zoneOpen('horta', { meal: m })) || openPicker(day, m) },
         el('span', { class: 'mtname' }, t().meals[m], late && el('i', { class: 'mdot', 'aria-hidden': 'true' })),
         rows.length ? el('span', { class: 'mtfoods' }, names(rows)) : el('span', { class: 'mtadd', 'aria-hidden': 'true' }, icon('plus', 18)));
     };
@@ -3484,7 +3738,7 @@
     const nav = (ic, label, fn) => el('button', { class: 'tnav', onclick: fn }, icon(ic, 18), el('span', {}, label));
     const navRow = () => el('div', { class: 'todaynav' },
       nav('calendar', t().calTitle, () => openLive('cal')),
-      nav('journal', t().journalTitle, () => { tab = 'journal'; render(); window.scrollTo(0, 0); }),
+      nav('journal', t().journalTitle, () => { if (day === todayIso() && zoneOpen('casa')) return; tab = 'journal'; render(); window.scrollTo(0, 0); }),
       nav('more', t().moreTitle, () => openLive('more')));
     const forYouRow = () => forYou.length ? el('button', { class: 'card foryou', onclick: () => openLive('foryou') },
       el('span', { class: 'rtxt' }, el('span', { class: 'eyebrow' }, t().forYou), el('span', { class: 'rname' }, first ? first.textContent : '')),
@@ -3505,7 +3759,7 @@
               el('span', {}, t().sumFoods(entries.length)),
               fresh ? el('span', { class: 'new' }, t().sumNew(fresh)) : null,
               next ? el('span', {}, t().nextMilestone(next)) : null),
-            el('button', { class: 'skyadd', onclick: openAdd }, icon('plus', 16), t().add)),
+            el('button', { class: 'skyadd', onclick: () => zoneOpen('horta') || openAdd() }, icon('plus', 16), t().add)),
           el('div', { class: 'wmeals mealgrid', role: 'group', 'aria-label': t().daySummary }, MEALS.map(mealTile)),
           el('div', { class: 'wmore' },
             forYouRow(), navRow(),

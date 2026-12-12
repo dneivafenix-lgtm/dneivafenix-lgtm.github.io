@@ -204,7 +204,18 @@ window.DiaryIsle = (() => {
   const rainy = day => { let h = 7; for (const c of String(day)) h = (h * 31 + c.charCodeAt(0)) % 9973; return h % 4 === 0; };
   // Neve de 1 de dezembro a 28 de fevereiro.
   const snowy = d => { const m = d.getMonth() + 1; return m === 12 || m === 1 || (m === 2 && d.getDate() <= 28); };
+  // ---------- As zonas da ilha (protótipo) ----------
+  // Cada momento do dia acontece num sítio da ilha. `frame` = o recorte que a câmara mostra (x0, y0, x1, y1, em frações da imagem da ilha);
+  // `nuvem` = para onde vai a nuvem ([x, y] do pé e a escala). A casinha pode ter sido mudada de sítio (Decorar): o recorte e a nuvem
+  // contam-se a partir do sítio dela (`at`, somado ao lugar da casinha). BED = a terra da horta dentro da cerca (toca-se para ir à horta).
+  const ZONES = {
+    horta: { frame: [.11, .37, .5, .65], nuvem: [.475, .625, .5] },
+    casa: { at: 'casinha', frame: [-.075, -.2, .075, .025], nuvem: [.055, .02, .45] }
+  };
+  const BED = [.16, .44, .44, .66];
+  // As outras coisas da ilha (pomar, quinta, lago) ficam na bandeja da horta, pela ordem da ilha: fruta, cereais, proteínas e o resto.
+  const FARM = ['maca', 'pera', 'banana', 'abacate', 'laranja', 'pessego', 'pao', 'espiga', 'arroz', 'ovo', 'peixe', 'frango', 'iogurte', 'azeite'];
   return { GROUPS, BY_CAT, group, ART, GARDEN, DIM, file, HOME, NUVEM, ISLE_MARCOS, MARCO_ART, MARCO_SPOT, PAS, LIFE, LIFE_FROM, SKY_MARCOS, SKY_SPOT, STARS,
     grow, starSpots, rainy, snowy, DECO, DECO_S, DECO_MAX, NAME_MAX, earned, nextEarn, stats, GROUND, WATER, CLEARING, ground, water, sky, air, groundTop, SKY_TOP, SIGN,
-    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, TINTS };
+    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, TINTS, ZONES, BED, FARM };
 })();

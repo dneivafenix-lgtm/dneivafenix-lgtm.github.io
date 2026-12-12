@@ -432,8 +432,14 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     chuva: 'Chegou uma nuvenzinha de chuva à caixa. Até as nuvens choram às vezes, e está tudo bem.',
     feito: 'Ficou mesmo com o teu toque. Gosto tanto de morar aqui!'
   };
+  // Zonas da ilha (protótipo): quando a nuvem chega à horta e à casinha (só nas primeiras visitas).
+  PHRASES.zona = {
+    horta: 'Vamos à horta! Toca numa planta e escolhemos juntas.',
+    casa: 'Escreve tu, que eu vou anotando contigo no meu papelinho.'
+  };
   // Frases novas ainda sem gravação (só balão, nunca a voz do telemóvel). Quando houver o .mp3 em audio/nuvem/, juntar ao CLIPS e tirar daqui.
-  const TODO = { 'ilha-nova-1': PHRASES.ilha.nova[0], 'ilha-nova-2': PHRASES.ilha.nova[1], 'ilha-chuva': PHRASES.ilha.chuva, 'ilha-feito': PHRASES.ilha.feito };
+  const TODO = { 'ilha-nova-1': PHRASES.ilha.nova[0], 'ilha-nova-2': PHRASES.ilha.nova[1], 'ilha-chuva': PHRASES.ilha.chuva, 'ilha-feito': PHRASES.ilha.feito,
+    'zona-horta': PHRASES.zona.horta, 'zona-casa': PHRASES.zona.casa };
 
   window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip, TODO };
 })();
