@@ -1714,6 +1714,9 @@
   const NV_MORE = { abracar: 5, acordar: 6, beijinho: 6, cambalhota: 6, cantar: 6, darvolta: 10, encolher: 6, envergonhada: 6,
     espreitar: 6, nao: 5, palmas: 5, pensar: 5, provar: 6, respirar: 6, sim: 5, surpresa: 5, triste: 5 };
   const NV_ANIM = { ...NV_BASE, ...NV_MORE };
+  // Sem clipe animado (a nuvem de feltro do mundo), a reação escolhida para depois de falar fica num gesto do boneco (só transform).
+  const NV_JOY_GEST = { palmas: 'hop', sim: 'hop', surpresa: 'hop', acordar: 'hop', rir: 'wiggle', cantar: 'wiggle', provar: 'wiggle', nao: 'wiggle',
+    cambalhota: 'spin', darvolta: 'spin', abracar: 'squish', beijinho: 'squish', encolher: 'squish', espreitar: 'peek', envergonhada: 'peek', triste: 'peek' };
   const nvAnimBlobs = {}, nvAnimGet = {};
   let nvAnimLoading = null;
   const nvAnimFetch = n => nvAnimGet[n] || (nvAnimGet[n] = fetch(`img/nuvem-anim/${n}.webp`).then(r => r.ok ? r.blob() : null)
@@ -1743,7 +1746,12 @@
   const nvClipStop = node => { if (!node) return; clearTimeout(node.clipT); node.classList.remove('clipping'); const img = node.querySelector('.nvclip'); if (img) delete img.dataset.clip; };
   // Que clipe toca em cada estado (só no ecrã grande).
   const nvClipMood = (node, mood) => {
-    if (!node || !node.querySelector('.nvclip')) return;
+    if (!node) return;
+    if (!node.querySelector('.nvclip')) { // sem clipes (a nuvem de feltro do mundo): a reação fica num gesto, uma vez
+      const j = ['happy', 'care', 'idle'].includes(mood) && node.dataset.joy;
+      if (j) { delete node.dataset.joy; if (NV_JOY_GEST[j]) nvGesture(node, NV_JOY_GEST[j]); }
+      return;
+    }
     // Contente: o salto quando se guarda uma refeição; o risinho quando a mãe conta uma coisa boa ou lhe dá um nome.
     // dataset.joy = a reação escolhida para depois de falar (beijinho, palmas, abraço…); toca uma vez e esquece-se.
     const joy = ['happy', 'care', 'idle'].includes(mood) && node.dataset.joy;
@@ -1883,7 +1891,7 @@
   };
   // clips: gravações a tocar em vez de ler o texto (quando o texto junta frases fixas). Sem isso, procura a gravação da frase.
   const speak = (node, text, after, clips, then) => {
-    if (NV_MORE[node.dataset.joy]) nvAnimFetch(node.dataset.joy); // a reação descarrega enquanto ela fala
+    if (NV_MORE[node.dataset.joy] && node.querySelector('.nvclip')) nvAnimFetch(node.dataset.joy); // a reação descarrega enquanto ela fala (só no palco)
     setMood(node, 'talk');
     node.dataset.tone = after === 'care' ? 'care' : ''; // a consolar fala com a cara meiga, sem o sorriso aberto
     const gen = node.gen, done = () => { if (node.gen === gen) { setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); if (then) then(); } };
@@ -2069,10 +2077,10 @@
         // Desliza de onde a largaram até ao canto (em vez de saltar), com a curva forte de saída.
         const n = dock.getBoundingClientRect();
         if (!NV_CALM && dock.animate) dock.animate([{ translate: `${r.left - n.left}px ${r.top - n.top}px` }, { translate: '0 0' }], { duration: 380, easing: 'cubic-bezier(.23,1,.32,1)' });
-      } else if (e.type === 'pointerup') openStage();
+      } else if (e.type === 'pointerup') nvOpen({ go: true }); // leva ao «Hoje» e a conversa abre no mundo
     };
     dock.addEventListener('pointerup', end); dock.addEventListener('pointercancel', end);
-    dock.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStage(); } });
+    dock.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nvOpen({ go: true }); } });
     document.body.append(dock); placeDock();
     if (!NV_CALM) setTimeout(wander, 30000);
   };
@@ -2135,7 +2143,7 @@
     const layers = inline ? [] : [...root.querySelectorAll('.islelayer')].map(x => [x, +x.dataset.depth]);
     if (intro) {
       near.animate(inline ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'translateY(16%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 90, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
-      setTimeout(() => { if (night || !nv.isConnected) return; nvGesture(art, 'wiggle'); setMood(art, 'happy', 1500); }, 560); // a nuvem acena
+      setTimeout(() => { if (night || !nv.isConnected || document.body.classList.contains('zoning')) return; nvGesture(art, 'wiggle'); setMood(art, 'happy', 1500); }, 560); // a nuvem acena (não a meio de uma conversa)
     }
     const rnd = (a, b) => a + Math.random() * (b - a), t0 = performance.now();
     const today = todayIso(), G = order.length, FROM = ISLE.LIFE_FROM;
@@ -2159,7 +2167,7 @@
         { transform: at(1, side * 8), offset: .32 }, { transform: at(1, side * 8), offset: .58 }, { transform: at(1, 0), offset: .66 },
         { transform: at(.5, -side * 3, 5), offset: .8 }, { transform: 'none' }], { duration: 8200, easing: 'ease-in-out' });
       setTimeout(() => {
-        if (!nv.isConnected) return; setMood(art, 'care', 2000);
+        if (!nv.isConnected || document.body.classList.contains('zoning')) return; setMood(art, 'care', 2000);
         h.firstChild.animate([{ transform: 'none' }, { transform: `rotate(${-side * 6}deg)`, offset: .3 }, { transform: `rotate(${side * 3}deg)`, offset: .6 }, { transform: 'none' }], { duration: 1100, easing: 'ease-in-out' });
         life.regador.firstChild.animate([{ transform: 'none' }, { transform: 'rotate(-18deg)', offset: .3 }, { transform: 'rotate(-14deg)', offset: .7 }, { transform: 'none' }], { duration: 1500, easing: 'ease-in-out' });
       }, 8200 * .34);
@@ -2540,7 +2548,8 @@
       const show = () => wpopOpen(node, title, lines, ids ? [t().hortaGo, () => zoneOpen('horta', farm ? { group: g, farm: true } : { group: g })] : null);
       if (isleHop(node === S.nv ? S.art : node.firstChild)) setTimeout(show, 140); else show();
     };
-    S = isleScene({ world: true, was, tell, onNuvem: pt ? () => { wpopClose(); openStage({ from: S.nv }); } : () => tell(t().isleNuvemLabel, t().isleNuvem, S.nv) });
+    // Em português, tocar na nuvem abre a conversa ali mesmo, no mundo (já a conversar, ou no monte, tocar nela é falar).
+    S = isleScene({ world: true, was, tell, onNuvem: pt ? () => { wpopClose(); if (zone && zone.talk) zone.talk.tap(); else if (!zone) nvOpen({ from: S.nv }); } : () => tell(t().isleNuvemLabel, t().isleNuvem, S.nv) });
     if (b.ilhaVista.g !== S.order.length || b.ilhaVista.n !== S.n) { b.ilhaVista = { g: S.order.length, n: S.n }; save(); }
     box.classList.toggle('night', S.night); document.body.classList.toggle('worldnight', S.night);
     box.replaceChildren(...[el('div', { class: 'wstage' }, el('div', { class: 'wzoom' }, S.scene)), S.n ? null : el('p', { class: 'wempty' }, t().isleEmpty)].filter(Boolean));
@@ -2553,7 +2562,7 @@
     // Registou-se uma refeição desde o último desenho: a nuvem da ilha salta de alegria (depois de a folha do registo fechar, para se ver).
     const logN = state.log.length;
     const joy = () => {
-      const art = document.querySelector('#isleWorld .islenv .nvchar'); if (!art) return;
+      const art = document.querySelector('#isleWorld .islenv .nvchar'); if (!art || zone) return;
       if (sheetShown() || document.querySelector('.nvstage[open]')) return void setTimeout(joy, 250);
       setMood(art, 'happy', 2200); nvGesture(art, 'hop');
     };
@@ -2764,7 +2773,7 @@
   };
   // A nuvem diz uma frase curta num balão (só em português, de dia).
   const isleSay = (text, mood = 'happy') => {
-    if (!worldS || !nuvemOn() || worldS.night || !worldS.nv.isConnected) return;
+    if (!worldS || !nuvemOn() || worldS.night || !worldS.nv.isConnected || zone) return; // numa zona (conversa incluída) não se sobrepõe ao balão dela
     const say = worldS.nv.parentNode.querySelector('.wsay'); if (say) say.remove(); // nunca dois balões da nuvem ao mesmo tempo
     wpopOpen(worldS.nv, nvName() || t().isleNuvemLabel, [text]);
     setMood(worldS.art, mood, 2200); nvGesture(worldS.art, 'hop');
@@ -2968,12 +2977,18 @@
   const groupShort = g => String(t().isleGroups[g]).split(/,|\s(?:e|&|y|et)\s/)[0];
   // A câmara de uma zona, em px do ecrã: o recorte do mapa (`frame`, frações) cabe na caixa B do ecrã ({l, t, r, b}), ou o ponto `center`
   // fica ao meio de B com a aproximação `zoom` (em relação ao mapa normal). Devolve o transform do palco e onde fica cada ponto do mapa.
+  // Com `talk` (a conversa): a nuvem ao meio, com o pé a `at` da altura de B (perto do painel, para o balão caber por cima) e do tamanho
+  // que o espaço deixa (`h` = a parte da altura de B que ela ocupa, entre `min` e `max` de aproximação).
   const zoneCam = (Z, B) => {
     const S = WL0.S;
-    let k, cx, cy;
-    if (Z.center) { k = Z.zoom; [cx, cy] = Z.center; }
+    let k, cx, cy, ty = null;
+    if (Z.talk) {
+      const room = B.b - B.t, h = S * ISLE.NUVEM[2] * Z.nuvem[2] * 629 / 663;
+      k = Math.max(Z.talk.min, Math.min(Z.talk.max, room * Z.talk.h / h)); [cx, cy] = Z.nuvem;
+      ty = B.t + room * Z.talk.at - k * S * cy;
+    } else if (Z.center) { k = Z.zoom; [cx, cy] = Z.center; }
     else { const [x0, y0, x1, y1] = Z.frame; k = Math.max(.6, Math.min((B.r - B.l) / ((x1 - x0) * S), (B.b - B.t) / ((y1 - y0) * S), 4)); cx = (x0 + x1) / 2; cy = (y0 + y1) / 2; }
-    const tx = (B.l + B.r) / 2 - k * S * cx, ty = (B.t + B.b) / 2 - k * S * cy;
+    const tx = (B.l + B.r) / 2 - k * S * cx; if (ty === null) ty = (B.t + B.b) / 2 - k * S * cy;
     return { k, css: `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${k.toFixed(4)})`, at: (fx, fy) => [tx + k * S * fx, ty + k * S * fy] };
   };
   // O recorte e o sítio da nuvem de cada zona (a horta pela quinta abre com a câmara no pomar).
@@ -2983,8 +2998,8 @@
     return `translate(${((x - N[0]) * box.offsetWidth).toFixed(1)}px,${((y - N[1]) * box.offsetHeight).toFixed(1)}px) scale(${sc})`;
   };
   // Quando a zona (opaca) já cobre o ecrã, o mundo de baixo esconde-se (menos trabalho para o telemóvel); volta antes da viagem de regresso.
-  // O monte não cobre o mundo: é o próprio mapa, mais perto.
-  const zoneHide = on => { const w = $('isleWorld'); if (w) { w.classList.toggle('zhid', on && !!zone && zone.kind !== 'monte'); w.classList.toggle('zset', on); } };
+  // O monte e a conversa não cobrem o mundo: são o próprio mapa, mais perto.
+  const zoneHide = on => { const w = $('isleWorld'); if (w) { w.classList.toggle('zhid', on && !!zone && zone.kind !== 'monte' && zone.kind !== 'conversa'); w.classList.toggle('zset', on); } };
   const zoneInert = on => [document.querySelector('.wdock'), document.querySelector('.wtop'), $('tabs')].forEach(x => { if (x) x.inert = on; });
   // Uma viagem: cada [elemento, transform] vai para o sítio numa transição CSS de `ms`; tocar no ecrã a meio salta para o fim.
   const zoneTrip = (moves, ms, done) => {
@@ -3005,20 +3020,32 @@
   document.addEventListener('pointerdown', () => { if (zone && zone.moving) { zoneSkip(); zoneEat = Date.now(); } }, true);
   document.addEventListener('click', e => { if (zoneEat && Date.now() - zoneEat < 600) { zoneEat = 0; e.stopPropagation(); e.preventDefault(); } }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && zone && !zone.leaving && !sheet.open && !wpop && !document.querySelector('.nvstage[open]')) { e.preventDefault(); zoneLeave(); } }, true);
-  // Põe a câmara e a nuvem no sítio da zona (com viagem, ou logo, ao redesenhar ou mudar o tamanho do ecrã).
-  const zoneLayout = (quick, ms = 0, done) => {
+  // Põe a câmara e a nuvem no sítio da zona (com viagem, ou logo, ao redesenhar ou mudar o tamanho do ecrã). soft = só acompanhar o painel
+  // de baixo, que cresceu ou encolheu (uma transição curta que não conta como viagem: um toque a meio não é comido).
+  const zoneLayout = (quick, ms = 0, done, soft) => {
     const stage = document.querySelector('#isleWorld .wstage');
     if (!zone || zone.leaving || !WL0 || !stage || !worldS) return;
     const Z = zoneSpot(), de = document.documentElement, W = de.clientWidth, H = de.clientHeight, head = headB();
     document.body.style.setProperty('--zt', Math.round(head) + 'px');
     const bar = zone.ui.find(n => n.classList.contains('zonebar')), tray = zone.ui.find(n => n.classList.contains('zonetray') || n.classList.contains('montepanel'));
+    const low = zone.lastLow = zone.low ? zone.low() : tray ? tray.offsetHeight : 0; // o que tapa o fundo do ecrã (o painel, ou o cartão que subiu)
     const B = zone.kind === 'casa' ? { l: 0, r: W, t: head, b: H }
-      : { l: 8, r: W - 8, t: (bar ? bar.getBoundingClientRect().bottom : head) + 4, b: H - (tray ? tray.offsetHeight : 0) + 6 };
+      : { l: 8, r: W - 8, t: (bar ? bar.getBoundingClientRect().bottom : head) + 4, b: H - low + 6 };
     const cam = zone.cam = zoneCam(Z, B);
-    if (zone.place) zone.place(cam, B);
-    const moves = [[stage, cam.css], [worldS.nv, zoneNv(Z.nuvem)]];
-    if (quick) moves.forEach(([n, tf]) => { n.style.transition = 'none'; n.style.transform = tf; });
+    const extra = zone.place ? zone.place(cam, B) : null; // o balão da nuvem vai com a câmara
+    const moves = [[stage, cam.css], [worldS.nv, zoneNv(Z.nuvem)], ...(Array.isArray(extra) ? extra : [])];
+    if (quick || (soft && !ms)) moves.forEach(([n, tf]) => { n.style.transition = 'none'; n.style.transform = tf; });
+    else if (soft) moves.forEach(([n, tf]) => { n.style.transition = `transform ${ms}ms ${ZONE_EASE}`; n.style.transform = tf; });
     else zoneTrip(moves, ms, done);
+  };
+  // O painel de baixo mudou de altura (o cartão de confirmar subiu, apareceu a caixa de escrever…): a câmara acompanha, se mudou o bastante.
+  let zoneRelayoutT = 0;
+  const zoneRelayout = () => {
+    cancelAnimationFrame(zoneRelayoutT);
+    zoneRelayoutT = requestAnimationFrame(() => {
+      if (!zone || zone.leaving || zone.moving || !zone.low || Math.abs(zone.low() - (zone.lastLow || 0)) < 6) return;
+      zoneLayout(false, CALM ? 0 : 280, null, true);
+    });
   };
   // Entrar numa zona. Devolve false quando não dá (outro dia, a decorar, sem o mundo): quem chama faz o de sempre.
   // A câmara do mundo (ZM, no .wzoom) passa para o palco sem se notar; a viagem anima o palco; ao voltar, faz o caminho inverso.
@@ -3037,7 +3064,7 @@
     $('isleWorld').classList.add('zoning'); zoneInert(true);
     worldS.nv.getAnimations().forEach(a => a.cancel());
     if (kind === 'monte') worldS.nv.style.zIndex = 300;
-    const ui = kind === 'horta' ? hortaUI() : kind === 'monte' ? monteUI() : casaUI();
+    const ui = kind === 'horta' ? hortaUI() : kind === 'monte' ? monteUI() : kind === 'conversa' ? conversaUI(opts) : casaUI();
     Object.assign(zone, { ui: ui.nodes, place: ui.place, bye: ui.bye });
     // A zona aparece na segunda metade da viagem (na casinha, o interior cobre o mundo como quem entra pela porta).
     ui.nodes.forEach(n => { n.classList.add('zui'); n.style.transitionDuration = (ms ? Math.round(ms * .5) : 160) + 'ms'; n.style.transitionDelay = Math.round(ms * .5) + 'ms'; document.body.append(n); });
@@ -3343,8 +3370,8 @@
   // ---- O monte (desabafar) ----
   // A câmara desliza até ao monte e aproxima-se (2×); a nuvem senta-se lá em cima, calma e de olhos fechados, virada para o lago; de vez
   // em quando salta um peixe (nunca com «reduzir movimento»); a luz fica de fim de tarde. Em baixo, a nuvem convida a falar: é a conversa
-  // de sempre (openStage, com as frases de apoio, «Respirar um minuto com a nuvem» e, num pedido de ajuda, o SNS 24 e o 112), aberta já
-  // a ouvir ou com o que a mãe escreveu. E «Atirar uma pedra ao lago»: escreve-se uma preocupação e, em «Deixar ir», uma pedra voa até ao
+  // de sempre (nvTalk, com as frases de apoio, «Respirar um minuto com a nuvem» e, num pedido de ajuda, o SNS 24 e o 112), ali mesmo: a
+  // câmara fica no monte, a nuvem lá em cima responde num balão e os botões ficam no painel do monte. E «Atirar uma pedra ao lago»: escreve-se uma preocupação e, em «Deixar ir», uma pedra voa até ao
   // lago e desfaz-se em ondas. O texto não se guarda em lado nenhum (nem no telemóvel); com palavras de crise, em vez da pedra aparecem
   // os botões de ajuda. A conversa com a nuvem é só em português; nos outros idiomas fica a pedra.
   const HELP_RE = /\b(suicid\w*|kill myself|end my life|hurt myself|self[- ]harm|want to die|matarme|quitarme la vida|hacerme dano|quiero morir|me tuer|en finir|me faire du mal|veux mourir)\b/;
@@ -3356,15 +3383,20 @@
     const pt = nuvemOn(), box = worldS.nv.parentNode, P = NV.PHRASES.monte || {}, art = worldS.art;
     if (!worldS.night) setMood(art, 'calm');
     const dusk = el('div', { class: 'montedusk', 'aria-hidden': 'true' });
-    const input = pt ? el('input', { type: 'text', maxLength: 400, placeholder: t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite, autocomplete: 'off' }) : null;
-    const form = pt ? el('form', { class: 'nvtype montetype', hidden: true, onsubmit: e => { e.preventDefault(); const v = input.value.trim(); input.value = ''; if (v) openStage({ from: worldS.nv, text: v }); } },
-      input, el('button', { class: 'primary small', type: 'submit' }, t().nvSend)) : null;
-    const talk = pt ? el('div', { class: 'montetalk' },
-      el('div', { class: 'btnrow' },
-        el('button', { class: 'primary small withtag montemic', onclick: () => openStage({ from: worldS.nv, listen: true }) }, icon('mic', 18), t().monteTalk),
-        el('button', { class: 'ghost small montewrite', 'aria-expanded': 'false', onclick: e => { form.hidden = !form.hidden; e.currentTarget.setAttribute('aria-expanded', String(!form.hidden)); if (!form.hidden) input.focus(); } }, t().nvWrite)),
-      form,
-      el('button', { class: 'linkish montebreath', onclick: () => openStage({ from: worldS.nv, breathe: true }) }, t().nvBreath)) : null;
+    const panel = el('section', { class: 'montepanel', 'aria-label': t().monteTitle });
+    // A conversa (só em português): o mesmo coração do palco e do mundo, com o balão preso à nuvem do monte e o cartão a subir por cima do painel.
+    const T = pt ? nvTalk({ char: art, alive: () => !!zone && zone.kind === 'monte' && !zone.leaving && zone.talk === T, root: panel, micText: t().monteTalk,
+      refresh: () => { if (zone) zone.saved = true; }, onPanel: () => zoneRelayout() }) : null;
+    const say = T ? nvBalloon(T) : null, card = T ? el('div', { class: 'cvcardbox' }, T.panel) : null;
+    if (T) { T.panel.classList.add('cvcard'); T.typeForm.classList.add('montetype'); T.micBtn.classList.add('small', 'withtag', 'montemic'); zone.talk = T;
+      zone.low = () => Math.max(panel.offsetHeight, T.panel.classList.contains('up') ? T.panel.offsetHeight : 0); }
+    const talk = T ? el('div', { class: 'montetalk' }, T.heard,
+      el('div', { class: 'btnrow' }, T.micBtn,
+        el('button', { class: 'ghost small montewrite', 'aria-expanded': 'false', onclick: e => T.typeToggle(e.currentTarget) }, t().nvWrite)),
+      T.typeForm,
+      el('button', { class: 'linkish montebreath', onclick: () => T.breathe() }, t().nvBreath), T.aiNote) : null;
+    const ro = T && 'ResizeObserver' in window ? new ResizeObserver(() => { zoneRelayout(); say.fit(); }) : null;
+    if (ro) [panel, T.panel, T.bubble].forEach(n => ro.observe(n));
     const area = el('textarea', { class: 'stonearea', rows: 2, maxLength: 600, placeholder: t().stonePlaceholder, 'aria-label': t().stoneTitle, autocomplete: 'off' });
     const out = el('div', { class: 'stoneout', 'aria-live': 'polite' });
     const go = el('button', { class: 'primary small stonego', type: 'button', onclick: () => throwStone() }, t().stoneGo);
@@ -3375,8 +3407,7 @@
       if (zone && !zone.leaving) zoneLayout(false, CALM ? 0 : 300, () => {});
       area.focus({ preventScroll: true });
     } }, t().stoneTitle);
-    const panel = el('section', { class: 'montepanel', 'aria-label': t().monteTitle },
-      el('p', { class: 'montelead' }, pt ? P.lead : t().monteLead), talk,
+    panel.append(el('p', { class: 'montelead' }, pt ? P.lead : t().monteLead), talk || '',
       el('section', { class: 'montestone', 'aria-label': t().stoneTitle }, stoneOpen, stoneBox, out));
     const fx = new Set(), timers = new Set();
     const later = (fn, ms) => { const id = setTimeout(() => { timers.delete(id); fn(); }, ms); timers.add(id); };
@@ -3425,9 +3456,74 @@
       s.animate(k, { duration: 950, easing: 'cubic-bezier(.35,0,.65,1)' }).finished.catch(() => {}).then(() => { drop(s); if (zone && zone.kind === 'monte') { ripple(at, .05, 3); later(gone, 350); } });
     };
     area.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); throwStone(); } });
-    const bye = () => { timers.forEach(clearTimeout); timers.clear(); fx.forEach(n => n.remove()); fx.clear(); };
-    return { nodes: [dusk, zoneBar(t().monteTitle), panel], place: () => {}, bye,
+    const bye = () => { timers.forEach(clearTimeout); timers.clear(); fx.forEach(n => n.remove()); fx.clear(); if (ro) ro.disconnect(); if (T) T.end(); };
+    return { nodes: [dusk, zoneBar(t().monteTitle), say ? say.node : null, panel, card].filter(Boolean), place: (cam, B) => say ? say.place(cam, B, ISLE.ZONES.monte.nuvem) : null, bye,
       after: () => { if (!CALM) later(jump, 900); } };
+  };
+  // O balão da nuvem no mundo: preso à cabeça dela (anda com a câmara: vai nas viagens e quando o painel muda de altura), dentro do ecrã
+  // (encosta-se à borda, e o bico continua a apontar para ela) e sem passar para baixo da barra de cima (o texto desliza por dentro).
+  // Sem espaço por cima (no monte, ela está lá no alto), fica por baixo dela; sem espaço nenhum (ecrã pequeno com o cartão de confirmar
+  // em cima), esconde-se até haver (o que ela diz ouve-se e o cartão diz o mesmo).
+  const nvBalloon = T => {
+    const anchor = el('div', { class: 'cvanchor' }, T.bubble), node = el('div', { class: 'cvsayer' }, anchor);
+    T.bubble.classList.add('cvsay'); T.bubble.hidden = true;
+    let at = null;
+    const fit = () => {
+      const b = T.bubble; if (!at || b.hidden) return;
+      const W = document.documentElement.clientWidth, w = b.offsetWidth, left = Math.max(12 - at.x, Math.min(W - 12 - at.x - w, -w / 2));
+      b.style.left = left.toFixed(1) + 'px';
+      b.style.setProperty('--ax', Math.max(22, Math.min(w - 22, -left)).toFixed(1) + 'px');
+      b.style.removeProperty('--bh'); b.classList.remove('below', 'squeezed'); b.style.top = '';
+      const acts = b.lastChild.offsetHeight ? b.lastChild.offsetHeight + 8 : 0, need = b.offsetHeight, min = acts + 26 + 44;
+      const up = at.y - at.top - 12, down = at.low - at.foot - 14;
+      const where = need <= up ? 'up' : need <= down ? 'down' : Math.max(up, down) >= min ? (up >= down ? 'up' : 'down') : '';
+      if (!where) { b.classList.add('squeezed'); return; }
+      if (where === 'down') { b.classList.add('below'); b.style.top = (at.foot - at.y + 14).toFixed(1) + 'px'; }
+      b.style.setProperty('--bh', Math.max(40, Math.round((where === 'up' ? up : down) - acts - 26)) + 'px');
+    };
+    const head = ([x, y, sc]) => [x, y - ISLE.NUVEM[2] * sc * 629 / 663 * .86];
+    const place = (cam, B, spot) => {
+      const [x, y] = cam.at(...head(spot)), foot = cam.at(spot[0], spot[1])[1];
+      if (!anchor.style.transform && WL0) { // na primeira vez, parte de onde a nuvem estava (sem transição), para ir com a câmara
+        const p = worldS.walk || ISLE.NUVEM, [sx, sy] = head([p[0], p[1], 1]);
+        anchor.style.transition = 'none'; anchor.style.transform = `translate(${(ZM.x + ZM.z * WL0.S * sx).toFixed(1)}px,${(ZM.y + ZM.z * WL0.S * sy).toFixed(1)}px)`;
+        void anchor.offsetWidth;
+      }
+      at = { x, y, foot, top: B.t, low: B.b - 6 };
+      fit();
+      return [[anchor, `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`]];
+    };
+    return { node, fit, place };
+  };
+  // ---- A conversa (no mundo) ----
+  // Tocar na nuvem do mundo (ou na do canto, noutro separador): a câmara vai até ela, na clareira, e aproxima-se; ela fica na parte de
+  // cima do ecrã, com o balão por cima da cabeça, e em baixo fica o painel de vidro com «Falar», «Prefiro escrever», «Respirar um minuto
+  // com a nuvem», o que ela ouviu, o nome (✎), a voz e, só em teste, o «IA». Os cartões de confirmar e do diário sobem por cima do painel.
+  // Tocar nela é falar (ou interrompê-la). A primeira vez está a dormir: mantém-se o dedo nela para a acordar e ela apresenta-se no balão.
+  // «‹ Ilha» ou Esc voltam ao mundo. É a mesma conversa do palco (nvTalk): as mesmas frases, gravações e o mesmo pn-nuvem-*.
+  const conversaUI = (opts = {}) => {
+    const nv = worldS.nv, art = worldS.art, label0 = nv.getAttribute('aria-label');
+    const bar = zoneBar(nvName() || t().isleNuvemLabel), title = bar.querySelector('h2');
+    const panel = el('section', { class: 'montepanel cvpanel' + (opts.intro ? ' intro' : ''), 'aria-label': t().isleNuvemLabel });
+    const T = nvTalk({ char: art, alive: () => !!zone && zone.kind === 'conversa' && !zone.leaving && zone.talk === T, root: panel, holdEl: nv,
+      refresh: () => { if (zone) zone.saved = true; }, onPanel: () => zoneRelayout(), onName: n => { title.textContent = n || t().isleNuvemLabel; } });
+    const say = nvBalloon(T), card = el('div', { class: 'cvcardbox' }, T.panel);
+    T.panel.classList.add('cvcard'); T.typeForm.classList.add('montetype'); T.micBtn.classList.add('small', 'withtag', 'montemic');
+    const write = el('button', { class: 'ghost small montewrite', 'aria-expanded': 'false', onclick: e => T.typeToggle(e.currentTarget) }, t().nvWrite);
+    panel.append(T.heard,
+      el('div', { class: 'montetalk' }, SR ? el('div', { class: 'btnrow' }, T.micBtn, write) : null, T.typeForm,
+        el('div', { class: 'cvrow' }, el('button', { class: 'linkish montebreath cvbreath', onclick: () => T.breathe() }, t().nvBreath),
+          el('span', { class: 'cvtools' }, T.nameBtn, T.voiceBtn, nuvemTest ? T.aiBtn : null))),
+      T.aiNote, el('p', { class: 'fine cvfine' }, SR ? t().nvPrivacy : t().nvNoMic));
+    nv.setAttribute('aria-label', t().nvListen);
+    zone.talk = T;
+    // Em baixo: o painel, o cartão que subiu, ou (na apresentação, sem painel) um terço do ecrã, para ela ficar a meio.
+    zone.low = () => Math.max(panel.offsetHeight, T.panel.classList.contains('up') ? T.panel.offsetHeight : 0, panel.classList.contains('intro') ? innerHeight * .3 : 0);
+    const ro = 'ResizeObserver' in window ? new ResizeObserver(() => { zoneRelayout(); say.fit(); }) : null;
+    if (ro) [panel, T.panel, T.bubble].forEach(n => ro.observe(n));
+    return { nodes: [bar, say.node, panel, card], place: (cam, B) => say.place(cam, B, ISLE.ZONES.conversa.nuvem),
+      bye: () => { if (ro) ro.disconnect(); T.end(); art.classList.remove('breath'); delete art.dataset.joy; setMood(art, worldS && worldS.night ? 'sleep' : 'idle'); nv.setAttribute('aria-label', label0); },
+      after: o => T.start(o) };
   };
   let isleFitT = 0;
   const isleFitSoon = () => { cancelAnimationFrame(isleFitT); isleFitT = requestAnimationFrame(() => { isleFitT = 0; if (tab === 'today' && $('isleWorld')) { wpopClose(); worldLayout(); } }); };
@@ -3450,7 +3546,7 @@
     let nv = null;
     if (on) {
       const art = nuvemArt(); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
-      nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => openStage() }, art);
+      nv = el('button', { class: 'skynv', 'aria-label': 'Falar com a nuvem', onclick: () => nvOpen({ go: true }) }, art);
     }
     const hero = el('section', { class: 'sky' + (on ? ' hasnv' : '') + (isToday ? '' : ' past') },
       el('div', { class: 'skytop' }, hello, nv),
@@ -3481,7 +3577,7 @@
     const dayNum = Math.floor(parse(today).getTime() / 864e5);
     setTimeout(() => {
       if (!dock || !dock.isConnected) return;
-      peekNode = el('button', { class: 'nvpeek', 'data-side': dock.dataset.side, onclick: () => { hidePeek(); openStage(); } }, NV.pick(NV.PHRASES.daily, dayNum));
+      peekNode = el('button', { class: 'nvpeek', 'data-side': dock.dataset.side, onclick: () => { hidePeek(); nvOpen({ go: true }); } }, NV.pick(NV.PHRASES.daily, dayNum));
       peekNode.style.setProperty('--nvy', dock.style.getPropertyValue('--nvy'));
       document.body.append(peekNode); setMood(dock.firstChild, 'happy', 2400);
       setTimeout(hidePeek, 9000);
@@ -3495,33 +3591,35 @@
     if (lastLogCount >= 0 && n > lastLogCount) { setMood(dock.firstChild, 'happy', 2200); }
     else if (dock.firstChild.dataset.mood !== 'happy') setMood(dock.firstChild, nightNow() ? 'sleep' : 'idle');
     lastLogCount = n;
-    // Primeira vez: a nuvem apresenta-se sozinha (uma vez por telemóvel), no ecrã Hoje.
-    if (!lsGet('pn-nuvem-intro') && tab === 'today' && !document.querySelector('.nvstage') && !sheetShown()) {
-      lsSet('pn-nuvem-intro', '1'); setTimeout(() => { if (dock && !document.querySelector('.nvstage') && !sheetShown()) openStage({ intro: true }); }, 900);
+    // Primeira vez: a nuvem apresenta-se sozinha (uma vez por telemóvel), no ecrã Hoje: no mundo, a câmara vai até ela, que está a dormir
+    // na clareira (mantém-se o dedo nela para a acordar); sem o mundo (outro dia), no palco.
+    if (!lsGet('pn-nuvem-intro') && tab === 'today' && !document.querySelector('.nvstage') && !sheetShown() && !zone) {
+      lsSet('pn-nuvem-intro', '1'); setTimeout(() => { if (dock && tab === 'today' && !document.querySelector('.nvstage') && !sheetShown() && !zone) nvOpen({ intro: true }); }, 900);
       return;
     }
     maybePeek();
   };
 
-  // O palco: a nuvem em grande, com um balão por cima. Toca-se nela (ou no botão) para falar.
+  // ---------- A conversa com a nuvem ----------
+  // Um só coração (nvTalk: o balão, ouvir, escrever, confirmar, o diário, respirar, a ajuda, a apresentação, o nome e o modo IA) e três
+  // sítios onde a conversa acontece: no mundo do «Hoje» (a zona «conversa»: a câmara vai até à nuvem de feltro na clareira), no monte
+  // (a nuvem lá em cima fala num balão e o painel do monte tem os botões) e no palco de sempre (openStage, a janela só com a nuvem de
+  // peluche, para onde o mundo não está: outro dia, a decorar). As frases, as gravações e o que fica guardado (pn-nuvem-*) são os mesmos.
   // Os botões de ajuda a sério (SNS 24 e 112): na conversa com a nuvem e no monte (também nos outros idiomas).
   const nvHelpBtns = () => el('div', { class: 'btnrow' },
     el('a', { class: 'ghost nvcall', href: 'tel:808242424' }, t().nvCallSns || t().helpSns), el('a', { class: 'danger nvcall', href: 'tel:112' }, t().nvCall112 || t().help112));
-  const openStage = opts => {
-    const intro = !!(opts && opts.intro);
-    hidePeek();
-    let rec = null, listening = false;
-    const stage = el('dialog', { class: 'nvstage', 'aria-label': 'A nuvem' });
-    // Cresce a partir da nuvem do canto (de onde a mãe tocou) e, ao fechar, volta para lá.
-    // (ou da nuvem da ilha, no «Hoje» dos ecrãs grandes, onde ela mora)
-    const isl = document.body.classList.contains('isleline') && document.querySelector('#isleWorld .islenv');
-    const from = opts && opts.from && opts.from.isConnected ? opts.from : isl || (dock && dock.isConnected ? dock : null);
-    if (from) { const d = from.getBoundingClientRect(); if (d.width) stage.style.setProperty('--nvo', `${Math.round(d.left + d.width / 2)}px ${Math.round(d.top + d.height / 2)}px`); }
-    const char = nuvemArt('big');
+  // char = o boneco que fala; alive() = a conversa ainda está aberta; root = onde se marca «intro» e «asleep»; holdEl = onde se mantém o
+  // dedo para a acordar (e se toca para falar); refresh = o que fazer depois de guardar (no palco, redesenhar; no mundo, só ao sair);
+  // onPanel = o cartão de baixo subiu ou desceu; onName = a mãe deu-lhe um nome; micText = o texto do botão de falar.
+  const nvTalk = ({ char, alive, root, holdEl, refresh = render, onPanel, onName, micText }) => {
+    let rec = null, listening = false, started = false, asleep = false, wokeAt = 0, wakeAc = null;
+    const clips = !!char.querySelector('.nvclip'); // só o boneco do palco tem clipes animados
     const sayP = el('p', {}), sayActions = el('div', { class: 'nvsayacts' });
     const bubble = el('div', { class: 'nvsay', 'aria-live': 'polite' }, sayP, sayActions);
     const heard = el('p', { class: 'nvheard' });
     const panel = el('div', { class: 'nvpanel' });
+    const showPanel = () => { panel.classList.add('up'); if (onPanel) onPanel(true); };
+    const hidePanel = () => { panel.classList.remove('up'); if (onPanel) onPanel(false); };
     // Mãos livres: se a pessoa falou por voz, a nuvem volta a ouvir sozinha quando acaba de falar (pára ao primeiro silêncio).
     // pending = o que está à espera de confirmação («Guardo?»): a pessoa responde «sim» ou «não», ou carrega no botão.
     let byVoice = false, quiet = false, pending = null;
@@ -3530,6 +3628,7 @@
     const pickNew = list => { const l = list.filter(x => !lastSaid || x !== lastSaid[0]); return NV.pick(l.length ? l : list); };
     const say = (text, after, acts, clips) => {
       lastSaid = [text, after, acts, clips]; lastJoy = char.dataset.joy || '';
+      bubble.hidden = false;
       bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in');
       sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
       // Nas primeiras vezes, por baixo, explica que se pode interromper (como numa conversa a sério).
@@ -3537,7 +3636,7 @@
       if (tips < 3 && text.length > 60 && state.nuvemVoice && !aiNote.textContent) { aiNote.textContent = t().nvCutHint; aiNote.dataset.cut = '1'; lsSet('pn-nuvem-cut', String(tips + 1)); }
       // Mãos livres: volta logo a ouvir; se a nuvem estiver a meio de uma reação (beijinho, palmas…), a reação acaba
       // primeiro e só depois aparece o «a ouvir» (ver nvClipMood).
-      speak(char, text, after, clips, () => { if (byVoice && !quiet && stage.open) listen(true); });
+      speak(char, text, after, clips, () => { if (byVoice && !quiet && alive()) listen(true); });
     };
     // Interromper: tocar no balão cala a nuvem; tocar na nuvem ou em «Falar» cala-a e começa logo a ouvir.
     const interrupt = () => {
@@ -3549,14 +3648,14 @@
     bubble.addEventListener('click', e => { if (!e.target.closest('button, a, textarea, input')) interrupt(); });
     const dateFor = n => { const d = parse(todayIso()); d.setDate(d.getDate() - n); return iso(d); };
     // Cartão para confirmar: sobe do fundo. Dia, refeição, alimentos (cada um com «gostou») e suspeita de reação.
-    const closePanel = () => { panel.classList.remove('up'); pending = null; };
+    const closePanel = () => { hidePanel(); pending = null; };
     // Cartão para escrever no Diário do bebé: mostra o texto (pode corrigir-se) e guarda com «sim» ou com o botão.
     const journalCard = (text, announce) => {
       const area = el('textarea', { rows: 4, maxLength: 4000, value: text, 'aria-label': t().journalText });
       const saveIt = () => {
         const v = area.value.trim(); if (!v) return closePanel();
         state.baby.journal.push({ book: 'baby', id: 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: todayIso(), title: '', text: v.slice(0, 4000), audio: false, secs: 0, mood: '', photo: false, at: nowHM() });
-        save(); render(); closePanel(); char.dataset.joy = 'sim'; say(NV.PHRASES.journalSaved, 'happy', null, ['saved-2']);
+        save(); refresh(); closePanel(); char.dataset.joy = 'sim'; say(NV.PHRASES.journalSaved, 'happy', null, ['saved-2']);
       };
       panel.replaceChildren(
         el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvJournalCheck), el('button', { class: 'x', 'aria-label': t().close, onclick: closePanel }, '✕')),
@@ -3564,7 +3663,7 @@
         el('label', { class: 'field' }, el('span', { hidden: true }, t().journalText), area),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvJournalSave)),
         el('p', { class: 'fine' }, t().nvSayYes));
-      panel.classList.add('up'); pending = { save: saveIt };
+      showPanel(); pending = { save: saveIt };
       if (announce) say(NV.PHRASES.journalAsk, 'idle');
     };
     const confirmCard = (r, announce) => {
@@ -3578,7 +3677,7 @@
           if (have) { if (x.like !== null) have.like = x.like; if (reaction) { have.reaction = true; have.checked = true; } }
           else state.log.push({ id: stamp + i + Math.random().toString(36).slice(2, 6), food: x.id, date, like: x.like, reaction, checked: reaction, note: '', meal, recipe: null });
         });
-        save(); render(); close();
+        save(); refresh(); close();
         const fresh = items.filter(x => !before.has(x.id)).length, total = new Set(state.log.map(e => e.food)).size;
         // Em voz alta diz só as partes que têm gravação (a contagem de alimentos fica no balão).
         const ok = pickNew(NV.PHRASES.saved.filter(x => x !== NV.PHRASES.journalSaved)), okClip = NV.clip(ok); // «Já está no diário» fica para o Diário
@@ -3599,13 +3698,12 @@
         reaction && el('p', { class: 'info' }, t().algEmergency),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvSave(items.length))),
         el('p', { class: 'fine' }, t().nvSayYes)].filter(Boolean));
-      draw(); panel.classList.add('up'); pending = { save: saveIt };
+      draw(); showPanel(); pending = { save: saveIt };
       // Diz em voz alta o que percebeu, para se poder confirmar sem olhar para o ecrã.
       if (announce) say(NV.PHRASES.heardAsk, 'happy'); // o que percebeu (refeição, dia, alimentos) está no cartão
     };
     const helpBtns = nvHelpBtns;
-    // Resposta sem IA: frases escritas à mão, conforme o que a frase tem.
-    // Um minuto a respirar com a nuvem: ela cresce ao inspirar (4 s) e encolhe ao expirar (6 s), quatro vezes.
+    // Um minuto a respirar com a nuvem: ela cresce ao inspirar (4 s) e encolhe ao expirar (6 s), quatro vezes (só transform: scale).
     let breathT = [];
     const stopBreath = () => { quiet = false; if (breathT.length) hush(); breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); };
     const breathe = () => {
@@ -3616,7 +3714,7 @@
         hush();
         setMood(char, 'care'); char.classList.add('breath'); sayActions.replaceChildren();
         for (let i = 0; i < 4; i++) {
-          at(i * 10000, () => nvClip(char, 'respirar')); // incha e esvazia (6 s); o resto do ciclo fica com o movimento CSS
+          at(i * 10000, () => nvClip(char, 'respirar')); // no palco, incha e esvazia (6 s); no mundo e no resto do ciclo, o movimento CSS
           const cue = (txt, id) => { sayP.textContent = txt; if (state.nuvemVoice) { try { playClips([id], () => {}, () => {}); } catch { /* fica só o texto */ } } };
           at(i * 10000, () => cue(NV.PHRASES.breath.inn, 'breath-inn'));
           at(i * 10000 + 4000, () => cue(NV.PHRASES.breath.out, 'breath-out'));
@@ -3669,7 +3767,7 @@
     const understand = text => {
       text = String(text || '').trim();
       if (!text) return;
-      stopBreath(); lastText = text; heard.textContent = '«' + text + '»'; aiNote.textContent = ''; delete char.dataset.joy;
+      begin(); stopBreath(); lastText = text; heard.textContent = '«' + text + '»'; aiNote.textContent = ''; delete char.dataset.joy;
       const named = text.match(NAME_RE);
       if (named && cleanName(named[1])) { closePanel(); setName(cleanName(named[1])); return; }
       const r = NV.parse(text, F.foods);
@@ -3680,21 +3778,24 @@
       }
       closePanel();
       setMood(char, 'think');
-      if (!aiOn()) { setTimeout(() => localReply(r), 450); return; }
-      sayP.textContent = '…'; sayActions.replaceChildren();
-      nuvemAsk(text).then(out => aiReply(out, r)).catch(err => {
+      if (!aiOn()) { setTimeout(() => { if (alive()) localReply(r); }, 450); return; }
+      sayP.textContent = '…'; sayActions.replaceChildren(); bubble.hidden = false;
+      nuvemAsk(text).then(out => { if (alive()) aiReply(out, r); }).catch(err => {
+        if (!alive()) return;
         aiNote.textContent = t().nvAiFail(err.status === 401 ? t().nvAiBadKey : err.status === 429 ? t().nvAiLimit : err.status >= 500 ? t().nvAiBusy
           : err.status === 400 || err.status === 403 || err.status === 404 ? (err.detail || String(err.status)) : err.detail === 'refusal' ? t().nvAiRefused : t().nvAiOffline);
         localReply(r);
       });
     };
     // Voz para texto: usa o serviço do próprio telemóvel (Apple ou Google). A app não grava nem guarda o áudio.
-    const micLabel = el('span', {}, t().nvListen);
+    const micWord = micText || t().nvListen;
+    const micLabel = el('span', {}, micWord);
     const micBtn = el('button', { class: 'primary nvmic' }, icon('mic', 20), micLabel);
     const stop = () => { try { if (rec) rec.stop(); } catch { /* já parou */ } };
     // auto = a nuvem voltou a ouvir sozinha depois de falar: se não ouvir nada ou não puder, fica calada.
     const listen = auto => {
       auto = auto === true;
+      begin();
       if (!SR) { if (!auto) { typeForm.hidden = false; typeInput.focus(); } return; }
       if (listening) { if (!auto) stop(); return; }
       stopBreath();
@@ -3704,20 +3805,23 @@
         rec = new SR();
         rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
         rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; };
-        rec.onerror = e => { failed = true; byVoice = false; if (!auto) say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
+        rec.onerror = e => { failed = true; byVoice = false; if (!auto && alive()) say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
         rec.onend = () => {
-          listening = false; micBtn.classList.remove('on'); micLabel.textContent = t().nvListen;
+          listening = false; micBtn.classList.remove('on'); micLabel.textContent = micWord;
+          if (!alive()) return;
           if (text.trim()) { byVoice = true; understand(text); } else { byVoice = false; setMood(char, 'idle'); if (auto) heard.textContent = pending ? t().nvSayYes : t().nvTapAgain; }
         };
         rec.start();
         listening = true; micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
-        setMood(char, 'listen'); if (!auto) { heard.textContent = ''; sayP.textContent = NV.PHRASES.listening; sayActions.replaceChildren(); }
+        setMood(char, 'listen'); if (!auto) { heard.textContent = ''; sayP.textContent = NV.PHRASES.listening; sayActions.replaceChildren(); bubble.hidden = false; }
       } catch { byVoice = false; if (!auto) say(t().nvMicFail, 'idle'); }
     };
     micBtn.addEventListener('click', listen);
-    const typeInput = el('input', { type: 'text', maxLength: 400, placeholder: t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite });
+    const typeInput = el('input', { type: 'text', maxLength: 400, placeholder: t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite, autocomplete: 'off' });
     const typeForm = el('form', { class: 'nvtype', hidden: true, onsubmit: e => { e.preventDefault(); const v = typeInput.value; typeInput.value = ''; byVoice = false; understand(v); } },
       typeInput, el('button', { class: 'primary small', type: 'submit' }, t().nvSend));
+    // «Prefiro escrever»: mostra (ou esconde) a caixa de escrever.
+    const typeToggle = btn => { typeForm.hidden = !typeForm.hidden; if (btn) btn.setAttribute('aria-expanded', String(!typeForm.hidden)); if (!typeForm.hidden) typeInput.focus(); };
     // Escolher a voz: percorre as vozes portuguesas do telemóvel e diz uma frase de amostra com cada uma.
     const voicePick = el('button', { class: 'linkish nvwrite', hidden: true, onclick: () => {
       const list = ptVoices(); if (list.length < 2) return;
@@ -3733,16 +3837,15 @@
       state.nuvemVoice = !state.nuvemVoice; save(); e.currentTarget.setAttribute('aria-pressed', String(state.nuvemVoice));
       if (state.nuvemVoice) say(t().nvVoiceSample, 'idle', null, ['voice-sample']); else hush();
       syncVoice();
-    } }, icon('sound', 20)) : el('span', {});
-    if (nuvemVoiceOk()) { syncVoice(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', syncVoice); }
+    } }, icon('sound', 20)) : null;
     const aiNote = el('p', { class: 'fine nvainote', 'aria-live': 'polite' });
     // Painel de teste: colar a chave da API do Claude, desligar e apagar a memória da nuvem.
     const aiPanel = () => {
       pending = null;
       const input = el('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, placeholder: 'sk-ant-…', 'aria-label': t().nvAiKey });
-      const done = msg => { panel.classList.remove('up'); aiBtn.setAttribute('aria-pressed', String(aiOn())); if (msg) toast(msg); };
+      const done = msg => { hidePanel(); aiBtn.setAttribute('aria-pressed', String(aiOn())); if (msg) toast(msg); };
       panel.replaceChildren(...[
-        el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvAiTitle), el('button', { class: 'x', 'aria-label': t().close, onclick: () => panel.classList.remove('up') }, '✕')),
+        el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvAiTitle), el('button', { class: 'x', 'aria-label': t().close, onclick: () => hidePanel() }, '✕')),
         el('p', { class: 'muted' }, aiOn() ? t().nvAiOn : t().nvAiOff),
         el('label', { class: 'field' }, el('span', {}, t().nvAiKey), input),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => {
@@ -3753,22 +3856,13 @@
         aiOn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { lsSet(AI_KEY, null); done(t().nvAiRemoved); } }, t().nvAiRemove)),
         el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { aiForget(); done(t().nvAiForgot); } }, t().nvAiForget)),
         el('p', { class: 'fine' }, t().nvAiPrivacy)].filter(Boolean));
-      panel.classList.add('up');
+      showPanel();
     };
     const aiBtn = el('button', { class: 'nvround nvai', 'aria-pressed': String(aiOn()), 'aria-label': t().nvAiTitle, onclick: aiPanel }, 'IA');
-    const closeStage = () => {
-      stop(); hush();
-      if (NV_CALM || !stage.animate || stage.dataset.out) { stage.close(); return; }
-      stage.dataset.out = '1';
-      stage.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.6)' }], { duration: 200, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' })
-        .finished.then(() => stage.close()).catch(() => stage.close());
-    };
-    stage.addEventListener('close', () => { stop(); stopBreath(); if (nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice); stage.remove(); nuvemSync(); });
-    stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
-    // Nome da nuvem: dado pela mãe (por voz, «chama-te…», ou no botão do nome). Aparece por cima da nuvem.
+    // Nome da nuvem: dado pela mãe (por voz, «chama-te…», ou no botão do nome).
     const nameTag = el('p', { class: 'nvname' }, nvName());
     const setName = n => {
-      const m = nvMe(); m.name = n; nvMeSave(m); nameTag.textContent = n; nuvemSync(); char.dataset.joy = 'rir';
+      const m = nvMe(); m.name = n; nvMeSave(m); nameTag.textContent = n; if (onName) onName(n); nuvemSync(); char.dataset.joy = 'rir';
       say(n ? NV.PHRASES.nameThanks : NV.PHRASES.nameClear, 'happy');
     };
     const nameCard = () => {
@@ -3780,53 +3874,140 @@
         el('p', { class: 'muted' }, t().nvNameText),
         el('label', { class: 'field' }, el('span', { hidden: true }, t().nvNameLabel), input),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: ok }, t().nvNameSave)));
-      panel.classList.add('up'); setTimeout(() => input.focus(), 250);
+      showPanel(); setTimeout(() => input.focus(), 250);
     };
     const nameBtn = el('button', { class: 'nvround nvnamebtn', 'aria-label': t().nvNameTitle, onclick: nameCard }, '✎');
-    const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen, onclick: listen }, char);
-    stage.append(el('div', { class: 'nvsky' },
-      el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, voiceBtn, nameBtn, nuvemTest ? aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
-      el('div', { class: 'nvscene' }, bubble, el('div', { class: 'nvwho' }, nameTag, bigBtn), heard, aiNote),
-      el('div', { class: 'nvcontrols' }, SR ? micBtn : null, typeForm,
-        el('button', { class: 'linkish nvwrite', onclick: () => { typeForm.hidden = !typeForm.hidden; if (!typeForm.hidden) typeInput.focus(); } }, t().nvWrite),
-        voicePick,
-        el('p', { class: 'fine' }, SR ? t().nvPrivacy : t().nvNoMic)),
-      panel));
-    document.body.append(stage); stage.showModal();
-    sayP.tabIndex = -1; sayP.focus(); // o foco vai para o que a nuvem diz, não para o primeiro botão
-    // Apresentação (primeira vez): a nuvem explica em quatro passos o que faz e que está numa fase inicial.
+    // Cumprimento: pergunta primeiro pela mãe, conforme a hora; à noite, meio a dormir. Por baixo fica a dica do que pode dizer.
     const greet = () => {
-      // Cumprimento: pergunta primeiro pela mãe, conforme a hora; à noite, meio a dormir. Por baixo fica a dica do que pode dizer.
       const hour = new Date().getHours(), G = NV.PHRASES.greet;
       heard.textContent = t().nvHint;
       // Lembrança do dia (também à noite: acorda devagar e lembra-se de ontem).
       const back = nvRecall() || nvReencontro();
       if (back) { const m = nvMe(); m.told = todayIso(); nvMeSave(m); if (NV.PHRASES.reencontro.includes(back.text)) char.dataset.joy = 'espreitar'; }
-      if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => back ? say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null) : say(NV.PHRASES.greetNight, 'idle'), 700); }
+      if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => { if (!alive()) return; if (back) say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null); else say(NV.PHRASES.greetNight, 'idle'); }, 700); }
       else if (back) say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null);
       else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
       nvMark('');
     };
-    // Do monte: a conversa abre já a ouvir, já com o que a mãe escreveu, ou já a respirar (sem o cumprimento).
-    const ask = !intro && opts && (opts.text ? () => understand(opts.text) : opts.listen ? () => { heard.textContent = ''; listen(); } : opts.breathe ? breathe : null);
-    if (ask) { setMood(char, 'idle'); ask(); } else if (intro) {
-      stage.classList.add('intro');
+    // Apresentação (primeira vez): a nuvem dorme; a mãe mantém o dedo nela (ou usa o botão, ou Enter) e ela acorda e explica em quatro
+    // passos o que faz e que está numa fase inicial.
+    const introRun = () => {
+      root.classList.add('intro');
       const steps = NV.PHRASES.intro, moods = ['happy', 'idle', 'idle', 'care'];
-      const end = () => { lsSet('pn-nuvem-intro', '1'); stage.classList.remove('intro'); hush(); greet(); };
-      const step = i => say(steps[i], moods[i], [el('div', { class: 'btnrow nvintro' },
+      const end = () => { lsSet('pn-nuvem-intro', '1'); root.classList.remove('intro'); hush(); greet(); };
+      const step = i => { if (!alive()) return; say(steps[i], moods[i], [el('div', { class: 'btnrow nvintro' },
         i < steps.length - 1 ? el('button', { class: 'ghost', onclick: end }, t().nvSkip) : null,
         el('button', { class: 'primary', onclick: () => i < steps.length - 1 ? step(i + 1) : end() }, i < steps.length - 1 ? t().nvNext : t().nvStart),
-        el('p', { class: 'fine nvsteps' }, `${i + 1} / ${steps.length}`))]);
-      heard.textContent = ''; step(0);
-    } else if (!nightNow()) {
-      // Acena antes de falar. Na primeira vez o clipe ainda não está no telemóvel: espera por ele até 1,5 s.
-      const wave = () => { if (!stage.open) return; if (nvClip(char, 'acenar')) { heard.textContent = t().nvHint; setTimeout(() => { if (stage.open) greet(); }, 1300); } else greet(); };
-      if (nvAnimBlobs.acenar || NV_CALM) wave();
-      else { let went = false; const go = () => { if (!went) { went = true; wave(); } }; nvAnimFetch('acenar').then(go); setTimeout(go, 1500); }
-    } else greet();
-    // Os clipes descarregam-se na primeira vez que a nuvem abre; quando chegam, entram no estado em que ela estiver.
-    nvAnimLoad().then(() => { if (stage.open) nvClipMood(char, char.dataset.mood); });
-    if (!SR) typeForm.hidden = false;
+        el('p', { class: 'fine nvsteps' }, `${i + 1} / ${steps.length}`))]); };
+      heard.textContent = '';
+      if (!holdEl) { step(0); return; }
+      const W = NV.PHRASES.wake, HOLD = 1100, label0 = holdEl.getAttribute('aria-label');
+      const ring = el('span', { class: 'nvring', 'aria-hidden': 'true' });
+      ring.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><ellipse cx="50" cy="50" rx="48" ry="48" pathLength="100"/></svg>';
+      let timer = 0;
+      const wake = () => {
+        if (!asleep) return;
+        asleep = false; wokeAt = Date.now(); clearTimeout(timer); holdEl.classList.remove('holding', 'nvwakeon'); ring.remove(); root.classList.remove('asleep');
+        if (wakeAc) { wakeAc.abort(); wakeAc = null; }
+        holdEl.setAttribute('aria-label', label0 === W.button ? t().nvListen : label0 || t().nvListen);
+        try { if (navigator.vibrate) navigator.vibrate(20); } catch { /* sem vibração */ }
+        const played = !NV_CALM && nvClip(char, 'acordar');
+        if (!played) { setMood(char, 'happy', 1200); nvGesture(char, 'hop'); }
+        setTimeout(() => step(0), played ? 1500 : 500);
+      };
+      asleep = true; root.classList.add('asleep'); setMood(char, 'sleep'); if (clips) nvAnimFetch('acordar');
+      // O balão diz que está a dormir (sem voz: a nuvem está a dormir) e tem o botão para quem não pode manter o dedo.
+      bubble.hidden = false; sayP.textContent = W.hint;
+      sayActions.replaceChildren(el('button', { class: 'linkish nvwakebtn', onclick: wake }, W.button));
+      holdEl.setAttribute('aria-label', W.button); holdEl.classList.add('nvwakeon'); holdEl.append(ring);
+      wakeAc = new AbortController(); const sig = { signal: wakeAc.signal };
+      holdEl.addEventListener('pointerdown', e => { if (!asleep) return; e.preventDefault(); holdEl.classList.add('holding'); clearTimeout(timer); timer = setTimeout(wake, HOLD); }, sig);
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) holdEl.addEventListener(ev, () => {
+        if (!asleep || !holdEl.classList.contains('holding')) return;
+        clearTimeout(timer); holdEl.classList.remove('holding'); sayP.textContent = W.more;
+      }, sig);
+      holdEl.addEventListener('keydown', e => { if (asleep && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); wake(); } }, sig);
+      holdEl.addEventListener('contextmenu', e => { if (asleep) e.preventDefault(); }, sig);
+      stopWake = () => { clearTimeout(timer); ring.remove(); holdEl.classList.remove('holding', 'nvwakeon'); holdEl.setAttribute('aria-label', label0 || ''); };
+    };
+    let stopWake = null;
+    // Prepara a conversa uma vez (a voz do telemóvel, só no modo IA de teste, pode mudar a lista de vozes a meio).
+    const begin = () => {
+      if (started) return;
+      started = true;
+      if (nuvemVoiceOk()) { syncVoice(); if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', syncVoice); }
+    };
+    // Abrir: com a apresentação, já a ouvir, já com o que a mãe escreveu, já a respirar (do monte) ou com o cumprimento (acena antes de falar).
+    const start = (opts = {}) => {
+      begin();
+      const intro = !!opts.intro;
+      if (!opts.keep) { sayP.tabIndex = -1; sayP.focus({ preventScroll: true }); } // o foco vai para o que a nuvem diz, não para o primeiro botão
+      const ask = !intro && (opts.text ? () => understand(opts.text) : opts.listen ? () => { heard.textContent = ''; listen(); } : opts.breathe ? breathe : null);
+      if (ask) { if (char.dataset.mood !== 'talk') setMood(char, 'idle'); ask(); }
+      else if (intro) introRun();
+      else if (!nightNow()) {
+        // Acena antes de falar. No palco, na primeira vez o clipe ainda não está no telemóvel: espera por ele até 1,5 s. No mundo, um gesto.
+        const wave = () => { if (!alive()) return; if (nvClip(char, 'acenar')) { heard.textContent = t().nvHint; setTimeout(() => { if (alive()) greet(); }, 1300); } else { nvGesture(char, 'wiggle'); greet(); } };
+        if (!clips || nvAnimBlobs.acenar || NV_CALM) wave();
+        else { let went = false; const go = () => { if (!went) { went = true; wave(); } }; nvAnimFetch('acenar').then(go); setTimeout(go, 1500); }
+      } else greet();
+      // Os clipes descarregam-se na primeira vez que a nuvem abre no palco; quando chegam, entram no estado em que ela estiver.
+      if (clips) nvAnimLoad().then(() => { if (alive()) nvClipMood(char, char.dataset.mood); });
+      if (!SR) typeForm.hidden = false;
+    };
+    // Fechar: cala-se, pára de ouvir e de respirar e volta ao normal (ou a dormir, à noite).
+    const end = () => {
+      stop(); hush(); stopBreath(); if (stopWake) { stopWake(); stopWake = null; } if (wakeAc) { wakeAc.abort(); wakeAc = null; }
+      asleep = false; pending = null; byVoice = false; root.classList.remove('intro', 'asleep');
+      if (started && nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice);
+      started = false;
+    };
+    // Tocar na nuvem: cala-a e começa a ouvir (a dormir, não: acorda-se a manter o dedo; o toque que a acordou não conta).
+    const tap = e => { if (asleep || Date.now() - wokeAt < 800) return; listen(e); };
+    return { bubble, sayP, heard, panel, micBtn, typeForm, typeInput, typeToggle, voiceBtn, voicePick, aiNote, aiBtn, nameTag, nameBtn,
+      listen, understand, breathe, interrupt, start, end, tap, asleep: () => asleep, busy: () => listening || char.dataset.mood === 'talk' };
+  };
+  // O palco: a nuvem de peluche em grande, com um balão por cima (onde o mundo não está). Toca-se nela (ou no botão) para falar.
+  const openStage = opts => {
+    hidePeek();
+    const stage = el('dialog', { class: 'nvstage', 'aria-label': 'A nuvem' });
+    // Cresce a partir da nuvem do canto (de onde a mãe tocou) e, ao fechar, volta para lá.
+    const from = opts && opts.from && opts.from.isConnected ? opts.from : dock && dock.isConnected ? dock : null;
+    if (from) { const d = from.getBoundingClientRect(); if (d.width) stage.style.setProperty('--nvo', `${Math.round(d.left + d.width / 2)}px ${Math.round(d.top + d.height / 2)}px`); }
+    const char = nuvemArt('big');
+    const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen }, char);
+    const T = nvTalk({ char, alive: () => stage.open, root: stage, holdEl: bigBtn });
+    bigBtn.addEventListener('click', T.tap);
+    const closeStage = () => {
+      T.end();
+      if (NV_CALM || !stage.animate || stage.dataset.out) { stage.close(); return; }
+      stage.dataset.out = '1';
+      stage.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.6)' }], { duration: 200, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' })
+        .finished.then(() => stage.close()).catch(() => stage.close());
+    };
+    stage.addEventListener('close', () => { T.end(); stage.remove(); nuvemSync(); });
+    stage.addEventListener('cancel', e => { e.preventDefault(); closeStage(); });
+    stage.append(el('div', { class: 'nvsky' },
+      el('div', { class: 'nvtop' }, el('span', { class: 'nvleft' }, T.voiceBtn || el('span', {}), T.nameBtn, nuvemTest ? T.aiBtn : null), el('button', { class: 'nvround', 'aria-label': t().close, onclick: closeStage }, '✕')),
+      el('div', { class: 'nvscene' }, T.bubble, el('div', { class: 'nvwho' }, T.nameTag, bigBtn), T.heard, T.aiNote),
+      el('div', { class: 'nvcontrols' }, SR ? T.micBtn : null, T.typeForm,
+        el('button', { class: 'linkish nvwrite', onclick: () => T.typeToggle() }, t().nvWrite),
+        T.voicePick,
+        el('p', { class: 'fine' }, SR ? t().nvPrivacy : t().nvNoMic)),
+      T.panel));
+    document.body.append(stage); stage.showModal();
+    T.start(opts || {});
+  };
+  // Abrir a conversa a partir de qualquer sítio: no «Hoje» de hoje, dentro do mundo (zona «conversa»; com go, vem de outro separador
+  // e muda para o «Hoje»); onde o mundo não está (outro dia, a decorar, outro idioma), o palco de sempre.
+  const nvOpen = (opts = {}) => {
+    hidePeek();
+    if (zone && zone.kind === 'conversa') return;
+    if (nuvemOn() && state.onboarded && !decoMode && !zone && !document.querySelector('.nvstage[open]')) {
+      if (opts.go && (tab !== 'today' || day !== todayIso() || !$('isleWorld'))) { closeSheet(); tab = 'today'; day = todayIso(); render(); window.scrollTo(0, 0); }
+      if (zoneOpen('conversa', opts)) return;
+    }
+    openStage(opts);
   };
 
   // Convidar uma amiga: partilha a app (WhatsApp, Mensagens…) com uma mensagem pronta e um link com origem própria,

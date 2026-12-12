@@ -442,10 +442,13 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     lead: 'Senta-te aqui comigo. Podes contar-me o que quiseres.',
     pedra: ['Pronto, foi-se. O lago fica com ela, e tu ficas um bocadinho mais leve.', 'Lá vai ela. Obrigada por me deixares ficar aqui contigo.']
   };
+  // Primeira vez: a nuvem está a dormir e a mãe acorda-a a manter o dedo nela (no mundo do «Hoje» ou no palco). Só balão.
+  PHRASES.wake = { hint: 'A nuvem está a dormir. Mantém o dedo nela para a acordar.', more: 'Mais um bocadinho…', button: 'Acordar a nuvem' };
   // Frases novas ainda sem gravação (só balão, nunca a voz do telemóvel). Quando houver o .mp3 em audio/nuvem/, juntar ao CLIPS e tirar daqui.
   const TODO = { 'ilha-nova-1': PHRASES.ilha.nova[0], 'ilha-nova-2': PHRASES.ilha.nova[1], 'ilha-chuva': PHRASES.ilha.chuva, 'ilha-feito': PHRASES.ilha.feito,
     'zona-horta': PHRASES.zona.horta, 'zona-casa': PHRASES.zona.casa,
-    'monte-1': PHRASES.monte.lead, 'monte-pedra-1': PHRASES.monte.pedra[0], 'monte-pedra-2': PHRASES.monte.pedra[1] };
+    'monte-1': PHRASES.monte.lead, 'monte-pedra-1': PHRASES.monte.pedra[0], 'monte-pedra-2': PHRASES.monte.pedra[1],
+    'wake-hint': PHRASES.wake.hint, 'wake-more': PHRASES.wake.more };
 
   window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip, TODO };
 })();

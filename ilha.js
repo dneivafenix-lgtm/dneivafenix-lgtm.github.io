@@ -234,7 +234,10 @@ window.DiaryIsle = (() => {
     horta: { frame: [.1, .2, .44, .44], nuvem: [.4, .46, 1] },
     pomar: { frame: [.02, .5, .46, .86], nuvem: [.43, .76, 1] },
     casa: { frame: [.665, .255, .735, .345], nuvem: [.735, .372, .7] },
-    monte: { frame: [.6, .53, .93, .84], nuvem: [.85, .605, .6] }
+    monte: { frame: [.6, .53, .93, .84], nuvem: [.85, .605, .6] },
+    // A conversa com a nuvem: a câmara vai até ela, na clareira (o pé em NUVEM), e põe-na na parte de cima do ecrã, por cima do painel
+    // (`talk`: o pé a 97 % da altura livre, a ocupar 36 % dela, com aproximação entre 0,7× e 1,7×; ver zoneCam em app.js).
+    conversa: { talk: { at: .97, h: .36, min: .7, max: 1.7 }, nuvem: [NUVEM[0], NUVEM[1], 1] }
   };
   const PLACES = { horta: [.09, .19, .47, .45], casa: [.63, .1, .87, .37], pomar: [.19, .6, .39, .77], monte: [.5, .68, .9, .88] };
   const SIGNS = { horta: [.288, .447], casa: [.708, .447], monte: [.53, .672] };

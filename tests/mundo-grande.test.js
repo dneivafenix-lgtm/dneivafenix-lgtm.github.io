@@ -186,10 +186,13 @@ module.exports = async ({ browser, base }) => {
   await q.waitForTimeout(500);
   const seen = await q.evaluate(() => [...document.querySelectorAll('.stoneout .nvcall')].every(a => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
   ok(help.includes('tel:112') && help.includes('tel:808242424') && seen && await q.evaluate(() => window.__fx.stone) === 1, 'palavras de crise: em vez da pedra, os botões do SNS 24 e do 112, à vista');
-  // Escrever à nuvem: abre a conversa de sempre com o texto.
+  // Escrever à nuvem: a conversa de sempre, ali mesmo (a câmara fica no monte e a nuvem lá em cima responde num balão).
   await q.locator('.montewrite').click(); await q.locator('.montetype input').fill('estou muito cansada'); await q.locator('.montetype button[type=submit]').click(); await q.waitForTimeout(1500);
-  ok(await q.evaluate(() => !!document.querySelector('.nvstage[open]')), 'escrever à nuvem abre a conversa de sempre');
-  await q.evaluate(() => document.querySelector('.nvstage[open]').close()); await q.waitForTimeout(500);
+  const said = await q.evaluate(() => { const b = document.querySelector('.cvsay'), r = b && b.getBoundingClientRect(), n = document.querySelector('#isleWorld .islenv').getBoundingClientRect();
+    const p = document.querySelector('.montepanel').getBoundingClientRect(), below = !!b && b.classList.contains('below');
+    return { stage: !!document.querySelector('.nvstage'), text: b && !b.hidden ? b.innerText : '', below, acts: b ? b.querySelectorAll('.nvsayacts button').length : 0,
+      near: !!r && r.left < n.right && r.right > n.left && r.top >= 0 && r.bottom <= p.top + 1 && (below ? r.top >= n.bottom - n.height * .3 : r.bottom <= n.top + n.height * .4) }; });
+  ok(await zoneOf(q) === 'monte' && !said.stage && said.text.length > 10 && said.near && said.acts >= 1, 'escrever à nuvem: ela responde num balão junto dela (lá no alto, por baixo), no monte, sem a janela à parte ' + JSON.stringify(said));
   await back(q);
   ok(await zoneOf(q) === '' && await q.evaluate(() => (document.querySelector('#isleWorld .islenv [data-mood]') || {}).dataset.mood !== 'calm' && !document.querySelector('.montedusk, .montefish')), 'ao voltar, a nuvem acorda e o fim de tarde sai');
   ok(!q.errs.length, 'monte: sem erros ' + q.errs.join(' | '));

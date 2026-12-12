@@ -1357,3 +1357,49 @@ body.zoning .isign{opacity:0;transition:opacity .2s ease}
 .montefish img{display:block;width:100%;height:auto}
 @media (max-height:700px){.montepanel{gap:8px;padding-top:10px}.montelead{font-size:17px}.stonearea{min-height:52px}}
 @media (prefers-reduced-motion:reduce){.wsay{animation:none}.wsay,.wadd,body.zoning .isign{transition:none}.wadd:active,.isign:active .isignb{transform:none}.nvchar[data-mood=calm] .nvbody{animation:none}}
+/* ===== A conversa com a nuvem no mundo (zona «conversa») e no monte: o balão preso a ela, o painel de vidro em baixo e o cartão que sobe.
+   Só transform e opacity. O palco (.nvstage) fica para onde o mundo não está. ===== */
+body[data-zone=conversa] .world.zoning .isle .islenv,body[data-zone=monte] .world.zoning .isle .islenv{pointer-events:auto}
+.cvsayer{position:fixed;left:0;top:0;width:0;height:0;z-index:5}
+.cvanchor{position:absolute;left:0;top:0;width:0;height:0}
+.nvsay.cvsay{position:absolute;bottom:12px;left:-150px;width:max-content;max-width:min(340px,calc(100vw - 24px));padding:12px 16px 13px;border-radius:20px;
+  font-size:16px;line-height:1.42;box-shadow:0 14px 30px -16px rgba(70,51,43,.5),0 0 0 1px var(--line)}
+.nvsay.cvsay::after{left:var(--ax,50%);bottom:-8px;width:16px;height:16px}
+.cvsay>p{max-height:var(--bh,none);overflow-y:auto;overscroll-behavior:contain}
+.cvsay .nvsayacts{margin-top:8px}
+.cvsay .nvsayacts .btnrow{gap:8px}
+.cvsay .nvsayacts .btnrow>*{min-height:44px}
+.cvsay .nvsayacts .btnrow>.nvsteps{min-height:0}
+.cvpanel.intro{display:none}
+.montepanel .nvheard{min-height:0;font-size:14px;line-height:1.35}
+.montepanel .nvheard:empty,.montepanel .nvainote:empty{display:none}
+.cvrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cvrow .montebreath{flex:1 1 auto;min-height:44px;text-align:left}
+.cvtools{flex:none;display:flex;gap:8px}
+.montepanel .nvmic{min-height:44px;font-size:15px}
+.montepanel .nvmic .ico{width:18px;height:18px}
+.cvfine{margin:0;font-size:12px;line-height:1.35}
+.cvcardbox{position:relative;z-index:7}
+.nvpanel.cvcard{position:fixed;z-index:7;left:0;right:0;bottom:0;max-width:560px;max-height:72vh;margin:0 auto;overscroll-behavior:contain;
+  visibility:hidden;transition:transform .32s var(--ease-drawer),visibility 0s linear .32s}
+.nvpanel.cvcard.up{visibility:visible;transition:transform .32s var(--ease-drawer)}
+/* Primeira vez: a nuvem dorme; manter o dedo nela enche o anel e acorda-a (no mundo e no palco). */
+.nvwakeon{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.nvwakeon img{-webkit-touch-callout:none}
+.nvwakeon>.nvchar{transition:transform .25s ease,scale .3s var(--ease-drawer)}
+.nvwakeon.holding>.nvchar{scale:1.06;transition-duration:.25s,1.1s}
+.nvbig.nvwakeon{position:relative}
+.nvring{position:absolute;inset:-7% -5%;pointer-events:none}
+.nvring svg{display:block;width:100%;height:100%;overflow:visible;transform:rotate(-90deg)}
+.nvring ellipse{fill:none;stroke:var(--brand);stroke-width:3;stroke-linecap:round;vector-effect:non-scaling-stroke;stroke-dasharray:100;stroke-dashoffset:100;opacity:.75}
+.holding .nvring ellipse{stroke-dashoffset:0;transition:stroke-dashoffset 1.1s linear}
+.nvwakebtn{min-height:44px}
+.nvstage.asleep .nvleft{visibility:hidden}
+@media (prefers-reduced-motion:reduce){.nvpanel.cvcard,.nvpanel.cvcard.up,.nvwakeon>.nvchar,.holding .nvring ellipse{transition:none}.nvwakeon.holding>.nvchar{scale:none}}
+.nvsay.cvsay.below{bottom:auto}
+.nvsay.cvsay.below::after{bottom:auto;top:-8px}
+.nvsay.cvsay.squeezed{opacity:0;pointer-events:none}
+/* O painel da conversa nunca tapa a nuvem e o balão: num ecrã baixo fica mais curto e desliza por dentro; o que ela ouviu fica em 2 linhas. */
+.montepanel.cvpanel{max-height:max(220px,min(62vh,calc(100vh - 300px)))}
+.montepanel>*{flex-shrink:0}
+.cvpanel .nvheard{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

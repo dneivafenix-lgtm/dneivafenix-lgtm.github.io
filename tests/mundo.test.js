@@ -131,11 +131,12 @@ module.exports = async ({ browser, base }) => {
   ok(!(await q.locator('.wpop').count()), 'Esc fecha o balão');
   ok(await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isle button')].every(b => { const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::before');
     return Math.max(r.width, parseFloat(a.width) || 0) >= 39 && Math.max(r.height, parseFloat(a.height) || 0) >= 39; })), 'cada coisa da ilha toca-se numa área de pelo menos 40 px');
-  // Tocar na nuvem da ilha abre a conversa (e não um balão); fechada, o mundo volta a mexer.
+  // Tocar na nuvem da ilha abre a conversa ali mesmo, no mundo (e não um balão nem a janela à parte); o mundo continua vivo à volta.
   await tap(q, '#isleWorld .islenv'); await q.waitForTimeout(900);
-  ok(await q.locator('dialog.nvstage[open]').count() === 1 && !(await q.locator('.wpop').count()) && (await look(q)).loop === 'paused', 'tocar na nuvem da ilha abre a conversa; o mundo fica em pausa');
-  await q.evaluate(() => document.querySelector('dialog.nvstage').close()); await q.waitForTimeout(900);
-  ok((await look(q)).loop === 'on', 'fechada a conversa, volta a mexer');
+  ok(await q.evaluate(() => document.body.dataset.zone) === 'conversa' && !(await q.locator('dialog.nvstage').count()) && !(await q.locator('.wpop').count()) && (await look(q)).loop === 'on',
+    'tocar na nuvem da ilha abre a conversa no mundo; o mundo continua a mexer');
+  await q.keyboard.press('Escape'); await q.waitForTimeout(900);
+  ok(!(await q.evaluate(() => document.body.dataset.zone)) && (await look(q)).loop === 'on', 'Esc volta ao mundo, que continua a mexer');
   // Arrastar o mapa move a câmara (só transform no .wzoom); o resto (balanço, limites, zoom): mundo-grande.test.js.
   const cam0 = await q.evaluate(() => document.querySelector('#isleWorld .wzoom').style.transform);
   await q.mouse.move(260, 300); await q.mouse.down(); for (let i = 1; i <= 6; i++) await q.mouse.move(260 - i * 14, 300 - i * 10); await q.mouse.up(); await q.waitForTimeout(900);
@@ -180,7 +181,7 @@ module.exports = async ({ browser, base }) => {
     v = await look(q);
     ok(v.on && !v.talk && !v.skynv && !(await q.locator('#isleWorld .wsay').count()) && v.nuvens === 1, `${lang}: o mundo, com a nuvem só a morar na ilha e sem frase do dia`);
     await tap(q, '#isleWorld .islenv'); await q.waitForTimeout(400);
-    ok(!(await q.locator('dialog.nvstage[open]').count()) && (await look(q)).pop.length > 5 && !/undefined/.test((await look(q)).pop), `${lang}: tocar na nuvem mostra um balão (sem conversa)`);
+    ok(!(await q.locator('dialog.nvstage[open]').count()) && !(await q.evaluate(() => document.body.dataset.zone)) && (await look(q)).pop.length > 5 && !/undefined/.test((await look(q)).pop), `${lang}: tocar na nuvem mostra um balão (sem conversa)`);
     await tap(q, '#isleWorld .islething[data-k=cenoura]'); await q.waitForTimeout(400);
     ok(!/undefined|NaN/.test((await look(q)).pop) && (await look(q)).pop.split('\n').length >= 3, `${lang}: o balão de uma planta tem o grupo, os alimentos e o dia do primeiro`);
     ok(!q.errs.length, `${lang}: sem erros ` + q.errs.join(' | '));
@@ -203,11 +204,11 @@ module.exports = async ({ browser, base }) => {
     ok(!q.errs.length, `${w}×${h}: sem erros ` + q.errs.join(' | '));
     await q.context().close();
   }
-  // Primeira vez: a nuvem apresenta-se a partir da ilha (a conversa cresce de onde ela mora).
-  q = await open(browser, base, { st: st(MEIO), nuvemIntro: true, wait: 2200 });
-  v = await q.evaluate(() => { const s = document.querySelector('dialog.nvstage[open]'), n = document.querySelector('#isleWorld .islenv').getBoundingClientRect();
-    const o = s ? s.style.getPropertyValue('--nvo').split(' ').map(parseFloat) : []; return { open: !!s, near: o.length === 2 && Math.abs(o[0] - (n.left + n.width / 2)) < 3 && Math.abs(o[1] - (n.top + n.height / 2)) < 3 }; });
-  ok(v.open && v.near, 'na primeira vez a nuvem apresenta-se a partir da ilha ' + JSON.stringify(v));
+  // Primeira vez: a nuvem apresenta-se ali mesmo, no mundo: a câmara vai até ela, que está a dormir (o resto: conversa.test.js).
+  q = await open(browser, base, { st: st(MEIO), nuvemIntro: true, wait: 2600, init: at(12) });
+  v = await q.evaluate(() => ({ zone: document.body.dataset.zone, stage: !!document.querySelector('dialog.nvstage'), mood: document.querySelector('#isleWorld .islenv .nvchar').dataset.mood,
+    say: (document.querySelector('.cvsay') || {}).innerText || '' }));
+  ok(v.zone === 'conversa' && !v.stage && v.mood === 'sleep' && /a dormir/.test(v.say), 'na primeira vez a nuvem apresenta-se no mundo (a dormir, à espera do dedo) ' + JSON.stringify(v));
   await q.context().close();
 
   // 8. «Reduzir movimento»: nada mexe (nem a ilha, nem o ciclo, nem a gaveta, nem o balão), e tudo continua a funcionar.
