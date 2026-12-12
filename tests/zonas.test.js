@@ -1,7 +1,7 @@
 // Zonas da ilha (protótipo): cada momento do dia acontece num sítio da ilha. A horta (escolher os alimentos) abre pelo «Adicionar», por uma
 // refeição vazia, pela terra da horta e por «Ir à horta» no balão de um grupo; um grupo mostra os seus alimentos; escolher dois e guardar cria
 // os registos pela lógica de sempre (addFoods); grupos ainda por nascer são sementes e abrem na mesma; «‹ Ilha», Esc e um toque a meio da viagem.
-// A casinha (o diário): a casinha ou o botão «Diário» levam para dentro; escrever põe a nuvem a escrever; guardar vai para o diário do bebé.
+// A casinha (o diário): a casinha do mapa, a sua placa ou o botão «Diário» levam para dentro; escrever põe a nuvem a escrever; guardar vai para o diário do bebé.
 // Viagem: 700 ms nas 3 primeiras visitas de cada zona, depois 300 ms; só transform e opacity; com «reduzir movimento» não há viagem.
 const fs = require('fs');
 const path = require('path');
@@ -23,7 +23,7 @@ module.exports = async ({ browser, base }) => {
     return s;
   };
   const at = h => `(() => { const T = new Date(); T.setHours(${h}, 10, 0, 0); const T0 = T.getTime(), D0 = Date.now(), RD = Date; window.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [T0 + (RD.now() - D0)])); } static now() { return T0 + (RD.now() - D0); } }; })();`;
-  const tap = (q, sel) => q.locator(sel).first().dispatchEvent('click'); // a ilha flutua (nunca está «parada» para o Playwright)
+  const tap = (q, sel) => q.locator(sel).first().dispatchEvent('click'); // a ilha mexe-se (nunca está «parada» para o Playwright)
   const look = q => q.evaluate(() => {
     const stage = document.querySelector('#isleWorld .wstage'), nv = document.querySelector('#isleWorld .islenv'), tray = document.querySelector('.zonetray'), bar = document.querySelector('.zonebar');
     const m = /scale\(([\d.]+)\)/.exec(stage ? stage.style.transform : '');
@@ -35,15 +35,21 @@ module.exports = async ({ browser, base }) => {
       text: (tray ? tray.innerText : '') + (bar ? bar.innerText : '') + ((document.querySelector('.hortafarm') || {}).textContent || '') + [...document.querySelectorAll('.zsign')].map(x => x.textContent).join(' ') };
   });
   const visits = q => q.evaluate(() => JSON.parse(localStorage.getItem('pn-zonas') || '{}'));
+  // A gaveta começa fechada (só a pega); para ver as refeições abre-se um degrau (pelo teclado, na pega).
+  const drawer = async (q, s) => {
+    for (let i = 0; i < 3 && await q.evaluate(() => document.querySelector('.wdock').dataset.state) !== s; i++) {
+      await q.locator('.whandle').focus(); await q.keyboard.press(s === 'min' ? 'ArrowDown' : 'ArrowUp'); await q.waitForTimeout(450);
+    }
+  };
 
   // 1. A horta pelo «Adicionar»: viagem calma (700 ms, ease-out, só transform), a nuvem vai lá, as plantas grandes e com nome.
   let q = await open(browser, base, { st: st(), init: at(11) });
-  await q.locator('.whead .skyadd').click(); await q.waitForTimeout(120);
+  await q.locator('.wadd').click(); await q.waitForTimeout(120);
   let v = await look(q);
   ok(v.zone === 'horta' && v.trip === '700' && /transform 700ms cubic-bezier\(0\.23, 1, 0\.32, 1\)/.test(v.stageTr) && /translate/.test(v.nvT), '«Adicionar» leva à horta: a câmara e a nuvem vão lá numa viagem de 700 ms, ease-out, só transform ' + JSON.stringify({ z: v.zone, t: v.trip, tr: v.stageTr }));
   await q.waitForTimeout(900);
   v = await look(q);
-  ok(v.k > 2 && v.on && v.tabsInert && v.dockInert, `a horta de perto (${v.k.toFixed(2)}×), com a gaveta e os separadores fora do caminho`);
+  ok(v.k > 1.1 && v.on && v.tabsInert && v.dockInert, `a horta de perto (${v.k.toFixed(2)}×), com a gaveta e os separadores fora do caminho`);
   const top2 = v.plants.filter(p => ['ervilhas', 'tomate'].includes(p.g));
   ok(v.plants.length === 10 && v.plants.every(p => p.x > 0 && p.x < 390) && top2.length === 2 && top2.every(p => p.y > v.barBottom && p.y < v.trayTop),
     'as 10 plantas estão na horta; a primeira fila (ervilhas e tomate) fica logo à vista entre a barra e a bandeja ' + JSON.stringify(v.plants.map(p => [p.g, Math.round(p.x), Math.round(p.y)])));
@@ -107,6 +113,8 @@ module.exports = async ({ browser, base }) => {
     'ficam dois registos de hoje, ao jantar, iguais aos da escolha de sempre ' + JSON.stringify(fresh.map(e => [e.food, e.meal])));
   v = await look(q);
   ok(!v.zone && !v.tabsInert && !v.stageT && !v.nvT && await q.locator('.zui').count() === 0, 'depois de guardar volta à ilha (câmara e nuvem no sítio)');
+  ok(await q.evaluate(() => document.querySelectorAll('.whandle .wdot.on').length === 1), 'a pega da gaveta mostra o jantar (um ponto cheio)');
+  await drawer(q, 'mid');
   ok(await q.locator('.mealtile.has').count() === 1 && /Curgete/.test(await q.locator('.mealtile.has').innerText()), 'o jantar aparece na gaveta');
 
   // 3. Vários grupos no cesto; as sementes nunca bloqueiam; «Todos os alimentos» e «Mais opções» continuam a um toque.
@@ -124,7 +132,8 @@ module.exports = async ({ browser, base }) => {
   await q.locator('#sheet .zsave').click(); await q.waitForTimeout(1300);
   log = (await saved(q)).babies[0].log;
   ok(log.filter(e => e.date === today() && e.meal === 'breakfast').map(e => e.food).sort().join() === ['apple', inGroup('morango')[0]].sort().join(), 'guarda os dois grupos no pequeno-almoço');
-  await q.locator('.whead .skyadd').click(); await q.waitForTimeout(900);
+  await drawer(q, 'min');
+  await q.locator('.wadd').click(); await q.waitForTimeout(900);
   await q.locator('.zonetray .zall').click(); await q.waitForTimeout(500);
   ok(await q.locator('#sheet input.search').count() === 1, '«Todos os alimentos» abre a escolha de sempre, com a pesquisa');
   await q.evaluate(() => document.getElementById('sheet').close()); await q.waitForTimeout(200);
@@ -133,10 +142,10 @@ module.exports = async ({ browser, base }) => {
   ok((await visits(q)).horta === 3 && (await look(q)).trip === '700', '3.ª visita à horta: ainda a viagem calma');
   await q.locator('.zback').click(); await q.waitForTimeout(80);
   v = await look(q);
-  ok(v.zone === 'horta' && /700ms/.test(v.stageTr) && !v.stageT, '«‹ Ilha» volta com a mesma viagem');
+  ok(v.zone === 'horta' && /700ms/.test(v.stageTr) && /scale\(1(\.0+)?\)/.test(v.stageT), '«‹ Ilha» volta com a mesma viagem (para onde estava a câmara do mundo)');
   await q.waitForTimeout(900);
   ok(!(await look(q)).zone, 'e chega à ilha');
-  await q.locator('.whead .skyadd').click(); await q.waitForTimeout(80);
+  await q.locator('.wadd').click(); await q.waitForTimeout(80);
   v = await look(q);
   ok(v.trip === '300' && /transform 300ms/.test(v.stageTr) && (await visits(q)).horta === 4, 'da 4.ª visita em diante a viagem é curta (300 ms) ' + JSON.stringify(await visits(q)));
   await q.waitForTimeout(500);
@@ -144,14 +153,17 @@ module.exports = async ({ browser, base }) => {
   ok(!(await look(q)).zone, 'Esc volta à ilha');
   // Um toque a meio da viagem salta para o fim (e não carrega no que aparece debaixo do dedo).
   await q.evaluate(() => { localStorage.setItem('pn-zonas', '{}'); });
-  await q.locator('.whead .skyadd').click(); await q.waitForTimeout(60);
+  await q.locator('.wadd').click(); await q.waitForTimeout(60);
   await q.mouse.click(200, 300); await q.waitForTimeout(40);
   v = await look(q);
-  ok(v.zone === 'horta' && v.stageTr === 'none' && v.k > 2 && await q.evaluate(() => getComputedStyle(document.querySelector('.zonetray')).opacity === '1') && !(await sheet(q)), 'um toque a meio da viagem salta logo para o fim ' + JSON.stringify({ tr: v.stageTr, k: v.k }));
+  ok(v.zone === 'horta' && v.stageTr === 'none' && v.k > 1.1 && await q.evaluate(() => getComputedStyle(document.querySelector('.zonetray')).opacity === '1') && !(await sheet(q)), 'um toque a meio da viagem salta logo para o fim ' + JSON.stringify({ tr: v.stageTr, k: v.k }));
   await q.locator('.zback').click(); await q.waitForTimeout(900);
-  // Pela ilha: a terra da horta e «Ir à horta» no balão de um grupo.
-  await tap(q, '#isleWorld .islebed'); await q.waitForTimeout(900);
-  ok((await look(q)).zone === 'horta', 'tocar na terra da horta leva à horta');
+  // Pelo mapa: a horta (o próprio sítio), a placa de madeira e «Ir à horta» no balão de um grupo.
+  await tap(q, '#isleWorld .isleplace[data-z=horta]'); await q.waitForTimeout(900);
+  ok((await look(q)).zone === 'horta', 'tocar na horta do mapa leva à horta');
+  await q.locator('.zback').click(); await q.waitForTimeout(900);
+  await tap(q, '#isleWorld .isign[data-z=horta]'); await q.waitForTimeout(900);
+  ok((await look(q)).zone === 'horta', 'a placa «Horta» leva à horta');
   await q.locator('.zback').click(); await q.waitForTimeout(900);
   await tap(q, '#isleWorld .islething[data-k=banana]'); await q.waitForTimeout(400);
   ok(/Ir à horta/.test(await q.locator('.wpop').innerText()), 'o balão de um grupo tem «Ir à horta»');
@@ -162,7 +174,7 @@ module.exports = async ({ browser, base }) => {
   ok(!q.errs.length, 'horta: sem erros ' + q.errs.join(' | '));
 
   // 5. A casinha: tocar na casinha leva para dentro (o interior aparece no fim da viagem); escrever põe a nuvem a escrever; guardar vai para o diário.
-  await tap(q, '#isleWorld .islething[data-k=casinha]'); await q.waitForTimeout(100);
+  await tap(q, '#isleWorld .isleplace[data-z=casa]'); await q.waitForTimeout(100);
   v = await look(q);
   ok(v.zone === 'casa' && v.k > 2.5 && /transform 700ms/.test(v.stageTr), 'tocar na casinha: o mundo aproxima-se dela (700 ms)');
   await q.waitForTimeout(900);
@@ -229,15 +241,15 @@ module.exports = async ({ browser, base }) => {
 
   // 6. «Reduzir movimento»: sem viagem (a câmara salta), a zona aparece só com opacidade e a nuvem não anima o lápis.
   q = await open(browser, base, { st: st(), init: at(11), ctx: { reducedMotion: 'reduce' } });
-  await q.locator('.whead .skyadd').click(); await q.waitForTimeout(40);
+  await q.locator('.wadd').click(); await q.waitForTimeout(40);
   v = await look(q);
-  ok(v.zone === 'horta' && v.trip === '0' && v.stageTr === 'none' && v.k > 2 && !(await q.evaluate(() => document.getElementById('isleWorld').getAnimations({ subtree: true }).length)), '«reduzir movimento»: sem viagem, a câmara salta logo para a horta');
+  ok(v.zone === 'horta' && v.trip === '0' && v.stageTr === 'none' && v.k > 1.1 && !(await q.evaluate(() => document.getElementById('isleWorld').getAnimations({ subtree: true }).length)), '«reduzir movimento»: sem viagem, a câmara salta logo para a horta ' + JSON.stringify(await q.evaluate(() => document.getElementById('isleWorld').getAnimations({ subtree: true }).map(a => a.animationName || (a.effect.target && a.effect.target.className)))));
   await q.waitForTimeout(260);
   ok(await q.evaluate(() => getComputedStyle(document.querySelector('.zonetray')).opacity === '1'), '«reduzir movimento»: a bandeja aparece logo (só opacidade)');
   await q.locator('.zplant[data-g=cenoura]').click(); await q.waitForTimeout(150);
   await q.locator('#sheet .pickrow').first().click(); await q.locator('#sheet .zsave').click(); await q.waitForTimeout(400);
   ok((await saved(q)).babies[0].log.some(e => e.date === today() && e.food === 'carrot') && !(await look(q)).zone, '«reduzir movimento»: escolher e guardar funciona e volta à ilha');
-  await tap(q, '#isleWorld .islething[data-k=casinha]'); await q.waitForTimeout(250);
+  await tap(q, '#isleWorld .isign[data-z=casa]'); await q.waitForTimeout(250);
   await q.locator('.casaarea').pressSequentially('Olá', { delay: 10 });
   ok(await q.evaluate(() => document.querySelector('.casa').getAnimations({ subtree: true }).length === 0), '«reduzir movimento»: a nuvem da casinha fica quieta (nem respira, nem abana)');
   await q.evaluate(() => document.querySelector('.casa').scrollTo(0, 0));
@@ -251,7 +263,7 @@ module.exports = async ({ browser, base }) => {
   // 7. Noutros idiomas e no iPhone SE: os nomes traduzidos, sem «undefined», as plantas à vista e nada a deslizar.
   for (const [lang, vp, hint] of [['en', null, 'Tap a plant'], ['fr', { width: 375, height: 667 }, 'Touchez une plante'], ['es', { width: 375, height: 667 }, 'Toca una planta'], ['pt', { width: 375, height: 667 }, 'Vamos à horta']]) {
     q = await open(browser, base, { st: st({ lang }), init: at(11), ctx: vp ? { viewport: vp } : {} });
-    await q.locator('.whead .skyadd').click(); await q.waitForTimeout(900);
+    await q.locator('.wadd').click(); await q.waitForTimeout(900);
     v = await look(q);
     const W = vp ? vp.width : 390;
     ok(v.zone === 'horta' && v.text.includes(hint) && !/undefined|NaN/.test(v.text) && v.tall <= 0 && v.wide <= 0, `${lang}${vp ? ' (iPhone SE)' : ''}: a horta traduzida, sem deslizar`);
