@@ -72,7 +72,7 @@ module.exports = async ({ browser, base }) => {
   // Onde fica cada placa na imagem (frações): a placa escrita tem de bater com a placa desenhada.
   const SIGN = Object.fromEntries(ISLE.HORTA.order.map((g, i) => { const R = ISLE.HORTA.rows[i >> 1]; return [g, [R.sx[i % 2], R.sy]]; }));
   ok(bed.src === 'horta-grande.webp' && bed.nat === 1170 && bed.r[0] < 0 && bed.r[0] + bed.r[2] > 390 && bed.r[3] > 700 && bed.hid && bed.nv, 'a horta grande: o canteiro (mais largo e mais alto do que o ecrã) e o mundo de baixo escondido; a nuvem está lá ' + JSON.stringify(bed.r.map(Math.round)));
-  ok(bed.tall > 300 && bed.side <= 0 && bed.ox === 'hidden' && bed.oy === 'auto', `a horta desliza só na vertical (${bed.tall} px de horta para ver), nunca para o lado`);
+  ok(bed.tall > 300 && bed.side <= 0 && bed.ox === 'hidden' && bed.oy === 'auto', `a horta desliza só na vertical (${bed.tall} px de horta para ver), nunca para o lado (${bed.side}, ${bed.ox})`);
   ok(bed.signs.length === 10 && bed.signs.every(s => Math.abs(s.x - (bed.r[0] + bed.r[2] * SIGN[s.g][0])) < 3 && Math.abs(s.y - (bed.r[1] + bed.r[3] * SIGN[s.g][1])) < 3),
     'cada nome está na placa desenhada à frente do seu montinho');
   ok(bed.signs.every(s => s.w >= 50 && s.w <= 75), 'as placas têm 50 a 75 px de largura no iPhone 13 ' + JSON.stringify(bed.signs.map(s => Math.round(s.w))));

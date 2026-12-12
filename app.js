@@ -3184,7 +3184,8 @@
       let j = 1; while (j < P.length - 1 && P[j][0] < fy) j++;
       const [y0, x0] = P[j - 1], [y1, x1] = P[j], fx = x0 + (x1 - x0) * Math.max(0, Math.min(1, (fy - y0) / (y1 - y0)));
       const w = nv.offsetWidth;
-      return [Math.max(w / 2 + 4, Math.min(b.W - w / 2 - 4, b.L + fx * b.Wd)), ty];
+      // Margem a contar com o abanar ao andar (rotate), para nunca passar da borda do ecrã.
+      return [Math.max(w * .6 + 6, Math.min(b.W - w * .6 - 6, b.L + fx * b.Wd)), ty];
     };
     const put = (rot = 0) => { const w = nv.offsetWidth, h = nv.offsetHeight; nv.style.transform = `translate(${(x - w / 2).toFixed(1)}px,${(y - h).toFixed(1)}px) rotate(${rot.toFixed(2)}deg)`; };
     const tick = now => {
