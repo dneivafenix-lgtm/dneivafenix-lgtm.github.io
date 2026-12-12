@@ -213,14 +213,19 @@ window.DiaryIsle = (() => {
     casa: { at: 'casinha', frame: [-.075, -.2, .075, .025], nuvem: [.055, .02, .45] }
   };
   const BED = [.16, .44, .44, .66];
-  // A horta de perto (img/ilha/zonas/horta-perto.webp, 1400×1050): o canteiro com 10 montinhos de terra e uma placa por baixo de cada.
-  // Frações da imagem: o recorte que tem de caber no ecrã, a base onde assenta cada planta (por cima da placa), o centro de cada montinho
-  // e de cada placa e o tamanho da placa. Atrás, as plantas altas; à frente, as baixas (para não taparem as placas de trás).
+  // A horta grande (img/ilha/zonas/horta-grande.webp, 1170×2080): um canteiro comprido com 10 montinhos em 5 filas de 2, cada um com uma
+  // placa à frente, e um caminho de relva à direita. Frações da imagem, medidas na imagem: o centro de cada montinho (x de cada coluna por
+  // fila, y da fila) e a largura dele; o centro e a largura de cada placa (altura comum); o cimo da cerca; o meio do caminho (por altura).
+  // Em cima, as plantas altas (há mais espaço até à cerca); cada planta nunca passa da placa da fila de cima.
   const HORTA = {
-    size: [1400, 1050], frame: [.165, .2, .835, .68], sign: [.066, .046], plant: .105, seed: .1,
-    rows: [{ base: .405, sign: .43, xs: [.246, .371, .5, .629, .754], signs: [.234, .367, .5, .631, .765] },
-      { base: .622, sign: .649, xs: [.229, .364, .497, .633, .771], signs: [.216, .357, .499, .642, .784] }],
-    order: ['cenoura', 'batata-doce', 'ervilhas', 'tomate', 'brocolos', 'abobora', 'courgette', 'espinafres', 'morango', 'melancia']
+    size: [1170, 2080], fence: .075, signH: .036,
+    rows: [{ y: .196, xs: [.359, .598], w: .19, sy: .222, sx: [.349, .608], sw: .128 },
+      { y: .319, xs: [.35, .607], w: .2, sy: .345, sx: [.34, .616], sw: .134 },
+      { y: .444, xs: [.342, .615], w: .21, sy: .482, sx: [.334, .624], sw: .141 },
+      { y: .587, xs: [.337, .624], w: .22, sy: .636, sx: [.324, .631], sw: .15 },
+      { y: .744, xs: [.328, .632], w: .235, sy: .804, sx: [.315, .642], sw: .161 }],
+    path: [[0, .83], [.1, .845], [.2, .875], [.3, .905], [.5, .915], [.7, .935], [1, .95]],
+    order: ['ervilhas', 'tomate', 'cenoura', 'batata-doce', 'brocolos', 'espinafres', 'courgette', 'abobora', 'morango', 'melancia']
   };
   // As outras coisas da ilha (pomar, quinta, lago) ficam na bandeja da horta, pela ordem da ilha: fruta, cereais, proteínas e o resto.
   const FARM = ['maca', 'pera', 'banana', 'abacate', 'laranja', 'pessego', 'pao', 'espiga', 'arroz', 'ovo', 'peixe', 'frango', 'iogurte', 'azeite'];

@@ -2977,6 +2977,8 @@
       document.querySelectorAll('.zmeals .chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
       hortaBasket(); if (after) after();
     } }, t().meals[m])));
+  // A horta é maior do que o ecrã: o canteiro comprido desliza na vertical (o ecrã é uma janela que se move por ele) e, no fim, o pomar e a
+  // quinta. A bandeja de baixo é pequena (refeição, cesto e «Todos os alimentos»); os alimentos de um grupo sobem numa folha ao tocar.
   const hortaUI = () => {
     const order = worldS.order;
     const tile = g => el('button', { class: 'ztile' + (order.includes(g) ? '' : ' seed'), 'data-g': g, onclick: () => hortaGroup(g),
@@ -2986,47 +2988,83 @@
     zone.hint = zone.gentle && nuvemOn() && !nightNow() ? NV.PHRASES.zona.horta : t().hortaHint; // nas primeiras visitas, é a nuvem que explica
     const tray = el('section', { class: 'zonetray', 'aria-label': t().hortaTitle },
       zoneMeals(), basket,
-      el('div', { class: 'zfarmhead' }, el('p', { class: 'eyebrow' }, t().hortaFarm),
-        el('img', { class: 'zquinta', src: 'img/ilha/zonas/quinta.webp', alt: '', width: 900, height: 328, decoding: 'async', draggable: false })),
-      el('div', { class: 'ztgrid' }, ISLE.FARM.map(tile)),
-      el('div', { class: 'zfoot' },
-        el('button', { class: 'ghost small', onclick: () => openPicker(todayIso(), zone ? zone.meal : mealNow()) }, t().hortaAll),
-        el('button', { class: 'ghost small', onclick: () => todayAdd ? todayAdd() : openMealPick(todayIso()) }, t().hortaMore)));
-    const hits = el('div', { class: 'zonehits' });
-    // A horta de perto: o canteiro (arte própria) por cima do mundo, que aparece na segunda metade da viagem (troca suave com a ilha).
+      el('button', { class: 'ghost small zall', onclick: () => openPicker(todayIso(), zone ? zone.meal : mealNow()) }, t().hortaAll));
     const art = nuvemArt(); art.dataset.mood = 'idle';
-    const bg = el('div', { class: 'hortabg', 'aria-hidden': 'true' },
-      el('img', { class: 'hortaimg', src: 'img/ilha/zonas/horta-perto.webp', alt: '', width: 1400, height: 1050, decoding: 'async', draggable: false }));
+    const img = el('img', { class: 'hortaimg', src: 'img/ilha/zonas/horta-grande.webp', alt: '', width: 1170, height: 2080, decoding: 'async', draggable: false });
     const nv = el('span', { class: 'hortanv', 'aria-hidden': 'true' }, art);
+    const bed = el('div', { class: 'hortabed' }, img);
+    const farm = el('section', { class: 'hortafarm', 'aria-label': t().hortaFarm },
+      el('img', { class: 'zquinta', src: 'img/ilha/zonas/quinta.webp', alt: '', width: 900, height: 328, loading: 'lazy', decoding: 'async', draggable: false }),
+      el('p', { class: 'eyebrow' }, t().hortaFarm),
+      el('div', { class: 'ztgrid' }, ISLE.FARM.map(tile)),
+      el('button', { class: 'ghost small zmore', onclick: () => todayAdd ? todayAdd() : openMealPick(todayIso()) }, t().hortaMore));
+    const page = el('div', { class: 'hortapage' }, bed, nv, farm);
+    const scroll = el('section', { class: 'hortascroll', 'aria-label': t().hortaTitle }, page);
     zone.basketEl = basket; zone.art = art; setTimeout(hortaBasket, 0);
-    return { nodes: [bg, zoneBar(t().hortaTitle), tray, hits], place: (cam, B) => hortaHits(hits, bg, nv, B),
+    const walk = hortaWalk(scroll, nv);
+    scroll.addEventListener('scroll', walk.go, { passive: true });
+    return { nodes: [scroll, zoneBar(t().hortaTitle), tray], place: () => { hortaPlace(scroll, bed, img, tray); walk.go(true); },
       after: opts => { if (opts.group) hortaGroup(opts.group); else if (zone.hint !== t().hortaHint) { setMood(art, 'happy', 1600); nvGesture(art, 'wiggle'); } } };
   };
-  // A horta de perto cabe na caixa B (entre a barra e a bandeja). Cada grupo fica no seu montinho: a planta da ilha (ou uma semente, se
-  // ainda não nasceu) assente na terra e o nome escrito na placa. O botão é a planta e a placa.
-  const hortaHits = (hits, bg, nv, B) => {
-    const H = ISLE.HORTA, [IW, IH] = H.size, [x0, y0, x1, y1] = H.frame, order = worldS.order;
-    const k = Math.min((B.r - B.l) / ((x1 - x0) * IW), (B.b - B.t) / ((y1 - y0) * IH), 1.2);
-    const L = (B.l + B.r) / 2 - k * IW * (x0 + x1) / 2, T = (B.t + B.b) / 2 - k * IH * (y0 + y1) / 2, px = v => v.toFixed(1) + 'px';
-    Object.assign(bg.firstChild.style, { left: px(L), top: px(T), width: px(k * IW), height: px(k * IH) });
-    const at = (fx, fy) => [L + k * IW * fx, T + k * IH * fy];
+  // Cada grupo no seu montinho: a planta da ilha (ou uma semente, se ainda não nasceu) assente na terra, sem passar da placa da fila de cima,
+  // e o nome escrito na placa dele. O botão é a planta e a placa.
+  const hortaPlace = (scroll, bed, img, tray) => {
+    const H = ISLE.HORTA, [IW, IH] = H.size, order = worldS.order, W = scroll.clientWidth, px = v => v.toFixed(1) + 'px';
+    const head = parseFloat(document.body.style.getPropertyValue('--zt')) || 56;
+    const Wd = Math.min(W * 1.13, 760), Hd = Wd * IH / IW, L = Wd > W ? -(Wd - W) * .9 : (W - Wd) / 2, k = Wd / IW;
+    const frac = scroll.scrollHeight > scroll.clientHeight ? scroll.scrollTop / (scroll.scrollHeight - scroll.clientHeight) : 0;
+    scroll.style.paddingTop = px(head); scroll.style.paddingBottom = px(tray.offsetHeight + 14);
+    Object.assign(img.style, { left: px(L), width: px(Wd), height: px(Hd) });
+    img.classList.toggle('narrow', Wd < W); // num ecrã largo (tablet), as bordas da imagem desfazem-se no fundo
+    bed.style.height = px(Hd);
+    zone.bed = { L, Wd, Hd, W, head };
     let n = 0;
-    hits.replaceChildren(...H.order.map((g, i) => {
-      const row = H.rows[i < 5 ? 0 : 1], c = i % 5, on = order.includes(g), key = ISLE.ART[g], [iw, ih] = ISLE.DIM[key];
-      const w = k * IW * (on ? H.plant : H.seed), h = on ? w * ih / iw : w * 240 / (n % 2 ? 244 : 218);
-      const [mx, base] = at(row.xs[c], row.base), [sx, sy] = at(row.signs[c], row.sign), sw = k * IW * H.sign[0], sh = k * IH * H.sign[1];
-      const left = mx - w / 2, top = base - h;
-      const img = on ? isleImg(key, { className: 'zpimg', loading: 'eager' }) : el('img', { className: 'zpimg', src: `img/ilha/zonas/semente-${1 + n++ % 2}.webp`, alt: '', draggable: false, decoding: 'async' });
-      const label = el('span', { class: 'zsign', 'aria-hidden': 'true', style: `left:${px(sx - sw / 2 - left)};top:${px(sy - sh / 2 - top)};width:${px(sw)};height:${px(sh)}` }, el('span', {}, groupShort(g).split(' ').map(signWord).join(' ')));
+    const nodes = H.order.map((g, i) => {
+      const r = H.rows[i >> 1], c = i % 2, on = order.includes(g), key = ISLE.ART[g], [iw, ih] = ISLE.DIM[key];
+      const prev = i < 2 ? H.fence : H.rows[(i >> 1) - 1].sy + H.signH / 2;
+      const base = (r.sy - H.signH / 2) * Hd, room = base - prev * Hd - 2, mw = r.w * Wd;
+      const sw = r.sw * Wd, sh = H.signH * Hd, sx = L + r.sx[c] * Wd, sy = r.sy * Hd;
+      let w, h, im;
+      if (on) { w = Math.min(mw * .92, room * iw / ih); h = w * ih / iw; im = isleImg(key, { className: 'zpimg', loading: 'eager' }); }
+      else { const a = n++ % 2, [sw0, sh0] = a ? [244, 240] : [218, 240]; w = Math.min(mw * .8, room * sw0 / sh0); h = w * sh0 / sw0;
+        im = el('img', { className: 'zpimg', src: `img/ilha/zonas/semente-${1 + a}.webp`, alt: '', draggable: false, decoding: 'async' }); }
+      const left = L + r.xs[c] * Wd - w / 2, top = base - h;
+      const label = el('span', { class: 'zsign', 'aria-hidden': 'true', style: `left:${px(sx - sw / 2 - left)};top:${px(sy - sh / 2 - top)};width:${px(sw)};height:${px(sh)}` }, el('span', {}, groupShort(g)));
       return el('button', { class: 'zplant' + (on ? '' : ' seed'), 'data-g': g, onclick: () => hortaGroup(g),
         'aria-label': on ? t().isleGroups[g] : t().hortaSeedName(t().isleGroups[g]),
-        style: `left:${px(left)};top:${px(top)};width:${px(w)};height:${px(h)};z-index:${i < 5 ? 1 : 2}` }, img, label);
-    }), nv);
-    // A nuvem fica na relva, atrás da cerca, do lado direito (a espreitar a horta).
-    const nw = Math.max(50, Math.min(96, k * IW * .08)), [nx, ny] = at(.82, .215);
-    Object.assign(nv.style, { width: px(nw), left: px(Math.min(B.r - nw, nx - nw / 2)), top: px(ny - nw * .92) });
-    hortaSigns(hits);
-    if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (zone && hits.isConnected) hortaSigns(hits); });
+        style: `left:${px(left)};top:${px(top)};width:${px(w)};height:${px(h)};z-index:${1 + (i >> 1)}` }, im, label);
+    });
+    bed.replaceChildren(img, ...nodes);
+    hortaSigns(bed);
+    if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (zone && bed.isConnected) hortaSigns(bed); });
+    if (frac) scroll.scrollTop = frac * (scroll.scrollHeight - scroll.clientHeight);
+  };
+  // A nuvem vai pelo caminho de relva ao lado da horta: segue o que está à vista, com um bocadinho de atraso e a abanar ao andar (só transform).
+  const hortaWalk = (scroll, nv) => {
+    let y = null, x = 0, raf = 0, last = 0, step = 0;
+    const spot = () => {
+      const b = zone && zone.bed; if (!b) return null;
+      const P = ISLE.HORTA.path, pad = parseFloat(scroll.style.paddingBottom) || 0, vis = scroll.clientHeight - b.head - pad;
+      const ty = Math.max(b.Hd * .1, Math.min(b.Hd * .95, scroll.scrollTop + vis * .62)), fy = ty / b.Hd;
+      let j = 1; while (j < P.length - 1 && P[j][0] < fy) j++;
+      const [y0, x0] = P[j - 1], [y1, x1] = P[j], fx = x0 + (x1 - x0) * Math.max(0, Math.min(1, (fy - y0) / (y1 - y0)));
+      const w = nv.offsetWidth;
+      return [Math.max(w / 2 + 4, Math.min(b.W - w / 2 - 4, b.L + fx * b.Wd)), ty];
+    };
+    const put = (rot = 0) => { const w = nv.offsetWidth, h = nv.offsetHeight; nv.style.transform = `translate(${(x - w / 2).toFixed(1)}px,${(y - h).toFixed(1)}px) rotate(${rot.toFixed(2)}deg)`; };
+    const tick = now => {
+      raf = 0; const s = spot(); if (!s) return;
+      const dt = Math.min(64, now - (last || now)); last = now;
+      const dy = s[1] - y, a = 1 - Math.exp(-dt / 220);
+      y += dy * a; x += (s[0] - x) * a; step += Math.abs(dy * a) / 9;
+      if (Math.abs(dy) < .5) { y = s[1]; x = s[0]; put(0); last = 0; return; }
+      put(Math.sin(step) * 4); raf = requestAnimationFrame(tick);
+    };
+    return { go: now => {
+      const s = spot(); if (!s) return;
+      if (now === true || y === null || CALM) { cancelAnimationFrame(raf); raf = 0; [x, y] = s; put(0); return; }
+      if (!raf) raf = requestAnimationFrame(tick);
+    } };
   };
   // Uma palavra comprida pode partir-se em duas linhas na placa: um hífen invisível (\u00AD) na sílaba mais perto do meio (V-CV ou VC-CV).
   const signWord = w => {
@@ -3039,12 +3077,16 @@
     }
     return best ? w.slice(0, best) + '\u00AD' + w.slice(best) : w;
   };
-  // O nome cabe na placa (até duas linhas; a letra encolhe se for preciso).
-  const hortaSigns = hits => hits.querySelectorAll('.zsign').forEach(s => {
-    const t0 = s.firstChild, w = s.clientWidth - 4, h = s.clientHeight;
-    let fs = Math.min(18, h * .6);
-    t0.style.fontSize = fs + 'px';
-    while (fs > 6 && (t0.scrollWidth > w + .5 || t0.offsetHeight > h + .5)) { fs -= .25; t0.style.fontSize = fs + 'px'; }
+  // O nome cabe na placa: primeiro inteiro (de 15 a 12 px); se não couber, parte-se em duas linhas na sílaba do meio; só então encolhe.
+  const hortaSigns = root => root.querySelectorAll('.zsign').forEach(s => {
+    const t0 = s.firstChild, w = s.clientWidth - 4, h = s.clientHeight, name = t0.dataset.name || (t0.dataset.name = t0.textContent);
+    const fit = (txt, min) => {
+      t0.textContent = txt; let fs = Math.min(15, h * .62);
+      t0.style.fontSize = fs + 'px';
+      while (fs > min && (t0.scrollWidth > w + .5 || t0.offsetHeight > h + .5)) { fs -= .25; t0.style.fontSize = fs + 'px'; }
+      return t0.scrollWidth <= w + .5 && t0.offsetHeight <= h + .5;
+    };
+    if (!fit(name, 12) && !fit(name.split(' ').map(signWord).join(' '), 12)) fit(name.split(' ').map(signWord).join(' '), 7);
   });
   // O cesto: o que já se escolheu (de um ou mais grupos) e o botão para guardar na refeição.
   const hortaBasket = () => {
@@ -3076,9 +3118,12 @@
   };
 
   // ---- A casinha ----
-  // O interior (img/ilha/zonas/casinha-dentro.webp, 1080×1920) cobre o ecrã, preso em cima; a nuvem (nuvem-escreve.webp) senta-se no
-  // banquinho ao lado da mesa a escrever no caderno dela. Por baixo, o caderno da mãe: a página do dia do «Diário do bebé».
-  const CASA = { size: [1080, 1920], stool: [.727, .643], nv: [575, 640], nvStool: [.39, .906], nvW: .36 };
+  // O quarto (img/ilha/zonas/casinha-grande.webp, 2400×1350) é mais largo do que o ecrã: cabe na altura da cena e a mãe arrasta para o
+  // lado para ver o resto (a câmara move-se, com balanço, presa nas pontas; só transform). Entra-se pela mesa, onde a nuvem
+  // (nuvem-escreve.webp) está sentada no banquinho a escrever. A estante dos cadernos abre as páginas do Diário; o berço baloiça.
+  // Por baixo da cena, o caderno da mãe: a página do dia do «Diário do bebé». Frações do quarto medidas na imagem.
+  const CASA = { size: [2400, 1350], stool: [.175, .859], seat: .0708, nv: [575, 640], nvStool: [.39, .906, .426], look: .25,
+    shelf: [.645, .47, .82, .77], cradle: [.74, .6, .93, .87] };
   const casaUI = () => {
     const today = todayIso(), book = 'baby', Q = t().questions;
     const mine = () => state.baby.journal.filter(e => e.book === book && e.date === today);
@@ -3087,7 +3132,7 @@
     const moments = el('div', { class: 'casamoments' });
     const drawMoments = () => moments.replaceChildren(...mine().map(e => el('p', { class: 'jlines casamoment' }, e.text || t().voiceNote)));
     const qEl = question ? el('p', { class: 'jq hand' }, question) : null;
-    // A nuvem escreve com a mãe: enquanto a mãe escreve, o lápis dela abana um bocadinho (só rotate); quando pára, ela também pára.
+    // A nuvem escreve com a mãe: enquanto a mãe escreve, abana um bocadinho a escrever (só rotate); quando pára, ela também pára.
     const writing = () => {
       if (!zone) return;
       scene.classList.add('writing');
@@ -3105,27 +3150,82 @@
       scene.classList.remove('writing'); toast(t().jSaved);
       if (!CALM) nv.animate([{ transform: 'none' }, { transform: 'translateY(-10px)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.23,1,.32,1)' });
     } }, t().jSavePage);
-    const room = el('img', { class: 'casaroomimg', src: 'img/ilha/zonas/casinha-dentro.webp', alt: '', width: 1080, height: 1920, decoding: 'async', draggable: false });
+    const pages = () => { zoneDrop(); jbook = book; jday = today; tab = 'journal'; render(); window.scrollTo(0, 0); };
+    const room = el('img', { class: 'casaroomimg', src: 'img/ilha/zonas/casinha-grande.webp', alt: '', width: 2400, height: 1350, decoding: 'async', draggable: false });
     const nv = el('div', { class: 'casanv' }, el('span', { class: 'casabreathe' },
       el('img', { class: 'casanvimg', src: 'img/ilha/zonas/nuvem-escreve.webp', alt: '', width: 575, height: 640, decoding: 'async', draggable: false })));
+    const shelf = el('button', { class: 'casashelf', type: 'button', 'aria-label': t().casaPages, onclick: () => { if (!panEat()) pages(); },
+      onfocus: () => panTo((CASA.shelf[0] + CASA.shelf[2]) / 2) });
+    const hint = zone.gentle ? el('span', { class: 'casahint', 'aria-hidden': 'true' }, t().casaShelf) : null;
+    // O berço: por agora só baloiça um bocadinho (é parte do desenho; balança uma cópia recortada por cima, só transform).
+    const cradle = el('button', { class: 'casacradle', type: 'button', 'aria-hidden': 'true', tabindex: -1, onclick: () => {
+      if (panEat() || CALM) return;
+      cradle.firstChild.animate([{ transform: 'none' }, { transform: 'rotate(2.5deg)' }, { transform: 'rotate(-2deg)' }, { transform: 'rotate(1deg)' }, { transform: 'none' }],
+        { duration: 900, easing: 'ease-in-out' });
+    } }, el('span', { class: 'casacrib' }));
+    const pan = el('div', { class: 'casapan' }, room, nv, shelf, cradle, hint);
+    const view = el('div', { class: 'casaview' }, pan);
     const desk = el('div', { class: 'casadesk' },
       el('div', { class: 'jpaper casabook' },
         el('p', { class: 'jpdate hand' }, fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' })),
         moments, qEl, area,
         el('div', { class: 'jtools' }, saveBtn,
-          el('button', { class: 'ghost small withtag', onclick: () => { jbook = book; openJournalForm(null, today); } }, icon('photo', 18), t().jMedia),
-          el('button', { class: 'linkish casapages', onclick: () => { zoneDrop(); jbook = book; jday = today; tab = 'journal'; render(); window.scrollTo(0, 0); } }, t().casaPages))));
-    const scene = el('section', { class: 'casa', 'aria-label': t().casaTitle },
-      el('div', { class: 'casaroom', 'aria-hidden': 'true' }, room, nv), zoneBar(t().casaTitle), desk);
-    // O quarto cobre o ecrã, preso em cima; num ecrã largo e baixo sobe só o preciso para o banquinho ficar à vista (a 70 % da altura).
+          el('button', { class: 'ghost small withtag', onclick: () => { jbook = book; openJournalForm(null, today); } }, icon('photo', 18), t().jMedia))));
+    const scene = el('section', { class: 'casa', 'aria-label': t().casaTitle }, view, zoneBar(t().casaTitle), desk);
+    // A câmara: px = deslocamento para a esquerda (0 = ponta esquerda do quarto). Arrastar na horizontal; na vertical, a página desliza.
+    let cam = { x: 0, max: 0, rw: 0, v: 0, raf: 0, drag: null, moved: 0 };
+    const panSet = x => { cam.x = Math.max(0, Math.min(cam.max, x)); pan.style.transform = `translate3d(${(-cam.x).toFixed(1)}px,0,0)`; };
+    const panTo = f => { cancelAnimationFrame(cam.raf); panSet(f * cam.rw - view.clientWidth / 2); };
+    const panEat = () => Date.now() - cam.moved < 350; // o toque que acabou um arrastar não carrega no que está por baixo
+    const glide = () => {
+      let last = performance.now();
+      const go = now => {
+        const dt = Math.min(48, now - last); last = now;
+        cam.v *= Math.exp(-dt / 260); panSet(cam.x + cam.v * dt);
+        if (Math.abs(cam.v) > .02 && cam.x > 0 && cam.x < cam.max) cam.raf = requestAnimationFrame(go); else cam.raf = 0;
+      };
+      cam.raf = requestAnimationFrame(go);
+    };
+    view.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      cancelAnimationFrame(cam.raf); cam.v = 0;
+      cam.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, c0: cam.x, on: false, t: e.timeStamp, lx: e.clientX };
+    });
+    view.addEventListener('pointermove', e => {
+      const d = cam.drag; if (!d || d.id !== e.pointerId) return;
+      const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+      if (!d.on) { if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return; d.on = true; try { view.setPointerCapture(e.pointerId); } catch { /* sem captura */ } }
+      const dt = Math.max(1, e.timeStamp - d.t);
+      cam.v = .8 * (-(e.clientX - d.lx) / dt) + .2 * cam.v; d.t = e.timeStamp; d.lx = e.clientX;
+      panSet(d.c0 - dx);
+    });
+    const end = e => {
+      const d = cam.drag; if (!d || d.id !== e.pointerId) return;
+      cam.drag = null;
+      if (!d.on) return;
+      cam.moved = Date.now();
+      if (!CALM && e.type === 'pointerup' && e.timeStamp - d.t < 80) glide();
+    };
+    view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
+    // A cena cabe na altura (cerca de 3/5 do ecrã); num ecrã largo e baixo, cabe na largura e mostra o chão e os móveis.
     const place = () => {
-      const W = scene.clientWidth, H = scene.clientHeight, [IW, IH] = CASA.size, k = Math.max(W / IW, H / IH);
-      const L = (W - k * IW) / 2, T = Math.max(H - k * IH, Math.min(0, H * .7 - k * IH * CASA.stool[1])), px = v => v.toFixed(1) + 'px';
-      Object.assign(room.style, { left: px(L), top: px(T), width: px(k * IW), height: px(k * IH) });
-      const w = k * IW * CASA.nvW, h = w * CASA.nv[1] / CASA.nv[0];
-      const left = L + k * IW * CASA.stool[0] - w * CASA.nvStool[0], top = T + k * IH * CASA.stool[1] - h * CASA.nvStool[1];
-      Object.assign(nv.style, { left: px(left), top: px(top), width: px(w), height: px(h) });
-      desk.style.paddingTop = px(Math.max(top + h - 6, (parseFloat(document.body.style.getPropertyValue('--zt')) || 56) + 60));
+      const W = scene.clientWidth, H = scene.clientHeight, [IW, IH] = CASA.size, px = v => v.toFixed(1) + 'px';
+      const head = parseFloat(document.body.style.getPropertyValue('--zt')) || 56;
+      const vh = Math.round(Math.max(300, Math.min(H * .6, 620)));
+      const k = Math.max(vh / IH, W / IW), rw = k * IW, rh = k * IH, top = Math.min(0, Math.max(vh - rh, vh * .93 - CASA.stool[1] * rh));
+      const f0 = cam.rw ? (cam.x + W / 2) / cam.rw : CASA.look;
+      view.style.height = px(vh);
+      Object.assign(pan.style, { width: px(rw), height: px(rh), top: px(top) });
+      const w = rw * CASA.seat / CASA.nvStool[2], h = w * CASA.nv[1] / CASA.nv[0];
+      Object.assign(nv.style, { left: px(rw * CASA.stool[0] - w * CASA.nvStool[0]), top: px(rh * CASA.stool[1] - h * CASA.nvStool[1]), width: px(w), height: px(h) });
+      const box = (n, [x0, y0, x1, y1]) => Object.assign(n.style, { left: px(x0 * rw), top: px(y0 * rh), width: px((x1 - x0) * rw), height: px((y1 - y0) * rh) });
+      box(shelf, CASA.shelf); box(cradle, CASA.cradle);
+      Object.assign(cradle.firstChild.style, { width: px(rw), height: px(rh), left: px(-CASA.cradle[0] * rw), top: px(-CASA.cradle[1] * rh),
+        transformOrigin: `${px(.835 * rw)} ${px(.86 * rh)}` });
+      if (hint) Object.assign(hint.style, { left: px((CASA.shelf[0] + CASA.shelf[2]) / 2 * rw), top: px(CASA.shelf[1] * rh) });
+      cam.rw = rw; cam.max = Math.max(0, rw - W);
+      panSet(f0 * rw - W / 2);
+      desk.style.paddingTop = px(Math.max(vh - 18, head + 60));
     };
     drawMoments();
     return { nodes: [scene], place, after: () => {

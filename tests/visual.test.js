@@ -15,7 +15,7 @@ module.exports = async ({ browser, base }) => {
   ok(!(await p.locator('main .fab').count()), 'no «Hoje» de hoje o registo faz-se no topo e nas refeições (sem botão a flutuar)');
   await p.locator('.skyadd').click(); await p.waitForTimeout(900);
   ok(await p.evaluate(() => document.body.dataset.zone === 'horta' && !!document.querySelector('.zonetray.on')), 'o botão do topo leva à horta (zonas da ilha)');
-  await p.locator('.zonetray .zfoot button').nth(1).click(); await p.waitForTimeout(600);
+  await p.locator('.hortafarm .zmore').click(); await p.waitForTimeout(600);
   ok((await sheet(p)).includes('O que queres registar?'), '«Mais opções» na horta abre o registo de sempre');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem deslizar para o lado');
   ok(!p.errs.length, 'sem erros ' + p.errs.join(' | '));
@@ -35,7 +35,7 @@ module.exports = async ({ browser, base }) => {
   // «Reduzir movimento»: as folhas e as entradas não animam.
   const m = await open(browser, base, { st: state({}, 3), ctx: { reducedMotion: 'reduce' } });
   await m.locator('.skyadd').click(); await m.waitForTimeout(300);
-  await m.locator('.zonetray .zfoot button').nth(1).click(); await m.waitForTimeout(300);
+  await m.locator('.hortafarm .zmore').click(); await m.waitForTimeout(300);
   ok(await m.evaluate(() => document.getElementById('sheet').open && getComputedStyle(document.getElementById('sheet')).animationName === 'none'), 'com «reduzir movimento» a folha abre sem animação');
   await m.context().close();
 
@@ -80,7 +80,7 @@ module.exports = async ({ browser, base }) => {
   await o.evaluate(() => document.getElementById('sheet').close()); await o.waitForTimeout(300);
   await o.locator('.mealtile:not(.has)').first().click(); await o.waitForTimeout(900);
   ok(await o.evaluate(() => document.body.dataset.zone === 'horta' && document.querySelector('.zonetray .zmeals [aria-pressed=true]').dataset.m === 'snack'), 'tocar numa refeição vazia leva à horta, com essa refeição escolhida');
-  await o.locator('.zonetray .zfoot button').first().click(); await o.waitForTimeout(500);
+  await o.locator('.zonetray .zall').click(); await o.waitForTimeout(500);
   ok(/Procurar|Alimentos/.test(await sheet(o)), '«Todos os alimentos» abre a escolha de sempre (com a pesquisa)');
   await o.evaluate(() => document.getElementById('sheet').close()); await o.waitForTimeout(300);
   await o.locator('.zback').click(); await o.waitForTimeout(900);
