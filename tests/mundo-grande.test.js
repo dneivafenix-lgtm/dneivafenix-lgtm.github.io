@@ -166,7 +166,7 @@ module.exports = async ({ browser, base }) => {
   const mo = await q.evaluate(() => { const B = document.querySelector('#isleWorld .islebox').getBoundingClientRect(), n = document.querySelector('#isleWorld .islenv').getBoundingClientRect();
     return { w: B.width, nv: [(n.left + n.width / 2 - B.left) / B.width, (n.bottom - B.top) / B.height], seen: n.top >= 0 && n.bottom <= document.querySelector('.montepanel').getBoundingClientRect().top + 2,
       mood: (document.querySelector('#isleWorld .islenv [data-mood]') || {}).dataset.mood, dusk: !!document.querySelector('.montedusk'), lead: document.querySelector('.montepanel').innerText }; });
-  ok(await zoneOf(q) === 'monte' && mo.w / w0 > 1.9, `a placa «Monte» abre o monte e a câmara aproxima-se (×${(mo.w / w0).toFixed(2)})`);
+  ok(await zoneOf(q) === 'monte' && mo.w / w0 > 1.2, `a placa «Monte» abre o monte e a câmara aproxima-se (×${(mo.w / w0).toFixed(2)})`);
   ok(mo.mood === 'calm' && Math.hypot(mo.nv[0] - I.MONTE.top[0], mo.nv[1] - I.MONTE.top[1]) < .03 && mo.seen, 'a nuvem senta-se no alto do monte, calma, à vista por cima do painel ' + JSON.stringify(mo.nv));
   ok(mo.dusk && /Senta-te aqui comigo\. Podes contar-me o que quiseres\./.test(mo.lead), 'luz de fim de tarde e a nuvem convida: «Senta-te aqui comigo…»');
   ok(await q.locator('.montemic').count() === 1 && await q.locator('.montewrite').count() === 1 && await q.locator('.montebreath').count() === 1, 'falar, escrever e «Respirar um minuto com a nuvem»');
@@ -224,6 +224,14 @@ module.exports = async ({ browser, base }) => {
     const fit = await q.evaluate(() => { const p = document.querySelector('.montepanel').getBoundingClientRect(); return p.top >= 0 && p.bottom <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth; });
     ok(fit, `${lang}: o painel do monte cabe no ecrã`);
     ok(!q.errs.length, `${lang}: sem erros ` + q.errs.join(' | '));
+    await q.context().close();
+  }
+
+  // 13a. Ao abrir, nenhuma placa fica cortada na borda do ecrã (as da borda encostam-se e ganham uma setinha para o sítio).
+  for (const device of ['iPhone 13', 'iPhone SE']) {
+    q = await open(browser, base, { device, st: calmSt(), wait: 1500 });
+    const sg = await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isign')].map(s => { const r = s.firstChild.getBoundingClientRect(); return { k: s.dataset.z, l: Math.round(r.left), r: Math.round(r.right), edge: s.classList.contains('edgeL') || s.classList.contains('edgeR') }; }));
+    ok(sg.length === 3 && sg.every(s => s.l >= 0 && s.r <= q.viewportSize().width) && sg.some(s => s.edge), `${device}: ao abrir, as três placas inteiras no ecrã ${JSON.stringify(sg)}`);
     await q.context().close();
   }
 

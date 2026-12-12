@@ -1039,6 +1039,8 @@ main.enter>.world,main.enter>.wdock{animation:none}
 .world.night{background:#3b3550}
 .world .isledeep{z-index:0}
 .wstage{position:absolute;z-index:1;transform-origin:0 0;pointer-events:none;will-change:transform}
+/* Parada a câmara numa zona (o monte é o próprio mapa, mais perto), o mapa volta a ser desenhado nítido à escala nova. */
+.world.zset .wstage{will-change:auto}
 .world .isle{position:absolute;inset:0;width:100%;height:100%;max-width:none;margin:0;aspect-ratio:auto;border-radius:0;background:none;overflow:visible}
 .world.paused *{animation-play-state:paused!important}
 /* As coisas pequenas da ilha (plantas, estrela cadente…) tocam-se numa área de pelo menos 40 px, sem mudar o desenho. */
@@ -1300,6 +1302,10 @@ body.onworld .tabs button{min-height:48px}
 .isignb::before{left:4px}.isignb::after{right:4px}
 .isignb b{font-family:var(--title);font-weight:400;font-size:16px;line-height:1.15}
 .isignb span{font-size:12px;font-weight:600;line-height:1.2;opacity:.9}
+/* Placa encostada à borda do ecrã (o sítio fica para lá): a setinha aponta para ele. */
+.isign.edgeL .isignb::before,.isign.edgeR .isignb::after{content:'‹';width:auto;height:auto;margin:0;border-radius:0;background:none;font:400 18px/1 var(--title);color:#6e4626;transform:translateY(-55%)}
+.isign.edgeL .isignb::before{left:2px}
+.isign.edgeR .isignb::after{content:'›';right:2px}
 .isign:active .isignb{transform:scale(.96)}
 .world.decorating .isign,.world.decorating .isleplace{pointer-events:none}
 .world.decorating .isign{opacity:.5}

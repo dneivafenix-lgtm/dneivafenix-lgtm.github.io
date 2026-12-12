@@ -2597,6 +2597,21 @@
     const box = $('isleWorld');
     box.dataset.zoom = ZM.z.toFixed(2); box.style.setProperty('--iz', (1 / ZM.z).toFixed(4));
     box.classList.toggle('zoomed', ZM.z > 1.02);
+    signFit(box);
+  };
+  // As placas não ficam cortadas na borda do ecrã: quando o poste está mesmo à beira (ou um pouco fora), a placa encosta-se à borda e
+  // ganha uma setinha a apontar para o sítio. Com o poste muito longe, a placa sai do ecrã com o mapa.
+  const signFit = box => {
+    if (!WL0) return;
+    const W = WL0.W, sc = Math.max(1, ZM.z), m = 10;
+    box.querySelectorAll('.isign').forEach(s => {
+      const b = s.firstChild, p = ISLE.SIGNS[s.dataset.z]; if (!b || !p) return;
+      const half = b.offsetWidth * sc / 2, cx = ZM.x + p[0] * WL0.S * ZM.z;
+      let d = cx - half < m ? m - (cx - half) : cx + half > W - m ? (W - m) - (cx + half) : 0;
+      if (Math.abs(d) > half * 2.2) d = 0;
+      s.classList.toggle('edgeL', d > .5); s.classList.toggle('edgeR', d < -.5);
+      b.style.translate = Math.abs(d) > .5 ? (d / sc).toFixed(1) + 'px 0' : '';
+    });
   };
   // Vai para um zoom e um sítio (dentro dos limites): com mola no ciclo da ilha, ou logo (quick, ou com «reduzir movimento»).
   const zoomTo = (z, x, y, quick) => {
@@ -2967,7 +2982,7 @@
   };
   // Quando a zona (opaca) já cobre o ecrã, o mundo de baixo esconde-se (menos trabalho para o telemóvel); volta antes da viagem de regresso.
   // O monte não cobre o mundo: é o próprio mapa, mais perto.
-  const zoneHide = on => { const w = $('isleWorld'); if (w) w.classList.toggle('zhid', on && !!zone && zone.kind !== 'monte'); };
+  const zoneHide = on => { const w = $('isleWorld'); if (w) { w.classList.toggle('zhid', on && !!zone && zone.kind !== 'monte'); w.classList.toggle('zset', on); } };
   const zoneInert = on => [document.querySelector('.wdock'), document.querySelector('.wtop'), $('tabs')].forEach(x => { if (x) x.inert = on; });
   // Uma viagem: cada [elemento, transform] vai para o sítio numa transição CSS de `ms`; tocar no ecrã a meio salta para o fim.
   const zoneTrip = (moves, ms, done) => {

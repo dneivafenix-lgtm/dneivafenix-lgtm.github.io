@@ -234,12 +234,12 @@ window.DiaryIsle = (() => {
     horta: { frame: [.1, .2, .44, .44], nuvem: [.4, .46, 1] },
     pomar: { frame: [.02, .5, .46, .86], nuvem: [.43, .76, 1] },
     casa: { frame: [.665, .255, .735, .345], nuvem: [.735, .372, .7] },
-    monte: { center: [.72, .7], zoom: 2, nuvem: [.79, .662, .55] }
+    monte: { frame: [.6, .53, .93, .84], nuvem: [.85, .605, .6] }
   };
   const PLACES = { horta: [.09, .19, .47, .45], casa: [.63, .1, .87, .37], pomar: [.19, .6, .39, .77], monte: [.5, .68, .9, .88] };
   const SIGNS = { horta: [.288, .447], casa: [.708, .447], monte: [.53, .672] };
   // O monte: o cimo (onde a nuvem se senta) e os sítios do lago onde os peixes saltam e onde cai a pedra.
-  const MONTE = { top: [.79, .662], fish: [[.62, .75], [.66, .775], [.7, .765], [.74, .78], [.6, .77]], stone: [.68, .745] };
+  const MONTE = { top: [.85, .605], fish: [[.62, .75], [.66, .775], [.7, .765], [.74, .78], [.6, .77]], stone: [.68, .745] };
   // A horta grande (img/ilha/zonas/horta-grande.webp, 1170×2080): um canteiro comprido com 10 montinhos em 5 filas de 2, cada um com uma
   // placa à frente, e um caminho de relva à direita. Frações da imagem, medidas na imagem: o centro de cada montinho (x de cada coluna por
   // fila, y da fila) e a largura dele; o centro e a largura de cada placa (altura comum); o cimo da cerca; o meio do caminho (por altura).
