@@ -2040,6 +2040,16 @@
     setTimeout(() => { if (dock) { nvRest(); nvGesture(dock.firstChild, 'hop'); } }, 7000 + Math.random() * 6000);
   };
   const hidePeek = () => { if (peekNode) { peekNode.remove(); peekNode = null; } };
+  // Muitas mães não sabem que podem falar com a nuvem: nos primeiros 7 dias depois da primeira vez que a dica aparece,
+  // a frase do dia leva um exemplo por baixo e o ecrã grande mostra um exemplo diferente por dia (i18n > nvTry).
+  const HINT_KEY = 'pn-nuvem-hint';
+  const nvTryDay = () => {
+    const today = todayIso(); let from = lsGet(HINT_KEY);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) { from = today; lsSet(HINT_KEY, today); }
+    const n = Math.round((parse(today) - parse(from)) / 864e5);
+    return n >= 0 && n < 7 ? n : -1;
+  };
+  const stageHint = () => { const n = nvTryDay(), l = t().nvTry || []; return n >= 0 && l.length ? l[n % l.length] : t().nvHint; };
   // Uma vez por dia, a nuvem aparece com uma frase de incentivo.
   const maybePeek = () => {
     const today = todayIso();
@@ -2049,7 +2059,8 @@
     const dayNum = Math.floor(parse(today).getTime() / 864e5);
     setTimeout(() => {
       if (!dock || !dock.isConnected) return;
-      peekNode = el('button', { class: 'nvpeek', 'data-side': dock.dataset.side, onclick: () => { hidePeek(); openStage(); } }, NV.pick(NV.PHRASES.daily, dayNum));
+      peekNode = el('button', { class: 'nvpeek', 'data-side': dock.dataset.side, onclick: () => { hidePeek(); openStage(); } }, NV.pick(NV.PHRASES.daily, dayNum),
+        nvTryDay() >= 0 && t().nvTryDock ? el('small', { class: 'nvpeektry' }, t().nvTryDock) : null);
       peekNode.style.setProperty('--nvy', dock.style.getPropertyValue('--nvy'));
       document.body.append(peekNode); setMood(dock.firstChild, 'happy', 2400);
       setTimeout(hidePeek, 9000);
@@ -2201,8 +2212,131 @@
       const acts = id === 'sing' || id === 'cry' ? [breathBtn()] : id === 'can' && /ajuda/.test(s) ? [helpBtns()] : null; // «preciso de ajuda»: os botões do SNS 24 e do 112 ficam à mão
       say(hit ? c.say[hit[1]] : pickNew(c.say), c.mood, acts);
     };
+    // Pedidos sobre o diário, sem IA: alergénio (correu bem/mal), o que comeu, ideias para hoje e corrigir enganos.
+    // Nada muda sem um cartão a confirmar; depois de mudar, o balão tem «Desfazer» até à resposta seguinte.
+    const C = NV.PHRASES.cmd;
+    const foodName = id => fname(F.byId.get(id));
+    const low = v => String(v).toLocaleLowerCase('pt'); // no meio de uma frase os alimentos vão em minúsculas
+    const joinPt = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1] : a[0] || '';
+    const mealLow = m => (m ? t().meals[m] : t().mealOther).toLowerCase();
+    const longDay = d => fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
+    const entryLine = e => `${foodName(e.food)} · ${mealLow(e.meal)} · ${longDay(e.date)}`;
+    // O mais recente: o dia mais recente e, no mesmo dia, o que foi registado por último.
+    const latest = list => list.map((e, i) => [e, i]).sort((a, b) => b[0].date.localeCompare(a[0].date) || b[1] - a[1]).map(x => x[0])[0] || null;
+    // Os mesmos alergénios do cartão «houve alguma reação?» do Hoje: dos últimos dois dias, ainda sem resposta.
+    const pendingAlg = () => { const since = dateFor(2), today = todayIso(); return state.log.filter(e => !e.checked && !e.reaction && e.date >= since && e.date <= today && F.byId.get(e.food) && F.byId.get(e.food).allergen); };
+    const openDay = d => { closeStage(); tab = 'today'; day = d; calMonth = null; render(); window.scrollTo(0, 0); };
+    const dayBtn = d => el('button', { class: 'ghost small', onclick: () => openDay(d) }, t().nvOpenDay);
+    const head = title => el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, title), el('button', { class: 'x', 'aria-label': t().close, onclick: closePanel }, '✕'));
+    // Aplica a mudança, guarda e deixa «Desfazer» no balão (volta ao diário como estava antes).
+    const applyUndo = (fn, okText, acts) => {
+      const snap = JSON.stringify(state.log);
+      fn(); save(); render(); closePanel(); if (okText !== NV.PHRASES.reaction) char.dataset.joy = 'sim';
+      const undo = el('button', { class: 'ghost small', onclick: () => { state.log = JSON.parse(snap); save(); render(); say(C.undone, 'idle'); } }, t().nvUndo);
+      say(okText, okText === NV.PHRASES.reaction ? 'care' : 'happy', [...(acts || []), undo]);
+    };
+    // Cartão para corrigir ou apagar: diz exatamente o que vai mudar.
+    const fixCard = (title, lines, sub, btn, apply, okText, danger) => {
+      const saveIt = () => applyUndo(apply, okText);
+      panel.replaceChildren(...[head(title), sub && el('p', { class: 'muted' }, sub), el('ul', { class: 'nvitems nvfix' }, lines.map(l => el('li', {}, l))),
+        el('div', { class: 'btnrow' }, el('button', { class: danger ? 'danger' : 'primary', onclick: saveIt }, btn)),
+        el('p', { class: 'fine' }, t().nvSayYes)].filter(Boolean));
+      panel.classList.add('up'); pending = { save: saveIt };
+      say(danger ? C.delAsk : NV.PHRASES.heardAsk, 'happy');
+    };
+    // «O ovo correu bem / correu mal»: marca a resposta do alergénio, depois de confirmar.
+    const checkCard = (e, bad) => {
+      const saveIt = () => applyUndo(() => { e.checked = true; e.reaction = bad; }, bad ? NV.PHRASES.reaction : C.checkOk,
+        bad ? [el('p', { class: 'info' }, t().algEmergency)] : null);
+      const draw = () => panel.replaceChildren(...[head(t().checkEyebrow),
+        el('p', {}, el('b', {}, t().checkTitle(foodName(e.food)))), el('p', { class: 'muted' }, `${t().meals[e.meal] || t().mealOther} · ${longDay(e.date)}`),
+        el('div', { class: 'chips' }, [[false, t().checkNone], [true, t().checkYes]].map(([v, label]) =>
+          el('button', { class: 'chip', 'aria-pressed': String(bad === v), onclick: () => { bad = v; draw(); } }, label))),
+        bad && el('p', { class: 'info' }, t().algEmergency),
+        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvCheckSave)),
+        el('p', { class: 'fine' }, t().nvSayYes)].filter(Boolean));
+      draw(); panel.classList.add('up'); pending = { save: saveIt };
+      say(NV.PHRASES.heardAsk, bad ? 'care' : 'happy', bad ? [el('p', { class: 'info' }, t().algEmergency)] : null);
+    };
+    // «O que comeu hoje / ontem / ao almoço?»: resumo por refeição (texto que muda: só no balão).
+    const daySummary = (n, meal) => {
+      const date = dateFor(n), rows = state.log.filter(e => e.date === date), who = state.baby.name || 'o bebé';
+      const when = ['Hoje', 'Ontem', 'Anteontem'][n] || longDay(date);
+      const foods = m => [...new Set(rows.filter(e => (e.meal || null) === m).map(e => low(foodName(e.food))))];
+      let text;
+      if (meal) { const a = foods(meal); text = a.length ? `${when}, ao ${mealLow(meal)}, ${who} comeu ${joinPt(a)}.` : `${when}, ao ${mealLow(meal)}, não há nada registado.`; }
+      else if (!rows.length) text = n ? `${when} não ficou nada registado.` : 'Hoje ainda não há nada registado.';
+      else {
+        const parts = [...MEALS, null].filter(m => foods(m).length).map(m => `${m ? 'ao ' : ''}${mealLow(m)}, ${joinPt(foods(m))}`);
+        const empty = MEALS.filter(m => !foods(m).length).map(mealLow);
+        text = `${when}, ${who} comeu: ${parts.join('; ')}.` + (empty.length ? ` ${n ? 'Ficou sem registo' : 'Ainda sem registo'}: ${joinPt(empty)}.` : '');
+      }
+      say(text, rows.length ? 'happy' : 'idle', [dayBtn(date)]);
+    };
+    // «O que lhe dou hoje?»: até 3 alimentos do plano guiado ainda por provar; com o plano feito, repetir um de que gostou.
+    const suggestReply = () => {
+      const path = buildPath();
+      let list = path.cur >= 0 ? path.weeks.slice(path.cur).flat().filter(x => !path.tried.has(x.id)) : [], text = '';
+      if (list.length) text = `Do plano da app, ainda por provar: ${joinPt(list.slice(0, 3).map(f => low(fname(f))))}. Escolhe o que te der mais jeito.`;
+      else {
+        const recent = new Set(state.log.filter(e => e.date >= dateFor(3)).map(e => e.food));
+        list = [...new Set(state.log.filter(e => e.like === 1).map(e => e.food))].filter(id => !recent.has(id)).map(id => F.byId.get(id)).filter(Boolean);
+        if (list.length) text = `Que tal repetir um de que gostou? ${joinPt(list.slice(0, 3).map(f => low(fname(f))))}.`;
+      }
+      const planBtn = el('button', { class: 'ghost small', onclick: () => { closeStage(); tab = 'path'; render(); window.scrollTo(0, 0); } }, t().pathOpen);
+      if (!text) { say(C.suggestNone, 'idle', [planBtn]); return; }
+      char.dataset.joy = 'pensar'; say(text, 'happy', [planBtn]);
+    };
+    const likeLabel = v => v === 1 ? t().liked : v === 0 ? t().neutral : v === -1 ? t().disliked : '–';
+    const cmdReply = r => {
+      const c = r.cmd, foods = r.items.map(x => x.id);
+      if (c.type === 'check') {
+        const list = pendingAlg(), hits = foods.length ? list.filter(e => foods.includes(e.food)) : list, kinds = [...new Set(hits.map(e => e.food))];
+        if (hits.length && (foods.length || kinds.length === 1)) { checkCard(latest(hits), c.bad); return true; }
+        if (kinds.length > 1) { // vários à espera e nenhum dito: a mãe escolhe qual
+          say(C.checkWhich, 'idle', [el('div', { class: 'btnrow' }, kinds.map(id => el('button', { class: 'ghost small', onclick: () => checkCard(latest(hits.filter(x => x.food === id)), c.bad) }, foodName(id))))]);
+          return true;
+        }
+        if (!foods.length) return false; // nada à espera: «correu bem» fica com a resposta de sempre
+        if (!c.bad) { char.dataset.joy = 'palmas'; say(C.checkNoneOk, 'happy'); return true; }
+        say(C.checkNoneBad, 'care', [el('p', { class: 'info' }, t().algEmergency)]);
+        confirmCard({ items: r.items, meal: r.meal, daysAgo: r.daysAgo, reaction: true }, false);
+        return true;
+      }
+      if (c.type === 'eaten') { daySummary(r.daysAgo, r.meal); return true; }
+      if (c.type === 'suggest') { suggestReply(); return true; }
+      if (c.type === 'health') { char.dataset.joy = 'abracar'; say(C.health, 'care', [helpBtns()]); return true; }
+      const date = dateFor(r.daysAgo), ofDay = state.log.filter(e => e.date === date && (!r.meal || e.meal === r.meal));
+      const none = () => { char.dataset.joy = 'pensar'; say(C.fixNone, 'idle', [dayBtn(date)]); return true; };
+      if (c.type === 'fix') {
+        const e = latest(ofDay.filter(x => x.food === c.from));
+        if (!e) return none();
+        fixCard(t().nvFixTitle, [`${foodName(c.from)} → ${foodName(c.to)}`], `${t().meals[e.meal] || t().mealOther} · ${longDay(e.date)}`, t().nvFixSave, () => {
+          const dup = state.log.find(x => x !== e && x.date === e.date && x.meal === e.meal && x.food === c.to);
+          if (dup) { if (c.like !== null) dup.like = c.like; state.log = state.log.filter(x => x !== e); }
+          else { e.food = c.to; if (c.like !== null) e.like = c.like; }
+        }, C.fixSaved);
+        return true;
+      }
+      if (c.type === 'del') {
+        if (c.ask) { say(C.delWhich, 'idle'); return true; }
+        let list = c.last ? [latest(ofDay)].filter(Boolean) : ofDay.filter(e => !c.foods.length || c.foods.includes(e.food));
+        if (c.foods.length && !r.meal) list = c.foods.map(id => latest(list.filter(e => e.food === id))).filter(Boolean); // sem refeição: só o mais recente de cada
+        if (!list.length) return none();
+        fixCard(t().nvDelTitle, list.map(entryLine), null, t().nvDelSave(list.length), () => { const out = new Set(list); state.log = state.log.filter(e => !out.has(e)); }, C.delSaved, true);
+        return true;
+      }
+      if (c.type === 'like') {
+        const e = latest(c.food ? state.log.filter(x => x.food === c.food) : state.log);
+        if (!e) { if (r.items.length) { confirmCard(r, true); return true; } return none(); }
+        fixCard(t().nvLikeTitle, [`${foodName(e.food)}: ${likeLabel(e.like)} → ${likeLabel(c.like)}`], `${t().meals[e.meal] || t().mealOther} · ${longDay(e.date)}`, t().nvFixSave, () => { e.like = c.like; }, C.fixSaved);
+        return true;
+      }
+      return false;
+    };
     const localReply = r => {
       if (r.journal && r.mood !== 'help') { journalCard(r.journal, true); return; }
+      if (r.cmd && r.mood !== 'help' && cmdReply(r)) return;
       if (r.chat && r.chatFirst && r.mood !== 'help' && !r.items.length) { chatReply(r.chat); return; }
       if (r.mood === 'help') say(NV.PHRASES.help, 'care', [helpBtns()]);
       else if (NV.CARE.includes(r.mood)) (char.dataset.joy = 'abracar', say(pickNew(NV.PHRASES[r.mood]), 'care', [breathBtn()]));
@@ -2237,13 +2371,16 @@
       if (named && cleanName(named[1])) { closePanel(); setName(cleanName(named[1])); return; }
       const r = NV.parse(text, F.foods);
       if (r.mood) nvMark(r.mood);
-      if (pending && !r.journal && !r.items.length && (r.yes || r.no)) {
+      // Um pedido sobre o diário passa à frente do «sim/não» («apaga o lanche» não é um «não»); «apaga» sozinho continua a ser.
+      const cmdNow = !!r.cmd && r.mood !== 'help' && !(r.cmd.ask && pending);
+      if (pending && !cmdNow && !r.journal && !r.items.length && (r.yes || r.no)) {
         if (r.yes) pending.save(); else { closePanel(); char.dataset.joy = 'nao'; say(NV.PHRASES.notSaved, 'idle'); }
         return;
       }
       closePanel();
       setMood(char, 'think');
-      if (!aiOn()) { setTimeout(() => localReply(r), 450); return; }
+      // Os pedidos sobre o diário são sempre feitos aqui, mesmo com o modo IA de teste ligado.
+      if (!aiOn() || (cmdNow && !(r.cmd.type === 'check' && !r.items.length && !pendingAlg().length))) { setTimeout(() => localReply(r), 450); return; }
       sayP.textContent = '…'; sayActions.replaceChildren();
       nuvemAsk(text).then(out => aiReply(out, r)).catch(err => {
         aiNote.textContent = t().nvAiFail(err.status === 401 ? t().nvAiBadKey : err.status === 429 ? t().nvAiLimit : err.status >= 500 ? t().nvAiBusy
@@ -2361,7 +2498,7 @@
     const greet = () => {
       // Cumprimento: pergunta primeiro pela mãe, conforme a hora; à noite, meio a dormir. Por baixo fica a dica do que pode dizer.
       const hour = new Date().getHours(), G = NV.PHRASES.greet;
-      heard.textContent = t().nvHint;
+      heard.textContent = stageHint();
       // Lembrança do dia (também à noite: acorda devagar e lembra-se de ontem).
       const back = nvRecall() || nvReencontro();
       if (back) { const m = nvMe(); m.told = todayIso(); nvMeSave(m); if (NV.PHRASES.reencontro.includes(back.text)) char.dataset.joy = 'espreitar'; }
@@ -2381,7 +2518,7 @@
       heard.textContent = ''; step(0);
     } else if (!nightNow()) {
       // Acena antes de falar. Na primeira vez o clipe ainda não está no telemóvel: espera por ele até 1,5 s.
-      const wave = () => { if (!stage.open) return; if (nvClip(char, 'acenar')) { heard.textContent = t().nvHint; setTimeout(() => { if (stage.open) greet(); }, 1300); } else greet(); };
+      const wave = () => { if (!stage.open) return; if (nvClip(char, 'acenar')) { heard.textContent = stageHint(); setTimeout(() => { if (stage.open) greet(); }, 1300); } else greet(); };
       if (nvAnimBlobs.acenar || NV_CALM) wave();
       else { let went = false; const go = () => { if (!went) { went = true; wave(); } }; nvAnimFetch('acenar').then(go); setTimeout(go, 1500); }
     } else greet();
