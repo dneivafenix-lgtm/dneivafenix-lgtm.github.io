@@ -204,7 +204,32 @@ window.DiaryIsle = (() => {
   const rainy = day => { let h = 7; for (const c of String(day)) h = (h * 31 + c.charCodeAt(0)) % 9973; return h % 4 === 0; };
   // Neve de 1 de dezembro a 28 de fevereiro.
   const snowy = d => { const m = d.getMonth() + 1; return m === 12 || m === 1 || (m === 2 && d.getDate() <= 28); };
+  // ---------- As zonas da ilha (protótipo) ----------
+  // Cada momento do dia acontece num sítio da ilha. `frame` = o recorte que a câmara mostra (x0, y0, x1, y1, em frações da imagem da ilha);
+  // `nuvem` = para onde vai a nuvem ([x, y] do pé e a escala). A casinha pode ter sido mudada de sítio (Decorar): o recorte e a nuvem
+  // contam-se a partir do sítio dela (`at`, somado ao lugar da casinha). BED = a terra da horta dentro da cerca (toca-se para ir à horta).
+  const ZONES = {
+    horta: { frame: [.11, .37, .5, .65], nuvem: [.475, .625, .5] },
+    casa: { at: 'casinha', frame: [-.075, -.2, .075, .025], nuvem: [.055, .02, .45] }
+  };
+  const BED = [.16, .44, .44, .66];
+  // A horta grande (img/ilha/zonas/horta-grande.webp, 1170×2080): um canteiro comprido com 10 montinhos em 5 filas de 2, cada um com uma
+  // placa à frente, e um caminho de relva à direita. Frações da imagem, medidas na imagem: o centro de cada montinho (x de cada coluna por
+  // fila, y da fila) e a largura dele; o centro e a largura de cada placa (altura comum); o cimo da cerca; o meio do caminho (por altura).
+  // Em cima, as plantas altas (há mais espaço até à cerca); cada planta nunca passa da placa da fila de cima.
+  const HORTA = {
+    size: [1170, 2080], fence: .075, signH: .036,
+    rows: [{ y: .196, xs: [.359, .598], w: .19, sy: .222, sx: [.349, .608], sw: .128 },
+      { y: .319, xs: [.35, .607], w: .2, sy: .345, sx: [.34, .616], sw: .134 },
+      { y: .444, xs: [.342, .615], w: .21, sy: .482, sx: [.334, .624], sw: .141 },
+      { y: .587, xs: [.337, .624], w: .22, sy: .636, sx: [.324, .631], sw: .15 },
+      { y: .744, xs: [.328, .632], w: .235, sy: .804, sx: [.315, .642], sw: .161 }],
+    path: [[0, .83], [.1, .845], [.2, .875], [.3, .905], [.5, .915], [.7, .935], [1, .95]],
+    order: ['ervilhas', 'tomate', 'cenoura', 'batata-doce', 'brocolos', 'espinafres', 'courgette', 'abobora', 'morango', 'melancia']
+  };
+  // As outras coisas da ilha (pomar, quinta, lago) ficam na bandeja da horta, pela ordem da ilha: fruta, cereais, proteínas e o resto.
+  const FARM = ['maca', 'pera', 'banana', 'abacate', 'laranja', 'pessego', 'pao', 'espiga', 'arroz', 'ovo', 'peixe', 'frango', 'iogurte', 'azeite'];
   return { GROUPS, BY_CAT, group, ART, GARDEN, DIM, file, HOME, NUVEM, ISLE_MARCOS, MARCO_ART, MARCO_SPOT, PAS, LIFE, LIFE_FROM, SKY_MARCOS, SKY_SPOT, STARS,
     grow, starSpots, rainy, snowy, DECO, DECO_S, DECO_MAX, NAME_MAX, earned, nextEarn, stats, GROUND, WATER, CLEARING, ground, water, sky, air, groundTop, SKY_TOP, SIGN,
-    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, TINTS };
+    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, TINTS, ZONES, BED, HORTA, FARM };
 })();

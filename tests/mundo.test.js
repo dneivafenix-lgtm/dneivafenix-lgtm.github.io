@@ -114,8 +114,8 @@ module.exports = async ({ browser, base }) => {
   const out = await q.evaluate(() => { const p = document.querySelector('.wpop').getBoundingClientRect(), t = document.querySelector('.wsheet').getBoundingClientRect().top; return [p.right < innerWidth - 40 ? innerWidth - 16 : 16, t - 10]; });
   await q.mouse.click(out[0], out[1]); await q.waitForTimeout(300);
   ok(!(await q.locator('.wpop').count()), 'tocar fora fecha o balão');
-  await tap(q, '#isleWorld .islething[data-k=casinha]'); await q.waitForTimeout(400);
-  ok(/Uma casinha/.test((await look(q)).pop) && /Chegou aos 10 alimentos/.test((await look(q)).pop), 'tocar num marco: o que é e quando chegou');
+  await tap(q, '#isleWorld .islesky[data-k=balao]'); await q.waitForTimeout(400);
+  ok(/Um balão/.test((await look(q)).pop) && /Chegou aos 10 alimentos/.test((await look(q)).pop), 'tocar num marco: o que é e quando chegou (a casinha leva para dentro: zonas.test.js)');
   await q.keyboard.press('Escape'); await q.waitForTimeout(200);
   ok(!(await q.locator('.wpop').count()), 'Esc fecha o balão');
   ok(await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isle button')].every(b => { const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::before');
@@ -133,11 +133,11 @@ module.exports = async ({ browser, base }) => {
   ok(/matrix/.test(tilt) && tilt !== back, `arrastar pelo céu inclina o mundo e, ao largar, volta (${tilt} → ${back})`);
   // Registar uma refeição: a nuvem da ilha salta de alegria (depois de a folha fechar) e continua a haver só uma.
   await q.evaluate(() => { window.__hop = 0; new MutationObserver(() => { if (document.querySelector('#isleWorld .nvgest.g-hop')) window.__hop++; }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }); });
-  await q.locator('.whead .skyadd').click(); await q.waitForTimeout(500);
-  await q.locator('#sheet .addopt').first().click(); await q.waitForTimeout(500);
-  await q.locator('#sheet .addopt').nth(1).click(); await q.waitForTimeout(500);
+  await q.locator('.whead .skyadd').click(); await q.waitForTimeout(900); // «Adicionar» leva à horta (zonas da ilha)
+  await q.locator('.zplant[data-g=cenoura]').dispatchEvent('click'); await q.waitForTimeout(500);
   await q.locator('#sheet .pickrow').first().click(); await q.waitForTimeout(200);
-  await q.locator('#sheet .primary').click(); await q.waitForTimeout(1500);
+  await q.evaluate(() => { window.__hop = 0; }); // a nuvem também dá um saltinho ao ir para a horta: conta só o de depois de guardar
+  await q.locator('#sheet .zsave').click(); await q.waitForTimeout(1800);
   ok(await q.evaluate(() => window.__hop > 0), 'ao registar uma refeição, a nuvem da ilha salta de alegria');
   ok((await look(q)).nuvens === 1, 'depois do registo continua a haver uma só nuvem');
   ok(!q.errs.length, 'ilha: sem erros ' + q.errs.join(' | '));

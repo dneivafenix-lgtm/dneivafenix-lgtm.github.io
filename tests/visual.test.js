@@ -13,8 +13,10 @@ module.exports = async ({ browser, base }) => {
   ok(await p.locator('.glance span').count() >= 2, 'o dia num relance: alimentos de hoje e próximo marco');
   ok(await p.evaluate(() => getComputedStyle(document.querySelector('.nvdock')).opacity === '0' && !!document.querySelector('#isleWorld button.islenv')), 'a nuvem do canto espera: a nuvem mora na ilha');
   ok(!(await p.locator('main .fab').count()), 'no «Hoje» de hoje o registo faz-se no topo e nas refeições (sem botão a flutuar)');
-  await p.locator('.skyadd').click(); await p.waitForTimeout(600);
-  ok((await sheet(p)).includes('O que queres registar?'), 'o botão do topo abre o registo');
+  await p.locator('.skyadd').click(); await p.waitForTimeout(900);
+  ok(await p.evaluate(() => document.body.dataset.zone === 'horta' && !!document.querySelector('.zonetray.on')), 'o botão do topo leva à horta (zonas da ilha)');
+  await p.locator('.hortafarm .zmore').click(); await p.waitForTimeout(600);
+  ok((await sheet(p)).includes('O que queres registar?'), '«Mais opções» na horta abre o registo de sempre');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem deslizar para o lado');
   ok(!p.errs.length, 'sem erros ' + p.errs.join(' | '));
   await p.context().close();
@@ -33,7 +35,8 @@ module.exports = async ({ browser, base }) => {
   // «Reduzir movimento»: as folhas e as entradas não animam.
   const m = await open(browser, base, { st: state({}, 3), ctx: { reducedMotion: 'reduce' } });
   await m.locator('.skyadd').click(); await m.waitForTimeout(300);
-  ok(await m.evaluate(() => getComputedStyle(document.getElementById('sheet')).animationName === 'none'), 'com «reduzir movimento» a folha abre sem animação');
+  await m.locator('.hortafarm .zmore').click(); await m.waitForTimeout(300);
+  ok(await m.evaluate(() => document.getElementById('sheet').open && getComputedStyle(document.getElementById('sheet')).animationName === 'none'), 'com «reduzir movimento» a folha abre sem animação');
   await m.context().close();
 
   // «Hoje» numa só tela: cabe sem deslizar no iPhone 13 (Safari e ecrã inteiro) e no iPhone SE, com e sem registos de hoje,
@@ -75,9 +78,12 @@ module.exports = async ({ browser, base }) => {
   await o.locator('.mealtile.has').first().click(); await o.waitForTimeout(500);
   ok(/Cenoura/.test(await sheet(o)) && await o.locator('#sheet .dayfull').count() === 1, 'tocar numa refeição com registos abre o dia completo');
   await o.evaluate(() => document.getElementById('sheet').close()); await o.waitForTimeout(300);
-  await o.locator('.mealtile:not(.has)').first().click(); await o.waitForTimeout(500);
-  ok(/Procurar|Alimentos/.test(await sheet(o)), 'tocar numa refeição vazia abre a escolha dos alimentos');
+  await o.locator('.mealtile:not(.has)').first().click(); await o.waitForTimeout(900);
+  ok(await o.evaluate(() => document.body.dataset.zone === 'horta' && document.querySelector('.zonetray .zmeals [aria-pressed=true]').dataset.m === 'snack'), 'tocar numa refeição vazia leva à horta, com essa refeição escolhida');
+  await o.locator('.zonetray .zall').click(); await o.waitForTimeout(500);
+  ok(/Procurar|Alimentos/.test(await sheet(o)), '«Todos os alimentos» abre a escolha de sempre (com a pesquisa)');
   await o.evaluate(() => document.getElementById('sheet').close()); await o.waitForTimeout(300);
+  await o.locator('.zback').click(); await o.waitForTimeout(900);
   await o.locator('.foryou').click(); await o.waitForTimeout(500);
   ok(await o.locator('#sheet .foryoulist .card').count() >= 1, '«Para ti hoje» abre os cartões numa folha');
   await o.evaluate(() => document.getElementById('sheet').close()); await o.waitForTimeout(300);
@@ -103,10 +109,10 @@ module.exports = async ({ browser, base }) => {
     for (const sel of ['.skyadd', '.mealtile:not(.has)', '.tnav', '.foryou', '.wday']) {
       await q.locator(sel).first().click(); await q.waitForTimeout(500);
       bad.push(...(await sideways(q)).map(x => `${sel}: ${x}`));
-      await q.evaluate(() => document.getElementById('sheet').close()); await q.waitForTimeout(300);
+      await q.evaluate(() => { document.getElementById('sheet').close(); const b = document.querySelector('.zback'); if (b) b.click(); }); await q.waitForTimeout(900);
     }
-    await q.locator('.tnav').nth(1).click(); await q.waitForTimeout(500);
-    bad.push(...(await sideways(q)).map(x => `diário: ${x}`));
+    await q.locator('.tnav').nth(1).click(); await q.waitForTimeout(900);
+    bad.push(...(await sideways(q)).map(x => `diário (a casinha): ${x}`));
     ok(!bad.length, `${lang}: nenhum elemento com scroll horizontal na app ` + bad.join(' | '));
     ok(!q.errs.length, `${lang}: sem erros ao percorrer a app ` + q.errs.join(' | '));
     await q.context().close();
