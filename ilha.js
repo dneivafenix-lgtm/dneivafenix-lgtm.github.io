@@ -213,9 +213,18 @@ window.DiaryIsle = (() => {
     casa: { at: 'casinha', frame: [-.075, -.2, .075, .025], nuvem: [.055, .02, .45] }
   };
   const BED = [.16, .44, .44, .66];
+  // A horta de perto (img/ilha/zonas/horta-perto.webp, 1400×1050): o canteiro com 10 montinhos de terra e uma placa por baixo de cada.
+  // Frações da imagem: o recorte que tem de caber no ecrã, a base onde assenta cada planta (por cima da placa), o centro de cada montinho
+  // e de cada placa e o tamanho da placa. Atrás, as plantas altas; à frente, as baixas (para não taparem as placas de trás).
+  const HORTA = {
+    size: [1400, 1050], frame: [.165, .2, .835, .68], sign: [.066, .046], plant: .105, seed: .1,
+    rows: [{ base: .405, sign: .43, xs: [.246, .371, .5, .629, .754], signs: [.234, .367, .5, .631, .765] },
+      { base: .622, sign: .649, xs: [.229, .364, .497, .633, .771], signs: [.216, .357, .499, .642, .784] }],
+    order: ['cenoura', 'batata-doce', 'ervilhas', 'tomate', 'brocolos', 'abobora', 'courgette', 'espinafres', 'morango', 'melancia']
+  };
   // As outras coisas da ilha (pomar, quinta, lago) ficam na bandeja da horta, pela ordem da ilha: fruta, cereais, proteínas e o resto.
   const FARM = ['maca', 'pera', 'banana', 'abacate', 'laranja', 'pessego', 'pao', 'espiga', 'arroz', 'ovo', 'peixe', 'frango', 'iogurte', 'azeite'];
   return { GROUPS, BY_CAT, group, ART, GARDEN, DIM, file, HOME, NUVEM, ISLE_MARCOS, MARCO_ART, MARCO_SPOT, PAS, LIFE, LIFE_FROM, SKY_MARCOS, SKY_SPOT, STARS,
     grow, starSpots, rainy, snowy, DECO, DECO_S, DECO_MAX, NAME_MAX, earned, nextEarn, stats, GROUND, WATER, CLEARING, ground, water, sky, air, groundTop, SKY_TOP, SIGN,
-    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, TINTS, ZONES, BED, FARM };
+    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, TINTS, ZONES, BED, HORTA, FARM };
 })();

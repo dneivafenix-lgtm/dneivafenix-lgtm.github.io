@@ -32,7 +32,7 @@ module.exports = async ({ browser, base }) => {
       on: !!document.querySelector('.zui.on'), trayTop: tray ? Math.round(tray.getBoundingClientRect().top) : 0, barBottom: bar ? Math.round(bar.getBoundingClientRect().bottom) : 0,
       plants: [...document.querySelectorAll('.zplant')].map(b => { const r = b.getBoundingClientRect(); return { g: b.dataset.g, seed: b.classList.contains('seed'), x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; }),
       tiles: document.querySelectorAll('.zonetray .ztile').length, tall: document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight, wide: document.documentElement.scrollWidth - innerWidth,
-      text: (tray ? tray.innerText : '') + (bar ? bar.innerText : '') + [...document.querySelectorAll('.zlabel')].map(x => x.textContent).join(' ') };
+      text: (tray ? tray.innerText : '') + (bar ? bar.innerText : '') + [...document.querySelectorAll('.zsign')].map(x => x.textContent).join(' ') };
   });
   const visits = q => q.evaluate(() => JSON.parse(localStorage.getItem('pn-zonas') || '{}'));
 
@@ -51,6 +51,22 @@ module.exports = async ({ browser, base }) => {
   ok(/Cenoura/.test(v.text) && /Ilha/.test(v.text) && /A horta/.test(v.text) && /Todos os alimentos/.test(v.text) && /Mais opções/.test(v.text) && /Vamos à horta/.test(v.text), 'nomes das plantas, «‹ Ilha», «Todos os alimentos», «Mais opções» e a nuvem a explicar (1.ª visita)');
   ok(await q.evaluate(() => getComputedStyle(document.querySelector('.zonetray')).transitionProperty === 'opacity'), 'a bandeja aparece só com opacidade');
   ok(v.tall <= 0 && v.wide <= 0, 'a horta não desliza (nem para baixo, nem para o lado)');
+  const bed = await q.evaluate(() => {
+    const img = document.querySelector('.hortabg .hortaimg'), r = img.getBoundingClientRect(), tray = document.querySelector('.zonetray').getBoundingClientRect().top;
+    const signs = [...document.querySelectorAll('.zplant .zsign')].map(s => { const b = s.getBoundingClientRect(), t = s.firstChild;
+      return { g: s.parentNode.dataset.g, x: b.left + b.width / 2, y: b.top + b.height / 2, fits: t.scrollWidth <= s.clientWidth + 1 && t.offsetHeight <= s.clientHeight + 1, fs: parseFloat(t.style.fontSize), font: getComputedStyle(t).fontFamily }; });
+    return { src: img.currentSrc.split('/').pop(), nat: img.naturalWidth, r: [r.left, r.top, r.width, r.height].map(Math.round), tray, signs, hid: document.getElementById('isleWorld').classList.contains('zhid'),
+      seeds: [...document.querySelectorAll('.zplant.seed .zpimg')].map(i => i.src.split('/').pop()), nv: !!document.querySelector('.hortanv .nvchar') };
+  });
+  // Onde fica cada placa na imagem (frações): a placa escrita tem de bater com a placa desenhada.
+  const SIGN = Object.fromEntries(ISLE.HORTA.order.map((g, i) => { const R = ISLE.HORTA.rows[i < 5 ? 0 : 1]; return [g, [R.signs[i % 5], R.sign]]; }));
+  ok(bed.src === 'horta-perto.webp' && bed.nat === 1400 && bed.r[0] < 0 && bed.r[0] + bed.r[2] > 390 && bed.hid && bed.nv, 'a horta de perto: o canteiro (arte nova) cobre a largura e o mundo de baixo fica escondido; a nuvem está lá ' + JSON.stringify(bed.r));
+  ok(bed.signs.length === 10 && bed.signs.every(s => Math.abs(s.x - (bed.r[0] + bed.r[2] * SIGN[s.g][0])) < 3 && Math.abs(s.y - (bed.r[1] + bed.r[3] * SIGN[s.g][1])) < 3),
+    'cada nome está na placa desenhada por baixo do seu montinho');
+  ok(bed.signs.every(s => s.fits && s.fs >= 6.5 && /Gilda/.test(s.font)), 'os nomes cabem nas placas (Gilda Display, letra ≥ 6,5 px) ' + JSON.stringify(bed.signs.map(s => [s.g, s.fs])));
+  ok(bed.seeds.length >= 2 && bed.seeds.every(f => /^semente-[12]\.webp$/.test(f)) && new Set(bed.seeds).size === 2, 'os grupos por nascer são montinhos com um rebento (as duas sementes, alternadas) ' + JSON.stringify(bed.seeds));
+  ok(await q.evaluate(() => { const i = document.querySelector('.zonetray .zquinta'); return !!i && i.complete && i.naturalWidth === 900 && i.getBoundingClientRect().bottom <= document.querySelector('.ztgrid').getBoundingClientRect().top + 1; }),
+    'a quinta (macieira, cerca e galinheiro) por cima da grelha do pomar e da quinta');
 
   // 2. Um grupo abre os seus alimentos (de foods.js); escolher dois, mudar a refeição e guardar cria os registos pela lógica de sempre.
   const courg = inGroup('courgette');
@@ -130,17 +146,23 @@ module.exports = async ({ browser, base }) => {
   v = await look(q);
   ok(v.zone === 'casa' && v.k > 2.5 && /transform 700ms/.test(v.stageTr), 'tocar na casinha: o mundo aproxima-se dela (700 ms)');
   await q.waitForTimeout(900);
-  const casa = await q.evaluate(() => { const c = document.querySelector('.casa'); return { op: getComputedStyle(c).opacity, imgs: [...c.querySelectorAll('.casaitem')].map(i => i.src.split('/').pop()),
-    sky: /nuvens-700\.webp/.test(getComputedStyle(c.querySelector('.casawin')).backgroundImage), nv: !!c.querySelector('.casanv .nvchar'), book: !!c.querySelector('.casabook textarea'), say: (c.querySelector('.casasay') || {}).textContent || '' }; });
-  ok(casa.op === '1' && casa.sky && casa.nv && casa.book && casa.imgs.join() === 'cesto.webp,bilha-leite.webp,presente.webp', 'o interior: janela com o céu, prateleira (cesto, bilha, presente), a nuvem e o caderno ' + JSON.stringify(casa));
+  const casa = await q.evaluate(() => { const c = document.querySelector('.casa'), room = c.querySelector('.casaroomimg'), r = room.getBoundingClientRect(), nv = c.querySelector('.casanv').getBoundingClientRect();
+    // o banquinho do quarto (fração da imagem) e o da nuvem (fração do desenho dela) ficam no mesmo sítio
+    const stool = [r.left + r.width * .727, r.top + r.height * .643], mine = [nv.left + nv.width * .39, nv.top + nv.height * .906];
+    return { op: getComputedStyle(c).opacity, room: room.currentSrc.split('/').pop(), nat: room.naturalWidth, cover: r.left <= 0 && r.right >= innerWidth && Math.abs(r.top) < 1 && r.bottom >= innerHeight,
+      nv: c.querySelector('.casanv img').currentSrc.split('/').pop(), d: Math.round(Math.hypot(stool[0] - mine[0], stool[1] - mine[1])), book: !!c.querySelector('.casabook textarea'),
+      old: c.querySelectorAll('.casawin,.casashelf,.casaitem,.casapencil,.casanote,.nvchar').length, say: (c.querySelector('.casasay') || {}).textContent || '' }; });
+  ok(casa.op === '1' && casa.room === 'casinha-dentro.webp' && casa.nat === 1080 && casa.cover && casa.book && !casa.old, 'o interior (arte nova) cobre o ecrã, preso em cima, com o caderno por baixo ' + JSON.stringify(casa));
+  ok(casa.nv === 'nuvem-escreve.webp' && casa.d < 4, 'a nuvem senta-se no banquinho ao lado da mesa, a escrever no caderno dela ' + JSON.stringify({ d: casa.d }));
+  const anim = sel => q.evaluate(s => { const n = document.querySelector(s); return { n: n.getAnimations().length, props: [...new Set(n.getAnimations().flatMap(a => a.effect.getKeyframes().flatMap(k => Object.keys(k))).filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)))] }; }, sel);
+  let br = await anim('.casa .casabreathe'), wb = await anim('.casa .casanvimg');
+  ok(br.n === 1 && br.props.join() === 'transform' && wb.n === 0, 'parada, a nuvem só respira (transform) ' + JSON.stringify({ br, wb }));
   ok(/anotando contigo/.test(casa.say), 'na primeira visita, a nuvem diz o que faz (só balão)');
   await q.locator('.casaarea').pressSequentially('Hoje fez uma careta ao provar a curgete', { delay: 15 });
-  const w = await q.evaluate(() => { const c = document.querySelector('.casa'), art = c.querySelector('.nvchar');
-    return { writing: c.classList.contains('writing'), pencil: c.querySelector('.casapencil').getAnimations().length, lines: c.querySelectorAll('.casanote i.on').length, ex: art.style.getPropertyValue('--ex'), mood: art.dataset.mood,
-      props: [...new Set(c.querySelector('.casapencil').getAnimations().flatMap(a => a.effect.getKeyframes().flatMap(k => Object.keys(k))).filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)))] }; });
-  ok(w.writing && w.pencil > 0 && w.lines >= 2 && parseFloat(w.ex) > 0 && w.mood === 'listen' && w.props.every(p => p === 'transform'), 'enquanto a mãe escreve, a nuvem escreve (lápis e linhas, só transform) e olha para a página ' + JSON.stringify(w));
+  wb = await anim('.casa .casanvimg');
+  ok(await q.evaluate(() => document.querySelector('.casa').classList.contains('writing')) && wb.n === 1 && wb.props.join() === 'transform', 'enquanto a mãe escreve, a nuvem escreve (abana um bocadinho, só transform) ' + JSON.stringify(wb));
   await q.waitForTimeout(1600);
-  ok(!(await q.evaluate(() => document.querySelector('.casa').classList.contains('writing'))), 'quando a mãe pára, a nuvem pára também');
+  ok(!(await q.evaluate(() => document.querySelector('.casa').classList.contains('writing'))) && (await anim('.casa .casanvimg')).n === 0, 'quando a mãe pára, a nuvem pára também');
   const jBefore = (await saved(q)).babies[0].journal.length;
   await q.locator('.casabook .primary').click(); await q.waitForTimeout(400);
   const j = (await saved(q)).babies[0].journal;
@@ -172,7 +194,7 @@ module.exports = async ({ browser, base }) => {
   ok((await saved(q)).babies[0].log.some(e => e.date === today() && e.food === 'carrot') && !(await look(q)).zone, '«reduzir movimento»: escolher e guardar funciona e volta à ilha');
   await tap(q, '#isleWorld .islething[data-k=casinha]'); await q.waitForTimeout(250);
   await q.locator('.casaarea').pressSequentially('Olá', { delay: 10 });
-  ok(await q.evaluate(() => document.querySelector('.casapencil').getAnimations().length === 0), '«reduzir movimento»: o lápis não anima');
+  ok(await q.evaluate(() => document.querySelector('.casa').getAnimations({ subtree: true }).length === 0), '«reduzir movimento»: a nuvem da casinha fica quieta (nem respira, nem abana)');
   ok(!q.errs.length, '«reduzir movimento»: sem erros ' + q.errs.join(' | '));
   await q.context().close();
 
@@ -184,6 +206,8 @@ module.exports = async ({ browser, base }) => {
     const W = vp ? vp.width : 390;
     ok(v.zone === 'horta' && v.text.includes(hint) && !/undefined|NaN/.test(v.text) && v.tall <= 0 && v.wide <= 0, `${lang}${vp ? ' (iPhone SE)' : ''}: a horta traduzida, sem deslizar`);
     ok(v.plants.every(p => p.x > 0 && p.x < W && p.y > v.barBottom && p.y < v.trayTop), `${lang}${vp ? ' (iPhone SE)' : ''}: as plantas ficam à vista entre a barra e a bandeja`);
+    const sg = await q.evaluate(() => [...document.querySelectorAll('.zsign')].map(s => ({ t: s.textContent, fits: s.firstChild.scrollWidth <= s.clientWidth + 1 && s.firstChild.offsetHeight <= s.clientHeight + 1, fs: parseFloat(s.firstChild.style.fontSize) })));
+    ok(sg.length === 10 && sg.every(s => s.fits && s.fs >= 6 && s.t && !/undefined/.test(s.t)), `${lang}${vp ? ' (iPhone SE)' : ''}: os nomes cabem nas placas ` + JSON.stringify(sg.map(s => [s.t, s.fs])));
     ok(await q.evaluate(() => [...document.querySelectorAll('.ztname')].every(n => n.scrollWidth <= n.clientWidth + 1)), `${lang}${vp ? ' (iPhone SE)' : ''}: os nomes da bandeja cabem nos quadrados`);
     await q.locator('.zback').click(); await q.waitForTimeout(900);
     await q.locator('.whandle').click(); await q.waitForTimeout(600);

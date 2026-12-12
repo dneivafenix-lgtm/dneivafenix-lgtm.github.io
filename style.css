@@ -1177,23 +1177,28 @@ body.zoning #tabs{visibility:hidden}
 .zbtitle{min-width:0;padding:4px 14px 5px;border-radius:18px;background:var(--glass);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 8px 22px -16px rgba(70,51,43,.45)}
 .zbtitle h2{margin:0;font-size:21px;line-height:1.2}
 .zbtitle .muted{margin:0;font-size:13px;line-height:1.25}
-/* A horta: as plantas grandes, com o nome, por cima do desenho; a bandeja em baixo. */
+/* A horta de perto: o canteiro (arte própria) por cima do mundo, com as bordas a desfazer-se na relva; as plantas nos montinhos e o nome na placa. */
+.world.zhid{visibility:hidden}
+.hortabg{position:fixed;inset:0;z-index:4;overflow:hidden;background:#a8ae86;pointer-events:none}
+.hortaimg{position:absolute;display:block;max-width:none;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent),linear-gradient(transparent,#000 6%,#000 94%,transparent);-webkit-mask-composite:source-in;
+  mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent),linear-gradient(transparent,#000 6%,#000 94%,transparent);mask-composite:intersect}
 .zonehits{position:fixed;inset:0;z-index:5;pointer-events:none}
 .zplant{position:absolute;padding:0;border:0;background:none;pointer-events:auto;-webkit-tap-highlight-color:transparent}
 .zplant::before{content:'';position:absolute;left:50%;top:50%;width:max(100%,52px);height:max(100%,52px);transform:translate(-50%,-50%)}
 .zplant:active{transform:scale(.96)}
-.zghost{display:block;width:100%;height:auto;opacity:.42;filter:grayscale(.5) drop-shadow(0 2px 2px rgba(70,51,43,.12))}
-.zplant.up .zlabel{bottom:auto;top:-14px}
-.zplant.tier2 .zlabel{bottom:-31px}
-.zplant.up.tier2 .zlabel{bottom:auto;top:-36px}
+.zpimg{display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 3px 3px rgba(70,51,43,.18))}
+.zsign{position:absolute;display:flex;align-items:center;justify-content:center;padding:0 2px;overflow:hidden}
+.zsign span{display:block;max-width:100%;font-family:'Gilda Display',Georgia,serif;font-size:10px;line-height:1.02;color:#46332b;text-align:center;overflow-wrap:normal;-webkit-hyphens:manual;hyphens:manual}
+.hortanv{position:absolute;display:block;aspect-ratio:663/629;pointer-events:none}
+.hortanv .nvchar{filter:drop-shadow(0 6px 8px rgba(70,51,43,.2))}
 .world.zoning .islesnow{opacity:0}
-.zlabel{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);max-width:84px;padding:2px 8px;border-radius:999px;background:var(--card);color:var(--ink);
-  font-size:11.5px;font-weight:700;line-height:1.2;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 10px -6px rgba(70,51,43,.5),0 0 0 1px var(--line)}
-.zplant.seed .zlabel{background:var(--glass);color:var(--muted);font-weight:600}
 .zonetray{position:fixed;z-index:6;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;display:flex;flex-direction:column;gap:8px;
   padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-radius:26px 26px 0 0;background:color-mix(in srgb,var(--card) 96%,transparent);
   -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);box-shadow:0 -14px 34px -20px rgba(70,51,43,.42),0 0 0 1px var(--line)}
-.zonetray .eyebrow{margin:2px 0 -2px;color:var(--muted)}
+.zonetray .eyebrow{margin:0;color:var(--muted)}
+.zfarmhead{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin:0 0 -2px}
+.zquinta{display:block;flex:none;height:34px;width:auto;margin:-8px -2px -2px 0}
 .zmeals{gap:6px}
 .chips.zmeals .chip{min-height:38px;padding:0 9px;font-size:13px}
 .chips.zmeals .chip[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
@@ -1217,42 +1222,24 @@ body.zoning #tabs{visibility:hidden}
 .zpickbar .ghost{flex:none;width:auto;padding:0 12px;font-size:14px}
 .zpickbar .zsave{font-size:15px;line-height:1.2}
 @media (max-height:700px){.zonetray{gap:6px;padding-top:9px}.ztile{min-height:48px;padding-top:3px}.ztimg{height:24px}.zbasket{min-height:40px}}
-/* A casinha por dentro. PROVISÓRIO: desenho só com CSS e arte que já existe (vai ser trocado por arte nova). */
-.casa{--wall:color-mix(in srgb,#f6e7d2 72%,var(--bg));--wood:color-mix(in srgb,#d8bd97 80%,var(--bg));--wood2:color-mix(in srgb,#c4a37a 82%,var(--bg));
-  position:fixed;inset:0;z-index:5;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;background:var(--wall)}
-.casaroom{position:absolute;left:0;right:0;top:0;min-height:100%;height:100%;pointer-events:none;
-  background:repeating-linear-gradient(90deg,transparent 0 44px,color-mix(in srgb,var(--wood2) 22%,transparent) 44px 46px),linear-gradient(var(--wall),color-mix(in srgb,var(--wall) 85%,var(--wood)))}
-.casawin{position:absolute;left:7%;top:calc(var(--zt,56px) + 58px);width:40%;max-width:210px;aspect-ratio:4/5;border:9px solid var(--wood);border-bottom-width:14px;border-radius:999px 999px 12px 12px;
-  background:url(img/nuvens-700.webp) 50% 28%/cover no-repeat;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35),0 12px 24px -16px rgba(70,51,43,.55)}
-.casawin::before,.casawin::after{content:'';position:absolute;background:var(--wood)}
-.casawin::before{left:50%;top:0;bottom:0;width:7px;margin-left:-3.5px}
-.casawin::after{left:0;right:0;top:56%;height:7px}
-.casashelf{position:absolute;right:6%;top:calc(var(--zt,56px) + 112px);width:42%;max-width:230px;height:64px;display:flex;align-items:flex-end;justify-content:space-around;
-  border-bottom:10px solid var(--wood2);border-radius:0 0 3px 3px;filter:drop-shadow(0 10px 6px rgba(70,51,43,.16))}
-.casaitem{display:block;height:54px;width:auto;margin-bottom:-1px}
-.casaitem.i-bilha-leite{height:58px}
-.casaitem.i-presente{height:46px}
-.casafloor{position:absolute;left:0;right:0;bottom:0;height:30%;background:repeating-linear-gradient(90deg,var(--wood) 0 64px,var(--wood2) 64px 66px);box-shadow:inset 0 8px 14px -10px rgba(70,51,43,.35)}
-.casadesk{position:relative;z-index:1;max-width:560px;margin:0 auto;padding:calc(var(--zt,56px) + 212px) 12px calc(20px + env(safe-area-inset-bottom));
-  background:linear-gradient(var(--wood),var(--wood2)) no-repeat 0 calc(var(--zt,56px) + 300px)/100% 100%;border-radius:0}
-.casanv{position:relative;z-index:2;display:flex;align-items:flex-end;gap:4px;height:104px;margin:0 0 -18px 4px}
-.casanvart{display:block;flex:none;width:112px;aspect-ratio:663/629}
-.casanvart .nvchar{filter:drop-shadow(0 6px 8px rgba(70,51,43,.16))}
-.casaslip{position:relative;display:block;width:76px;height:50px;margin-bottom:22px;border-radius:4px;background:var(--card);transform:rotate(-5deg);box-shadow:0 6px 12px -8px rgba(70,51,43,.5),0 0 0 1px var(--line)}
-.casanote{display:flex;flex-direction:column;gap:8px;padding:11px 10px 0}
-.casanote i{display:block;width:100%;height:2px;border-radius:2px;background:var(--brand);opacity:0;transform:scaleX(.1);transform-origin:0 50%;transition:transform .5s var(--ease-out),opacity .2s ease}
-.casanote i:nth-child(2){width:78%}
-.casanote i:nth-child(3){width:52%}
-.casanote i.on{opacity:.55;transform:none}
-.casapencil{position:absolute;right:-4px;top:-14px;width:7px;height:46px;border-radius:3px 3px 2px 2px;background:linear-gradient(#f0bf55 0 76%,#ecd1ab 76% 90%,#46332b 90%);
-  transform:rotate(30deg);transform-origin:50% 100%;box-shadow:0 3px 4px -2px rgba(70,51,43,.4)}
-.casa.writing .casapencil{animation:casawrite .42s ease-in-out infinite alternate}
-@keyframes casawrite{from{transform:translate(-14px,2px) rotate(24deg)}to{transform:translate(0,0) rotate(34deg)}}
-.casasay{position:absolute;left:96px;bottom:100%;margin:0 0 -6px;width:max-content;max-width:min(230px,calc(100vw - 130px));padding:8px 12px 9px;border-radius:16px 16px 16px 4px;
+/* A casinha por dentro: o quarto (arte própria) cobre o ecrã, preso em cima; a nuvem no banquinho a escrever; o caderno por baixo. */
+.casa{position:fixed;inset:0;z-index:5;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;background:#caaf90}
+.casaroom{position:absolute;left:0;right:0;top:0;height:100%;overflow:hidden;pointer-events:none}
+.casaroomimg{position:absolute;display:block;max-width:none}
+.casanv{position:absolute;z-index:1}
+.casabreathe,.casanvimg{display:block;width:100%;height:100%}
+.casabreathe{transform-origin:50% 92%;animation:casabreathe 3.5s ease-in-out infinite}
+.casanvimg{transform-origin:22% 70%;filter:drop-shadow(0 8px 10px rgba(70,51,43,.18))}
+.casa.writing .casanvimg{animation:casawrite .5s ease-in-out infinite alternate}
+@keyframes casabreathe{0%,100%{transform:none}50%{transform:scaleY(1.015)}}
+@keyframes casawrite{from{transform:rotate(-1deg)}to{transform:rotate(1deg)}}
+.casasay{position:absolute;right:62%;bottom:78%;margin:0;width:max-content;max-width:min(230px,calc(100vw - 150px));padding:8px 12px 9px;border-radius:16px 16px 4px 16px;
   background:var(--card);color:var(--body);font-size:14px;line-height:1.3;box-shadow:0 12px 26px -14px rgba(70,51,43,.5),0 0 0 1px var(--line)}
-.casabook{position:relative;z-index:1}
+.casadesk{position:relative;z-index:2;max-width:560px;margin:0 auto;padding:300px 12px calc(20px + env(safe-area-inset-bottom));pointer-events:none}
+.casadesk>*{pointer-events:auto}
+.casabook{position:relative;z-index:1;box-shadow:0 18px 34px -22px rgba(70,51,43,.6)}
 .casabook .jpdate{margin:0}
 .casamoment{margin:0;font-size:21px;color:var(--body);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 textarea.jlines.casaarea{min-height:calc(var(--rule) * 3)}
 .casapages{min-height:42px}
-@media (prefers-reduced-motion:reduce){.casa *,.zonehits *,.zonetray *{animation:none!important}.casanote i{transition:none}.zplant:active,.ztile:active{transform:none}body.zoning .wdock,body.zoning .wtop{transition:none}}
+@media (prefers-reduced-motion:reduce){.casa *,.zonehits *,.zonetray *{animation:none!important}.zplant:active,.ztile:active{transform:none}body.zoning .wdock,body.zoning .wtop{transition:none}}
