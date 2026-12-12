@@ -1367,7 +1367,7 @@ body.zoning .isign,body.zoning .islesign{opacity:0;transition:opacity .2s ease}
 .montefish{position:absolute;z-index:61;display:block;pointer-events:none;transform-origin:50% 100%}
 .montefish img{display:block;width:100%;height:auto}
 @media (max-height:700px){.montepanel{gap:8px;padding-top:10px}.montelead{font-size:17px}.stonearea{min-height:52px}}
-@media (prefers-reduced-motion:reduce){.wsay{animation:none}.wsay,.wadd,body.zoning .isign{transition:none}.wadd:active,.isign:active .isignb{transform:none}.nvchar[data-mood=calm] .nvbody{animation:none}}
+@media (prefers-reduced-motion:reduce){.wsay{animation:none}.wsay,.wadd,body.zoning .isign,body.zoning .islesign{transition:none}.wadd:active,.isign:active .isignb{transform:none}.nvchar[data-mood=calm] .nvbody{animation:none}}
 /* ===== A conversa com a nuvem no mundo (zona «conversa») e no monte: o balão preso a ela, o painel de vidro em baixo e o cartão que sobe.
    Só transform e opacity. O palco (.nvstage) fica para onde o mundo não está. ===== */
 body[data-zone=conversa] .world.zoning .isle .islenv,body[data-zone=monte] .world.zoning .isle .islenv{pointer-events:auto}
