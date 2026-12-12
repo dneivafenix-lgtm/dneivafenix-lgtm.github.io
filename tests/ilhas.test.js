@@ -72,6 +72,25 @@ module.exports = async ({ browser, base }) => {
   const onScreen = v => v.cx > 0 && v.cx < v.W && v.cy > 0 && v.cy < v.H;
   const zoneOf = q => q.evaluate(() => document.body.dataset.zone || '');
   const back = async q => { await q.locator('.zback').click(); await q.waitForTimeout(1300); };
+  // A bússola: ao abrir, cada placa das ilhas está à borda mais perto da ilha, com a seta, inteira no ecrã, abaixo do topo (nome, ♪, ✎),
+  // acima da gaveta, sem tapar o + nem as outras placas.
+  const compass = q => q.evaluate(() => {
+    const R = e => e.getBoundingClientRect(), hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const top = R(document.querySelector('.wtop')), bar = [...document.querySelectorAll('.wtop .wpill, .wtop button')].map(R);
+    const add = R(document.querySelector('.wadd')), drawer = R(document.querySelector('.wdock').firstChild).top, main = [...document.querySelectorAll('#isleWorld .isign:not(.under)')].map(s => R(s.firstChild));
+    return [...document.querySelectorAll('#isleWorld .isignx')].map(s => {
+      const r = R(s.firstChild), b = s.firstChild, arrow = ['::before', '::after'].map(p => getComputedStyle(b, p)).find(c => /‹|›/.test(c.content) || c.rotate === '45deg');
+      return { k: s.dataset.z, c: s.className, arrow: !!arrow, l: r.left, r: r.right, t: r.top, b: r.bottom, cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2,
+        safe: r.left >= 0 && r.right <= innerWidth && r.top >= top.bottom && r.bottom <= drawer && !bar.some(x => hit(r, x)) && !hit(r, add) && !main.some(x => hit(r, x)),
+        sub: getComputedStyle(b.querySelector('span')).display === 'none', W: innerWidth };
+    });
+  });
+  const compassOk = c => {
+    const g = Object.fromEntries(c.map(s => [s.k, s]));
+    return c.length === 3 && c.every(s => s.safe && s.arrow && s.sub && /\bcmp\b/.test(s.c)) && /edgeL/.test(g.cozinha.c) && /edgeR/.test(g.mercado.c) && /edgeT/.test(g.arvore.c)
+      && g.cozinha.l < 20 && g.mercado.r > g.mercado.W - 20 && g.arvore.cy < Math.min(g.cozinha.cy, g.mercado.cy);
+  };
+  const cpTxt = c => JSON.stringify(c.map(s => [s.k, s.c.replace('isignx ', ''), Math.round(s.l), Math.round(s.t), Math.round(s.r), Math.round(s.b), s.safe]));
 
   for (const device of ['iPhone 13', 'iPhone SE']) {
     // 1. Ao abrir: a câmara na clareira como antes; nenhuma imagem das ilhas pedida; as ilhas e as pontes fora do mapa.
@@ -84,6 +103,12 @@ module.exports = async ({ browser, base }) => {
     ok(home.zoom === 1 && Math.abs(home.l - (home.W / 2 - .5 * home.w)) < 2 && Math.abs(home.nx - home.W / 2) < 4, `${device}: ao abrir, a câmara na clareira, como antes (×${home.zoom})`);
     ok(!asked.length && await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isleout img')].every(i => !i.getAttribute('src') && i.dataset.src && i.loading === 'lazy')),
       `${device}: ao abrir, as imagens das ilhas e das pontes ainda não se pedem ${asked.join(' ')}`);
+    const cp = await compass(q);
+    ok(compassOk(cp), `${device}: ao abrir, as placas das ilhas ficam à borda com uma seta («‹ Cozinha» à esquerda, «Mercadinho ›» à direita, a árvore em cima), inteiras, abaixo do topo, acima da gaveta e longe do + ${cpTxt(cp)}`);
+    ok(await q.evaluate(() => document.getAnimations().filter(a => a.animationName === 'signnudge').length === 3), `${device}: as setas dão um toquezinho para o lado da ilha (animação de translate)`);
+    await q.locator('#isleWorld .isignx[data-z=cozinha] .isignb').click(); await q.waitForTimeout(1300);
+    ok(await zoneOf(q) === 'cozinha', `${device}: tocar na placa da borda abre a ilha`);
+    await back(q);
     const pos = {}; for (const k of K) pos[k] = await isle(q, k);
     ok(K.every(k => out(pos[k].map)) && pos.cozinha.map[2] < 0 && pos.mercado.map[0] > 1 && pos.arvore.map[3] < 0, `${device}: a cozinha à esquerda, o mercadinho à direita e a árvore em cima, fora do mapa`);
     ok(K.every(k => { const b = pos[k].bridge; return k === 'arvore' ? b[1] < 0 && b[3] > 0 : k === 'cozinha' ? b[0] < 0 && b[2] > 0 : b[0] < 1 && b[2] > 1; }), `${device}: as pontes pousam na borda do mapa`);
@@ -93,6 +118,8 @@ module.exports = async ({ browser, base }) => {
       await q.waitForTimeout(600);
       const v = await isle(q, k);
       ok(onScreen(v) && /ilhas\/ilha-/.test(v.src) && v.loaded, `${device}: arrastar o mapa chega à ilha «${k}» e a imagem dela chega`);
+      const sg = (await compass(q)).find(s => s.k === k);
+      ok(!/cmp/.test(sg.c) && !sg.sub && sg.l >= 0 && sg.r <= sg.W, `${device}: com a ilha «${k}» à vista, a placa volta ao seu sítio ${cpTxt([sg])}`);
       if (k === 'mercado') await q.locator(`#isleWorld .isleisle[data-i=${k}]`).dispatchEvent('click');
       else await q.locator(`#isleWorld .isignx[data-z=${k}]`).dispatchEvent('click');
       await q.waitForTimeout(1300);
@@ -113,11 +140,10 @@ module.exports = async ({ browser, base }) => {
       }
       if (k === 'mercado') {
         const m = await q.evaluate(() => ({ goods: [...document.querySelectorAll('.casa .mgood')].map(a => ({ href: a.href, r: a.getBoundingClientRect().toJSON() })), text: document.querySelector('.casa').innerText,
-          rows: document.querySelectorAll('.casa .mrow').length, board: document.querySelector('.casa .mboard').innerText }));
+          rows: document.querySelectorAll('.casa .mrow').length }));
         ok(m.goods.length > 0 && m.goods.length <= 6 && m.goods.every(g => /petitnuvem\.com\/products\/.+utm_source=app/.test(g.href)) && m.rows === m.goods.length,
           `${device}: as sugestões da loja estão nos cestos (${m.goods.length} de 6), com a ligação de sempre`);
         ok(!/€|\d+[,.]\d\d/.test(m.text), `${device}: o mercadinho não mostra preços`);
-        ok(m.board === 'Mercadinho', `${device}: no quadro, só «Mercadinho»`);
       }
       if (k === 'arvore') {
         const a = await q.evaluate(() => [...document.querySelectorAll('.arvball')].map(b => { const r = b.querySelector('.arvorb').getBoundingClientRect(); return { m: +b.dataset.m, c: b.className, w: r.width, x: r.left, r: r.right }; }));
@@ -148,6 +174,12 @@ module.exports = async ({ browser, base }) => {
     const q = await open(browser, base, { st: st({ lang }), init: at(11) });
     const tx = await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isignx b')].map(b => b.textContent));
     ok(tx.join() === names[lang].join(), `${lang}: as placas das ilhas ${tx.join(', ')}`);
+    for (const device of ['iPhone 13', 'iPhone SE']) {
+      const p = device === 'iPhone 13' ? q : await open(browser, base, { device, st: st({ lang }), init: at(11) });
+      const c = await compass(p);
+      ok(compassOk(c), `${lang}, ${device}: as placas das ilhas à borda, com seta, inteiras e sem tapar nada ${cpTxt(c)}`);
+      if (p !== q) await p.context().close();
+    }
     for (const k of K) {
       await q.locator(`#isleWorld .isignx[data-z=${k}]`).dispatchEvent('click'); await q.waitForTimeout(1200);
       const t = await q.evaluate(() => [...document.querySelectorAll('.zui')].map(n => n.innerText).join(' '));
@@ -166,7 +198,8 @@ module.exports = async ({ browser, base }) => {
   ok(await q.evaluate(() => document.querySelector('#isleWorld .isleisle img').getAnimations().length === 1), 'com movimento, as ilhas balançam devagar (uma animação de transform)');
   await q.context().close();
   q = await open(browser, base, { st: st(), init: at(11), ctx: { reducedMotion: 'reduce' } });
-  ok(await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isleout img')].every(i => !i.getAnimations().length)), '«reduzir movimento»: as ilhas ficam quietas');
+  ok(await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isleout img')].every(i => !i.getAnimations().length) && !document.getAnimations().some(a => a.animationName === 'signnudge')),
+    '«reduzir movimento»: as ilhas e as setas das placas ficam quietas');
   await q.locator('#isleWorld .isignx[data-z=arvore]').dispatchEvent('click'); await q.waitForTimeout(300);
   ok(await zoneOf(q) === 'arvore' && await q.evaluate(() => document.body.dataset.zoneTrip === '0' && !document.querySelector('.arvscroll').getAnimations({ subtree: true }).length), '«reduzir movimento»: a árvore abre sem viagem e os marcos não balançam');
   ok(!q.errs.length, '«reduzir movimento»: sem erros ' + q.errs.join(' | '));

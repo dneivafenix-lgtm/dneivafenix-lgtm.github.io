@@ -292,8 +292,7 @@ window.DiaryIsle = (() => {
   //   arvore: onde fica pendurada cada bola dos marcos (o ponto do ramo) e o comprimento do fio; o banco do baloiço (para a nuvem).
   const ROOMS = {
     cozinha: { size: [2400, 1350], img: 'cozinha-grande', look: .47, nv: [.6, .885, .27] },
-    mercado: { size: [2400, 1350], img: 'mercado-grande', look: .5, baskets: [.269, .362, .454, .548, .64, .731], rim: .592, bottom: .685, bw: .084,
-      board: [.748, .378, .845, .507] },
+    mercado: { size: [2400, 1350], img: 'mercado-grande', look: .5, baskets: [.269, .362, .454, .548, .64, .731], rim: .592, bottom: .685, bw: .084 },
     arvore: { size: [1170, 2080], img: 'arvore-grande', hang: { 10: [.71, .612], 25: [.15, .628], 50: [.79, .527], 75: [.21, .535], 100: [.69, .418] }, cord: .035,
       swing: [.311, .783] }
   };

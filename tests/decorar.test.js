@@ -218,20 +218,24 @@ module.exports = async ({ browser, base }) => {
   ok(z[0] > 1.6 && z[1] === 1.6, `dois dedos: aproxima, estica um pouco além do máximo e volta a 1,6× (${z})`);
   // Limites: o mapa cobre sempre o ecrã (pode ficar de fora só uma tira de 2% das nuvens da borda).
   const bound = () => q.evaluate(() => { const b = document.querySelector('#isleWorld .islebox').getBoundingClientRect();
-    return { left: Math.round(b.left), ok: b.left <= .5 && b.right >= innerWidth - .5 && b.top <= .5 && b.bottom >= innerHeight - .5, m: b.width * .02 }; });
+    return { left: Math.round(b.left), ok: b.left <= .5 && b.right >= innerWidth - .5 && b.top <= .5 && b.bottom >= innerHeight - .5, m: b.width * .02, w: b.width,
+      // O mundo cresceu (ilhas pequenas à volta do mapa, ilha.js > WORLD = [-.8, -.8, 1.8, .98]): a câmara fica dentro dele.
+      wx: b.left <= .8 * b.width + .5 && b.right >= innerWidth - .8 * b.width - .5,
+      world: b.left <= .8 * b.width + .5 && b.right >= innerWidth - .8 * b.width - .5 && b.top <= .8 * b.width + .5 && b.bottom >= innerHeight - .5 }; });
   ok((await bound()).ok, 'o mapa ampliado fica dentro dos limites ' + JSON.stringify(await bound()));
   // Arrastar muito para a direita: estica e volta ao limite.
   const sweep = async up => { await q.mouse.move(40, 400); await q.mouse.down(); for (let i = 1; i <= 8; i++) { await q.mouse.move(40 + i * 40, 400); await q.waitForTimeout(16); } await q.waitForTimeout(150); if (up) { await q.mouse.up(); await q.waitForTimeout(900); } };
-  for (let i = 0; i < 4; i++) await sweep(true); // até à borda esquerda do mapa
+  for (let i = 0; i < 9; i++) await sweep(true); // até à borda esquerda do mundo (a cozinha fica para lá do mapa)
   await sweep(false);
   const pulled = await bound(); await q.mouse.up(); await q.waitForTimeout(1200);
   const back = await bound();
-  ok(pulled.left > back.left + 4 && back.ok && Math.abs(back.left + back.m) < 3, `arrastar passa o limite (estica, x=${pulled.left}) e ao largar volta (x=${back.left})`);
+  ok(pulled.left > back.left + 4 && back.world && Math.abs(back.left - .8 * back.w) < 3, `arrastar passa o limite do mundo (estica, x=${pulled.left}) e ao largar volta (x=${back.left})`);
   // Com zoom, tocar numa planta continua a abrir o balão.
   await q.locator('#isleWorld .islething[data-k=cenoura]').dispatchEvent('click'); await q.waitForTimeout(400);
   ok(/Cenoura/.test((await look(q)).pop), 'com zoom, tocar numa planta abre o balão');
   z = await pinch(q, 140, 10);
-  ok(z[1] < 1 && z[1] >= .8 && (await bound()).ok, `dois dedos a juntar afastam até ao mínimo, com o mapa ainda a cobrir o ecrã (${z})`);
+  ok(z[1] < .5 && z[1] >= .15 && (await bound()).wx, // afastado, o mundo cabe na altura do ecrã e fica ao meio
+    `dois dedos a juntar afastam até ao mínimo (o arquipélago todo à vista), sem sair do mundo (${z})`);
   const dbl = async (x, y) => { await q.mouse.click(x, y); await q.waitForTimeout(80); await q.mouse.click(x, y); await q.waitForTimeout(1200); return (await look(q)).zoom; };
   // Um sítio vazio do mapa à vista (sem plantas, lugares nem a nuvem por baixo).
   const empty = q => q.evaluate(() => { for (let y = 220; y < 480; y += 20) for (let x = 60; x < innerWidth - 60; x += 20) { const e = document.elementFromPoint(x, y);

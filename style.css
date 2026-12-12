@@ -1421,8 +1421,8 @@ body[data-zone=conversa] .world.zoning .isle .islenv,body[data-zone=monte] .worl
 :root[data-theme="dark"]{--wbg:#c4beb4}
 .world{background:var(--wbg)}
 .world.night{background:#8f8a9c}
-.world .isleimg{-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(transparent,#000 6%,#000 90%,transparent);-webkit-mask-composite:source-in;
-  mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(transparent,#000 6%,#000 90%,transparent);mask-composite:intersect}
+:root{--mapmask:radial-gradient(ellipse 56% 58% at 50% 47%,#000 76%,transparent 100%),linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent),linear-gradient(transparent,#000 5%,#000 88%,transparent)}
+.world .isleimg{-webkit-mask-image:var(--mapmask);-webkit-mask-composite:source-in,source-in;mask-image:var(--mapmask);mask-composite:intersect,intersect}
 .isleout{position:absolute;inset:0;pointer-events:none}
 .islebridge{position:absolute;display:block;pointer-events:none}
 .islebridge img{display:block;max-width:none;filter:var(--zdim) drop-shadow(0 6px 6px rgba(70,51,43,.14))}
@@ -1437,7 +1437,7 @@ body[data-zone=conversa] .world.zoning .isle .islenv,body[data-zone=monte] .worl
   transform:translate(-50%,-100%) scale(max(1,var(--iz,1)));-webkit-tap-highlight-color:transparent}
 .isignx:active .isignb{transform:scale(.96)}
 .world.far .isign,.world.far .islesign{opacity:0;pointer-events:none}
-.world .isign,.world .islesign{transition:opacity .25s ease}
+.world .isign,.world .islesign,.world .isignx{transition:opacity .25s ease}
 .world.decorating .isignx,.world.decorating .isleisle{pointer-events:none}
 .world.zoning .isleout button{pointer-events:none}
 body.zoning .isignx{opacity:0;transition:opacity .2s ease}
@@ -1449,12 +1449,11 @@ body.zoning .isignx{opacity:0;transition:opacity .2s ease}
 .roomcard h2{margin:0}
 .roomcard .eyebrow{margin:0}
 .roomall{align-self:stretch}
-.mgood{position:absolute;z-index:1;display:block;border-radius:50%;overflow:hidden;background:#fff;box-shadow:0 0 0 3px #f4ead9,0 6px 10px -4px rgba(70,51,43,.35);-webkit-tap-highlight-color:transparent}
-.mgood img{display:block;width:100%;height:100%;object-fit:cover}
+.mgood{position:absolute;z-index:1;display:block;-webkit-tap-highlight-color:transparent}
+/* A foto do artigo, com cantos suaves e um tom quente (o branco do fundo fica creme), metida no cesto: a borda do cesto fica à frente. */
+.mgood img{display:block;width:100%;height:100%;object-fit:cover;border-radius:24%;filter:var(--zdim) sepia(.12) saturate(1.05);box-shadow:0 -2px 6px rgba(70,51,43,.12)}
 .mgood:active{transform:scale(.96)}
 .mfront{position:absolute;z-index:2;display:block;pointer-events:none;background-image:url(img/ilha/ilhas/mercado-grande.webp);background-repeat:no-repeat;filter:var(--zdim)}
-.mboard{position:absolute;z-index:1;display:flex;align-items:center;justify-content:center;pointer-events:none;font-family:Caveat,'Segoe Script','Bradley Hand',cursive;font-weight:600;
-  line-height:1;color:rgba(248,244,236,.88);text-align:center;transform:rotate(-2deg)}
 .mlist{display:flex;flex-direction:column;gap:6px}
 .mrow{display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 10px 6px 6px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);font-weight:600;text-decoration:none}
 .mrow img{flex:none;width:46px;height:46px;border-radius:10px;object-fit:cover}
@@ -1485,8 +1484,22 @@ body.zoning .isignx{opacity:0;transition:opacity .2s ease}
 .arvtray{gap:8px}
 .arvline{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:0}
 .arvline b{font-family:var(--title);font-weight:400;font-size:19px;color:var(--ink)}
-@media (prefers-reduced-motion:reduce){.arvball,.isleisle img{animation:none}.mgood:active{transform:none}}
+@media (prefers-reduced-motion:reduce){.arvball,.isleisle img{animation:none}.mgood:active{transform:none}.world .isign,.world .islesign,.world .isignx,body.zoning .isignx{transition:none}}
 .world.far .isignx .isignb span{display:none}
 .world.far .isignx .isignb{padding:3px 10px 4px}
-.world.night .islebox::after{-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(transparent,#000 6%,#000 90%,transparent);-webkit-mask-composite:source-in;
-  mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent),linear-gradient(transparent,#000 6%,#000 90%,transparent);mask-composite:intersect}
+.world.night .islebox::after{-webkit-mask-image:var(--mapmask);-webkit-mask-composite:source-in,source-in;mask-image:var(--mapmask);mask-composite:intersect,intersect}
+/* A bússola das ilhas: a placa de uma ilha fora do ecrã fica à borda mais perto dela, só com o nome e uma seta; de vez em quando a seta
+   dá um toquezinho para o lado da ilha (só translate; parado com «reduzir movimento»). As placas que chegam ao topo somem-se. */
+.isign.under,.isignx.under{opacity:0;pointer-events:none}
+.isignx.cmp .isignb span{display:none}
+.isignx.cmp .isignb{min-height:40px;align-content:center;padding:4px 12px 5px 18px}
+.isignx.cmp.edgeR .isignb{padding:4px 18px 5px 12px}
+.isignx.cmp.edgeT .isignb{padding:3px 12px 5px}
+.isignx.edgeL .isignb::before,.isignx.edgeR .isignb::after{content:'‹';width:auto;height:auto;margin:0;border-radius:0;background:none;font:400 18px/1 var(--title);color:#6e4626;transform:translateY(-55%)}
+.isignx.edgeL .isignb::before{left:4px;--nx:-3px;--ny:0px}
+.isignx.edgeR .isignb::after{content:'›';right:4px;--nx:3px;--ny:0px}
+.isignx.edgeT .isignb::before{position:static;width:8px;height:8px;margin:3px 0 -2px;border:solid #6e4626;border-width:2px 0 0 2px;border-radius:1px;background:none;rotate:45deg;--nx:0px;--ny:-3px}
+.isignx.cmp.edgeL .isignb::before,.isignx.cmp.edgeR .isignb::after,.isignx.cmp.edgeT .isignb::before{animation:signnudge 4.5s ease-in-out infinite 1s}
+@keyframes signnudge{0%,70%,100%{translate:0 0}78%{translate:var(--nx) var(--ny)}86%{translate:0 0}92%{translate:calc(var(--nx) * .6) calc(var(--ny) * .6)}}
+.world.decorating .isignx{opacity:0}
+@media (prefers-reduced-motion:reduce){.isignx.cmp.edgeL .isignb::before,.isignx.cmp.edgeR .isignb::after,.isignx.cmp.edgeT .isignb::before{animation:none}}

@@ -2590,6 +2590,7 @@
     sh.querySelector('.whead').inert = s === 'min'; sh.querySelector('.wmeals').inert = s === 'min'; sh.querySelector('.wmore').inert = s !== 'max';
     dock.dataset.state = s;
     if (quick) { void sh.offsetWidth; sh.classList.remove('instant'); }
+    const box = $('isleWorld'); if (box && WL0 && !zone) signFit(box); // a bússola das ilhas fica acima da gaveta
   };
   // A gaveta é feita em viewToday (os conteúdos) e aqui ganha a pega (com as 4 refeições) e o arrastar: pela pega, pela linha do dia ou
   // pelas refeições (a parte aberta desliza por dentro, só na vertical). Ao largar, vai para o estado mais perto, contando com a velocidade.
@@ -2772,17 +2773,59 @@
     signFit(box); isleNear(box);
   };
   // As placas não ficam cortadas na borda do ecrã: quando o poste está mesmo à beira (ou um pouco fora), a placa encosta-se à borda e
-  // ganha uma setinha a apontar para o sítio. Com o poste muito longe, a placa sai do ecrã com o mapa.
+  // ganha uma setinha a apontar para o sítio. Com o poste muito longe, a placa sai do ecrã com o mapa. Nunca ficam por cima do topo
+  // (nome, ♪, ✎): descem até logo abaixo dele, ou somem-se se o poste já estiver muito acima.
+  // As placas das ilhas pequenas, enquanto a ilha está fora do ecrã, ficam presas à borda mais perto dela, como uma bússola: «‹ Cozinha»
+  // à esquerda e «Mercadinho ›» à direita (à altura da ponte, acima da gaveta e do +), e a Árvore dos marcos em cima, logo abaixo do topo,
+  // com a seta para cima. Tocar abre a ilha. Quando o poste da ilha entra no ecrã, a placa volta ao seu sítio.
   const signFit = box => {
     if (!WL0) return;
-    const W = WL0.W, sc = Math.max(1, ZM.z), m = 10;
+    const { W, S: S0 } = WL0, z = ZM.z, S = S0 * z, sc = Math.max(1, z), m = 10, T = WL0.A + 8;
+    const add = document.querySelector('.wdock:not([data-state=max]) .wadd'), ar = add && add.getBoundingClientRect();
+    const bot = WL0.B - (WL && wsState ? WL.off.min - WL.off[wsState] : 0) - 8;
+    const sx = x => ZM.x + x * S, sy = y => ZM.y + y * S;
+    const xs = [...box.querySelectorAll('.isignx')];
+    const nv = worldS && worldS.nv && worldS.nv.isConnected && !box.classList.contains('far') && worldS.nv.getBoundingClientRect(); // a nuvem também não se tapa
+    // 1. Em que modo fica cada placa das ilhas (a classe muda a largura: primeiro as classes, depois as medidas).
+    const mode = new Map(xs.map(s => {
+      const k = s.dataset.z, p = ISLE.SIGNS[k], br = ISLE.BRIDGES[k];
+      let c = '';
+      if (!decoMode && br && p) {
+        const ax = sx(p[0]), ay = sy(p[1]), inView = ax > 0 && ax < W && ay > T + 30 && ay < bot;
+        if (!inView) c = br.a[0] === br.b[0] ? 'edgeT' : ISLE.ISLANDS[k].at[0] < .5 ? 'edgeL' : 'edgeR';
+      }
+      s.classList.toggle('cmp', !!c); ['edgeT', 'edgeB'].forEach(e => s.classList.toggle(e, e === c));
+      return [s, c];
+    }));
+    // 2. As placas da ilha grande (e as das ilhas à vista): encostadas à borda e abaixo do topo.
+    const taken = nv && nv.width ? [[nv.left + nv.width * .12, nv.top + nv.height * .15, nv.right - nv.width * .12, nv.bottom - nv.height * .1]] : [];
     box.querySelectorAll('.isign, .isignx').forEach(s => {
-      const b = s.firstChild, p = ISLE.SIGNS[s.dataset.z]; if (!b || !p) return;
-      const half = b.offsetWidth * sc / 2, cx = ZM.x + p[0] * WL0.S * ZM.z;
+      const b = s.firstChild, p = ISLE.SIGNS[s.dataset.z]; if (!b || !p || mode.get(s)) return;
+      const half = b.offsetWidth * sc / 2, h = b.offsetHeight * sc, cx = sx(p[0]), by = sy(p[1]);
       let d = cx - half < m ? m - (cx - half) : cx + half > W - m ? (W - m) - (cx + half) : 0;
       if (Math.abs(d) > half * 2.2) d = 0;
-      s.classList.toggle('edgeL', d > .5); s.classList.toggle('edgeR', d < -.5);
-      b.style.translate = Math.abs(d) > .5 ? (d / sc).toFixed(1) + 'px 0' : '';
+      const dy = by - h < T ? T - (by - h) : 0, hid = dy > h * 1.5;
+      const arrow = !(box.classList.contains('far') && s.classList.contains('isignx')); // afastado, as ilhas estão à vista: sem setas
+      s.classList.toggle('edgeL', arrow && d > .5); s.classList.toggle('edgeR', arrow && d < -.5); s.classList.toggle('under', hid);
+      b.style.translate = Math.abs(d) > .5 || (dy > .5 && !hid) ? `${(d / sc).toFixed(1)}px ${(hid ? 0 : dy / sc).toFixed(1)}px` : '';
+      if (!hid && !box.classList.contains('far') && s.classList.contains('isign')) taken.push([cx + d - half, by + dy - h, cx + d + half, by + dy]);
+    });
+    // 3. A bússola das ilhas: à borda, sem tapar o topo, a gaveta, o + nem as outras placas.
+    xs.forEach(s => {
+      const c = mode.get(s); if (!c) return;
+      const b = s.firstChild, k = s.dataset.z, p = ISLE.SIGNS[k], br = ISLE.BRIDGES[k], w = b.offsetWidth * sc, h = b.offsetHeight * sc;
+      let x0, y0;
+      if (c === 'edgeT') {
+        x0 = Math.max(m, Math.min(W - m - w, sx(br.a[0]) - w / 2)); y0 = T;
+      } else {
+        x0 = c === 'edgeL' ? m : W - m - w;
+        let lo = bot; if (ar && ar.width && x0 + w > ar.left - 4 && x0 < ar.right + 4) lo = Math.min(lo, ar.top - 8);
+        y0 = Math.max(T, Math.min(lo - h, sy((br.a[1] + br.b[1]) / 2) - h / 2));
+        for (let i = 0; i < 2; i++) for (const r of taken) if (x0 < r[2] + 4 && x0 + w > r[0] - 4 && y0 < r[3] + 6 && y0 + h > r[1] - 6) y0 = r[3] + 6 + h <= lo ? r[3] + 6 : Math.max(T, r[1] - 6 - h);
+      }
+      s.classList.toggle('edgeL', c === 'edgeL'); s.classList.toggle('edgeR', c === 'edgeR'); s.classList.remove('under');
+      // A placa está presa (translate(-50%,-100%)) ao poste: a tábua desloca-se do poste até ao sítio da borda (no ecrã, a escala dela é sc).
+      b.style.translate = `${((x0 + w / 2 - sx(p[0])) / sc).toFixed(1)}px ${((y0 + h - sy(p[1])) / sc).toFixed(1)}px`;
     });
   };
   // Vai para um zoom e um sítio (dentro dos limites): com mola no ciclo da ilha, ou logo (quick, ou com «reduzir movimento»).
@@ -3618,8 +3661,7 @@
     const goods = items.map(h => el('a', { class: 'mgood', href: shopUrl(h, 'mercadinho'), target: '_blank', rel: 'noopener', 'aria-label': name(h) },
       el('img', { src: photo(h, 200), alt: '', width: 200, height: 200, decoding: 'async', draggable: false })));
     const fronts = items.map(() => el('span', { class: 'mfront', 'aria-hidden': 'true' }));
-    const board = el('span', { class: 'mboard', 'aria-hidden': 'true' }, el('span', {}, t().signs.mercado[0]));
-    const rm = wideRoom(RM, [...goods, ...fronts, board]);
+    const rm = wideRoom(RM, [...goods, ...fronts]);
     const desk = el('div', { class: 'casadesk' }, el('section', { class: 'card roomcard' },
       el('p', { class: 'eyebrow' }, t().shopTitle),
       items.length ? [el('h2', {}, t().phaseTitle[phaseKey()]),
@@ -3628,15 +3670,13 @@
         el('p', { class: 'fine' }, t().shopSugNote)] : el('p', { class: 'muted' }, t().mercadoNone)));
     const scene = el('section', { class: 'casa room', 'data-room': 'mercado', 'aria-label': t().mercadoTitle }, rm.view, zoneBar(t().mercadoTitle), desk);
     const place = () => roomDesk(desk, rm.place(scene, (rw, rh) => {
-      const bw = RM.bw * rw, d = bw * .78;
+      const bw = RM.bw * rw, d = bw * .8;
       items.forEach((_, i) => {
         const cx = RM.baskets[i] * rw, rim = RM.rim * rh;
-        Object.assign(goods[i].style, { left: zpx(cx - d / 2), top: zpx(rim - d * .64), width: zpx(d), height: zpx(d) });
+        Object.assign(goods[i].style, { left: zpx(cx - d / 2), top: zpx(rim - d * .56), width: zpx(d), height: zpx(d) });
         Object.assign(fronts[i].style, { left: zpx(cx - bw / 2), top: zpx(rim), width: zpx(bw), height: zpx((RM.bottom - RM.rim) * rh),
           backgroundSize: `${zpx(rw)} ${zpx(rh)}`, backgroundPosition: `${zpx(-(cx - bw / 2))} ${zpx(-rim)}` });
       });
-      const [x0, y0, x1, y1] = RM.board;
-      Object.assign(board.style, { left: zpx(x0 * rw), top: zpx(y0 * rh), width: zpx((x1 - x0) * rw), height: zpx((y1 - y0) * rh), fontSize: zpx(Math.max(11, (x1 - x0) * rw * .2)) });
     }));
     return { nodes: [scene], place, after: () => {} };
   };

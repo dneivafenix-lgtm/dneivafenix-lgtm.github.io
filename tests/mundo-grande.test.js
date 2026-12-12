@@ -88,7 +88,8 @@ module.exports = async ({ browser, base }) => {
   ok(b3.l - b2.l > 130, `um gesto rápido continua um pouco além do dedo (${Math.round(b3.l - b2.l)} px por 100 px)`);
   for (let i = 0; i < 4; i++) await drag(q, [60, 200], [300, 300]);
   b = await box(q);
-  ok(b.l <= .5 && b.l >= -b.w * .03 && b.t <= .5 && b.t >= -b.w * .03, `na borda, o mapa pára nas nuvens (${Math.round(b.l)}, ${Math.round(b.t)})`);
+  // O mundo cresceu (ilhas pequenas à volta, ilha.js > WORLD): a câmara pára no canto do mundo, não na borda do mapa.
+  ok(Math.abs(b.l + I.WORLD[0] * b.w) < 2 && Math.abs(b.t + I.WORLD[1] * b.w) < 2, `na borda do mundo (à volta das ilhas pequenas), o mapa pára (${Math.round(b.l)}, ${Math.round(b.t)})`);
   ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.scrollingElement.scrollHeight <= document.scrollingElement.clientHeight), 'a página nunca desliza (só o mapa)');
   await q.reload(); await q.waitForTimeout(2000);
   ok(!(await q.locator('#isleWorld .wsay').count()), 'a frase do dia não volta no mesmo dia');
