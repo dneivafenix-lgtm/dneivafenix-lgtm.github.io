@@ -72,7 +72,7 @@ window.DiaryIsle = (() => {
     espiga: [.432, .372, .035], arroz: [.448, .3, .032], peixe: [.77, .84, .05]
   };
   // A nuvem mora na clareira redonda do meio.
-  const NUVEM = [.5, .552, .1];
+  const NUVEM = [.5, .56, .15];
   // Marcos na ilha (aos 25, 75 e 100 alimentos). A casinha já faz parte do desenho (é o Diário). O balão de ar quente não pousa: fica a
   // pairar sobre as nuvens da borda (SKY_SPOT).
   const ISLE_MARCOS = { 25: 'baloico', 75: 'moinho', 100: 'balao-ar' };
