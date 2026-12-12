@@ -1280,3 +1280,12 @@ Object.assign(window.DiaryI18n.fr, { signs: { horta: ['Potager', 'ajouter des al
   stoneTitle: 'Jeter une pierre dans le lac', stonePlaceholder: 'Écrivez ce qui vous pèse…', stoneGo: 'Laisser partir', stoneFine: 'Rien n’est enregistré nulle part.',
   stoneGone: 'C’est parti. Le lac la garde.', stoneHelp: 'Cela semble vraiment lourd, et vous n’avez pas à le porter seule. Appelez tout de suite quelqu’un qui peut vous aider.',
   helpSns: 'Appeler le SNS 24 (Portugal)', help112: 'Appeler le 112' });
+// Música de fundo (o «♪» do topo do «Hoje» e o interruptor das Definições).
+Object.assign(window.DiaryI18n.pt, { musicTitle: 'Música de fundo', musicLabel: 'Tocar música calma enquanto a app está aberta',
+  musicNote: 'Baixa sozinha quando a nuvem fala e cala-se enquanto o microfone ouve. Fica desligada até a ligares.' });
+Object.assign(window.DiaryI18n.en, { musicTitle: 'Background music', musicLabel: 'Play calm music while the app is open',
+  musicNote: 'It turns itself down for voices and goes quiet while the microphone is listening. It stays off until you turn it on.' });
+Object.assign(window.DiaryI18n.es, { musicTitle: 'Música de fondo', musicLabel: 'Poner música tranquila mientras la app está abierta',
+  musicNote: 'Baja sola cuando hay una voz y se calla mientras el micrófono escucha. Está apagada hasta que la enciendas.' });
+Object.assign(window.DiaryI18n.fr, { musicTitle: 'Musique de fond', musicLabel: 'Jouer une musique douce quand l’app est ouverte',
+  musicNote: 'Elle baisse toute seule pour les voix et se tait quand le micro écoute. Elle reste coupée tant que vous ne l’activez pas.' });

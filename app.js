@@ -1442,7 +1442,7 @@
     drawPhoto();
 
     const box = el('div', { class: 'recbox' });
-    const release = () => { clearInterval(timer); if (stream) stream.getTracks().forEach(x => x.stop()); stream = null; };
+    const release = () => { clearInterval(timer); if (stream) { stream.getTracks().forEach(x => x.stop()); musMic(false); } stream = null; };
     const idle = () => box.replaceChildren(...(canRecord()
       ? [el('button', { class: 'ghost withtag', type: 'button', onclick: start }, icon('mic', 20), t().recStart), el('p', { class: 'fine' }, t().recHint(Math.round(JMAX / 60)))]
       : [el('p', { class: 'fine' }, t().recUnsupported)]));
@@ -1455,6 +1455,7 @@
     function start() {
       navigator.mediaDevices.getUserMedia({ audio: true }).then(s => {
         stream = s; const chunks = [];
+        musMic(true); // a música de fundo cala-se enquanto grava, para não ficar na gravação
         rec = new MediaRecorder(s);
         rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
         rec.onstop = () => { secs = Math.max(1, Math.round((Date.now() - started) / 1000)); blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' }); hasAudio = true; release(); done(); };
@@ -1843,6 +1844,129 @@
     };
     setTimeout(idle, 6000);
   }
+  // ---------- Música de fundo ----------
+  // Uma música calma (audio/musica/cloud-drift.mp3: em ciclo sem costura, mais baixa na banda da voz), desligada por omissão. Liga-se no
+  // «♪» do topo do «Hoje» ou nas Definições e a escolha fica neste telemóvel (pn-musica). A voz vem primeiro: quando a nuvem fala, a
+  // música baixa para um quarto; enquanto o microfone ouve, cala-se (para o ditado não a apanhar); a respirar com a nuvem fica a 40 %.
+  // O nível faz-se com WebAudio só na música (no iPhone o volume de um <audio> não se muda): <audio> → ganho → saída. A voz da nuvem
+  // nunca passa por WebAudio (no iOS pode calar as gravações). Só descarrega quando a mãe a liga (preload none; fora da cache do sw.js).
+  // Nível: a música está a cerca de -29 LUFS e a voz a -19; com 0,55 fica uns 15 dB abaixo da voz (de noite, ×0,7).
+  const MUSIC = { src: 'audio/musica/cloud-drift.mp3', key: 'pn-musica', level: 0.55, night: 0.7, duck: 0.25, breath: 0.4, fadeIn: 2, fadeOut: 0.6, down: 0.3, up: 1.2 };
+  const mus = { on: (() => { try { return localStorage.getItem(MUSIC.key) === '1'; } catch { return false; } })(), el: null, ctx: null, gain: null,
+    voice: new Set(), mic: false, breath: false, upT: 0, stopT: 0, volT: 0, nightT: 0 };
+  const musNight = () => { const h = new Date().getHours(); return h >= 22 || h < 6; };
+  const musPlaying = () => !!mus.el && !mus.el.paused;
+  // O nível que a música deve ter agora (0 = calada).
+  const musTarget = () => {
+    if (!mus.on || document.hidden || mus.mic) return 0;
+    const v = MUSIC.level * (musNight() ? MUSIC.night : 1);
+    return mus.breath ? v * MUSIC.breath : mus.voice.size ? v * MUSIC.duck : v;
+  };
+  // Para os testes (atributos inofensivos): off, wait (ligada mas à espera de um toque ou com a app escondida), on, duck, quiet, breath.
+  const musMark = () => {
+    const b = document.body; if (!b) return;
+    b.dataset.musica = !mus.on ? 'off' : !musPlaying() ? 'wait' : mus.mic ? 'quiet' : mus.breath ? 'breath' : mus.voice.size ? 'duck' : 'on';
+    b.dataset.musicaLevel = (musPlaying() ? musTarget() : 0).toFixed(2);
+  };
+  // Leva o nível até target em cerca de secs segundos (curva suave, que parte de onde estiver, mesmo a meio de outra).
+  const musRamp = (target, secs) => {
+    if (mus.gain) {
+      const g = mus.gain.gain, now = mus.ctx.currentTime;
+      g.cancelScheduledValues(now); g.setTargetAtTime(target, now, Math.max(0.01, secs / 3));
+    } else if (mus.el) { // sem WebAudio: o volume do próprio elemento, aos poucos
+      clearInterval(mus.volT);
+      const from = mus.el.volume, t0 = performance.now();
+      mus.volT = setInterval(() => {
+        const k = Math.min(1, (performance.now() - t0) / (secs * 1000));
+        try { mus.el.volume = Math.max(0, Math.min(1, from + (target - from) * k)); } catch { /* volume só de leitura */ }
+        if (k >= 1) clearInterval(mus.volT);
+      }, 50);
+    }
+  };
+  const musPlay = () => {
+    if (!mus.el) return;
+    if (mus.ctx && mus.ctx.state !== 'running') { try { const r = mus.ctx.resume(); if (r && r.catch) r.catch(() => {}); } catch { /* fica para o próximo toque */ } }
+    try { const p = mus.el.play(); if (p && p.then) p.then(musMark, musMark); } catch { /* fica para o próximo toque */ }
+  };
+  // Põe o nível certo para o momento; calada porque foi desligada ou a app ficou escondida, pára de tocar no fim da descida.
+  const musUpdate = secs => {
+    clearTimeout(mus.stopT);
+    if (!mus.el) { musMark(); return; }
+    const target = musTarget();
+    musRamp(target, secs);
+    if (!target && (!mus.on || document.hidden)) mus.stopT = setTimeout(() => { if (!musTarget() && mus.el) { mus.el.pause(); musMark(); } }, secs * 1000 + 80);
+    musMark();
+  };
+  // Criada só na primeira vez que a mãe a liga (é esse toque que deixa o iPhone tocar).
+  const musBuild = () => {
+    if (mus.el) return;
+    const a = mus.el = document.createElement('audio');
+    a.id = 'musica'; a.loop = true; a.preload = 'none'; a.hidden = true; a.setAttribute('playsinline', ''); a.setAttribute('aria-hidden', 'true');
+    a.src = MUSIC.src;
+    a.addEventListener('playing', musMark); a.addEventListener('pause', musMark);
+    document.body.appendChild(a);
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      try {
+        mus.ctx = new AC(); mus.gain = mus.ctx.createGain(); mus.gain.gain.value = 0;
+        mus.ctx.createMediaElementSource(a).connect(mus.gain); mus.gain.connect(mus.ctx.destination);
+      } catch { mus.gain = null; }
+    }
+    if (!mus.gain) try { a.volume = 0; } catch { /* volume só de leitura */ }
+  };
+  // Começa (ou recomeça) do silêncio e sobe devagar (2 s).
+  const musStart = () => {
+    musBuild();
+    if (!musPlaying()) {
+      if (mus.gain) { const g = mus.gain.gain, now = mus.ctx.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(0, now); }
+      else try { mus.el.volume = 0; } catch { /* volume só de leitura */ }
+    }
+    clearTimeout(mus.stopT);
+    musPlay(); musRamp(musTarget(), MUSIC.fadeIn); musMark();
+  };
+  const musSet = on => {
+    mus.on = !!on;
+    try { if (mus.on) localStorage.setItem(MUSIC.key, '1'); else localStorage.removeItem(MUSIC.key); } catch { /* sem armazenamento */ }
+    document.querySelectorAll('.musbtn').forEach(b => b.setAttribute('aria-pressed', String(mus.on)));
+    document.querySelectorAll('.musswitch input').forEach(i => { i.checked = mus.on; });
+    clearInterval(mus.nightT);
+    if (mus.on) { musStart(); mus.nightT = setInterval(() => { if (musPlaying()) musUpdate(4); }, 5 * 60e3); } // às 22h baixa um pouco
+    else musUpdate(MUSIC.fadeOut);
+  };
+  // Uma voz começou ou acabou (src = o elemento de áudio, ou 'tts'). Entre duas gravações seguidas não chega a subir.
+  const musVoice = (src, on) => {
+    if (on) { clearTimeout(mus.upT); if (!mus.voice.has(src)) { mus.voice.add(src); musUpdate(MUSIC.down); } return; }
+    if (!mus.voice.delete(src)) return;
+    clearTimeout(mus.upT); mus.upT = setTimeout(() => { if (!mus.voice.size) musUpdate(MUSIC.up); }, 400);
+  };
+  const musMic = on => { if (mus.mic === !!on) return; mus.mic = !!on; musUpdate(on ? MUSIC.down : MUSIC.up); };
+  const musBreath = on => { if (mus.breath === !!on) return; mus.breath = !!on; musUpdate(on ? MUSIC.down : MUSIC.up); };
+  // Qualquer outro áudio que toque (a nuvem, as gravações do Diário) baixa a música enquanto toca.
+  const musWatch = m => {
+    m.musWatched = true;
+    const off = () => musVoice(m, false);
+    m.addEventListener('playing', () => musVoice(m, true));
+    ['pause', 'ended', 'error', 'emptied'].forEach(ev => m.addEventListener(ev, off));
+  };
+  ['playing', 'pause', 'ended', 'error'].forEach(ev => document.addEventListener(ev, e => {
+    const m = e.target;
+    if (m instanceof HTMLMediaElement && m !== mus.el && !m.musWatched) musVoice(m, ev === 'playing');
+  }, true));
+  // Ligada numa vez anterior: o iPhone só deixa tocar depois de um toque, por isso começa no primeiro toque em qualquer sítio.
+  const musKick = e => {
+    if (!mus.on || document.hidden || (e.target && e.target.closest && e.target.closest('.musbtn, .musswitch'))) return;
+    if (!musPlaying()) musStart(); else if (mus.ctx && mus.ctx.state !== 'running') musPlay();
+  };
+  ['touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, musKick, true));
+  // App escondida: desce depressa e pára; ao voltar, recomeça com a subida suave.
+  document.addEventListener('visibilitychange', () => { if (!mus.on || !mus.el) return; if (document.hidden) musUpdate(0.3); else musStart(); });
+  window.addEventListener('pagehide', () => { if (mus.el) mus.el.pause(); });
+  musMark();
+  // O «♪» redondo do topo do «Hoje» e o interruptor das Definições (os dois mostram sempre o mesmo).
+  const musBtn = () => el('button', { class: 'musbtn', 'aria-pressed': String(mus.on), 'aria-label': t().musicTitle, title: t().musicTitle, onclick: () => musSet(!mus.on) },
+    el('span', { 'aria-hidden': 'true' }, '♪'));
+  const musCard = () => el('div', { class: 'card' }, el('h2', {}, t().musicTitle), el('p', { class: 'muted' }, t().musicNote),
+    el('label', { class: 'check musswitch' }, el('input', { type: 'checkbox', role: 'switch', checked: mus.on, onchange: e => musSet(e.target.checked) }), t().musicLabel));
   // Fala: põe o boneco a mexer a boca enquanto fala (com voz, até acabar; sem voz, pelo tamanho da frase).
   // Voz: a do próprio telemóvel. Para soar calma e não a robô, escolhe a melhor voz portuguesa instalada (as
   // «melhoradas» ou «naturais» primeiro), fala devagar, num tom suave, e frase a frase, com uma pausa entre elas.
@@ -1862,8 +1986,9 @@
   // Diz o texto frase a frase. soft = tom de consolo, ainda mais devagar. Chama done quando acaba (ou se falhar).
   const sayAloud = (text, soft, done) => {
     speechSynthesis.cancel();
+    musVoice('tts', true); // a voz do telemóvel (só no modo IA de teste) também baixa a música
     const v = nuvemVoice(), parts = (String(text).match(/[^.!?…]+[.!?…]*/g) || [text]).map(x => x.trim()).filter(Boolean);
-    let ended = false; const end = () => { if (!ended) { ended = true; if (done) done(); } };
+    let ended = false; const end = () => { if (!ended) { ended = true; musVoice('tts', false); if (done) done(); } };
     parts.forEach((part, i) => {
       const u = new SpeechSynthesisUtterance(part);
       u.lang = v ? v.lang : 'pt-PT'; if (v) u.voice = v;
@@ -1875,10 +2000,10 @@
   // Gravações (audio/nuvem/<id>.mp3): as frases fixas têm voz gravada, mais natural do que a do telemóvel.
   // Um só elemento de áudio para tudo: no iPhone, depois de tocar uma vez num toque da pessoa, pode tocar sozinho.
   let nvAudio = null;
-  const hush = () => { if (nvAudio) { nvAudio.onended = nvAudio.onerror = null; nvAudio.pause(); } if (nuvemVoiceOk()) speechSynthesis.cancel(); };
+  const hush = () => { if (nvAudio) { nvAudio.onended = nvAudio.onerror = null; nvAudio.pause(); } if (nuvemVoiceOk()) speechSynthesis.cancel(); musVoice('tts', false); };
   // Toca as gravações pela ordem dada; se alguma falhar (ficheiro em falta, sem rede), chama fail.
   const playClips = (ids, done, fail) => {
-    if (!nvAudio) nvAudio = new Audio();
+    if (!nvAudio) { nvAudio = new Audio(); musWatch(nvAudio); } // enquanto a nuvem fala, a música de fundo baixa
     let i = 0;
     const next = () => {
       if (i >= ids.length) { done(); return; }
@@ -3705,9 +3830,10 @@
     const helpBtns = nvHelpBtns;
     // Um minuto a respirar com a nuvem: ela cresce ao inspirar (4 s) e encolhe ao expirar (6 s), quatro vezes (só transform: scale).
     let breathT = [];
-    const stopBreath = () => { quiet = false; if (breathT.length) hush(); breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); };
+    const stopBreath = () => { quiet = false; if (breathT.length) hush(); breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); musBreath(false); };
     const breathe = () => {
       stopBreath(); stop(); closePanel(); quiet = true;
+      musBreath(true); // a música fica, mais baixa (a 40 %), durante o minuto a respirar
       say(NV.PHRASES.breath.intro, 'care');
       const at = (ms, fn) => breathT.push(setTimeout(fn, ms));
       at(3300, () => { // a introdução gravada dura cerca de 3 s; só depois começa o ciclo
@@ -3807,14 +3933,15 @@
         rec.onresult = e => { text = ''; for (const res of e.results) text += res[0].transcript; heard.textContent = '«' + text.trim() + '»'; };
         rec.onerror = e => { failed = true; byVoice = false; if (!auto && alive()) say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
         rec.onend = () => {
-          listening = false; micBtn.classList.remove('on'); micLabel.textContent = micWord;
+          listening = false; musMic(false); micBtn.classList.remove('on'); micLabel.textContent = micWord;
           if (!alive()) return;
           if (text.trim()) { byVoice = true; understand(text); } else { byVoice = false; setMood(char, 'idle'); if (auto) heard.textContent = pending ? t().nvSayYes : t().nvTapAgain; }
         };
+        musMic(true); // a música cala-se enquanto o microfone ouve, para o ditado não a apanhar
         rec.start();
         listening = true; micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
         setMood(char, 'listen'); if (!auto) { heard.textContent = ''; sayP.textContent = NV.PHRASES.listening; sayActions.replaceChildren(); bubble.hidden = false; }
-      } catch { byVoice = false; if (!auto) say(t().nvMicFail, 'idle'); }
+      } catch { byVoice = false; musMic(false); if (!auto) say(t().nvMicFail, 'idle'); }
     };
     micBtn.addEventListener('click', listen);
     const typeInput = el('input', { type: 'text', maxLength: 400, placeholder: t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite, autocomplete: 'off' });
@@ -3957,7 +4084,7 @@
     };
     // Fechar: cala-se, pára de ouvir e de respirar e volta ao normal (ou a dormir, à noite).
     const end = () => {
-      stop(); hush(); stopBreath(); if (stopWake) { stopWake(); stopWake = null; } if (wakeAc) { wakeAc.abort(); wakeAc = null; }
+      stop(); hush(); stopBreath(); musMic(false); if (stopWake) { stopWake(); stopWake = null; } if (wakeAc) { wakeAc.abort(); wakeAc = null; }
       asleep = false; pending = null; byVoice = false; root.classList.remove('intro', 'asleep');
       if (started && nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice);
       started = false;
@@ -4268,14 +4395,14 @@
       el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null;
 
     // Hoje: o mapa da ilha em ecrã inteiro, sem moldura (worldBuild, depois de desenhar). A flutuar por cima: o nome e a idade do bebé
-    // (à esquerda) e o «Decorar» redondo (à direita); em baixo, a gaveta fechada numa pega com as 4 refeições (puxa-se para cima para o dia
+    // (à esquerda), a música «♪» e o «Decorar» redondos (à direita); em baixo, a gaveta fechada numa pega com as 4 refeições (puxa-se para cima para o dia
     // e as refeições, e mais para «Para ti hoje» e os três botões) e o «+» redondo, que leva à horta. A frase do dia é um balão da nuvem (daySay).
     if (day === today) {
       const next = CFG.milestones.find(m => m > new Set(state.log.map(e => e.food)).size);
       const late = mealsLate();
       const dots = el('span', { class: 'wdots', 'aria-hidden': 'true' }, MEALS.map(m => el('i', { class: 'wdot' + (entries.some(e => e.meal === m) ? ' on' : late.includes(m) ? ' late' : ''), title: t().meals[m] })));
       return [
-        el('section', { class: 'wtop' }, el('h1', { class: 'vh' }, t().today), el('div', { class: 'hello wpill' }, whoNode()), decoPill()),
+        el('section', { class: 'wtop' }, el('h1', { class: 'vh' }, t().today), el('div', { class: 'hello wpill' }, whoNode()), el('div', { class: 'wbtns' }, musBtn(), decoPill())),
         el('div', { class: 'world', id: 'isleWorld' }),
         worldSheet(
           el('div', { class: 'glance whead' },
@@ -4441,6 +4568,7 @@
             ? el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { const e = installEvt; installEvt = null; e.prompt(); } }, t().installBtn))
             : isIos() ? el('ol', { class: 'installsteps' }, ...t().installIosSteps.map(x => el('li', {}, x))) : el('p', { class: 'fine', style: 'margin-top:6px' }, t().installAndroid)
         ]),
+      musCard(),
       consentCard(),
       (window.DiaryLegal || {})[state.lang] ? el('div', { class: 'card' }, el('h2', {}, t().legalTitle), legalLinks()) : null,
       el('div', { class: 'card links' }, inviteRow('definicoes')),
