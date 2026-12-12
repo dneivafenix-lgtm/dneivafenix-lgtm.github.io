@@ -45,7 +45,7 @@ window.DiaryIsle = (() => {
   // Tamanho natural de cada imagem (largura, altura) de img/ilha/ e img/ceu/, para pôr cada coisa de pé sem esperar que a imagem chegue.
   const DIM = { 'arvore-abacate': [180, 240], 'arvore-laranja': [165, 240], 'arvore-maca': [169, 240], 'arvore-oliveira': [171, 240], 'arvore-pera': [173, 240],
     'arvore-pessego': [175, 240], 'bilha-leite': [173, 240], borboleta: [240, 211], casinha: [231, 240], 'cesto-pao': [240, 231], cesto: [202, 240],
-    coelhinho: [135, 240], 'floco-neve': [240, 200], flores: [240, 191], galinheiro: [240, 238], ilha: [1200, 807], joaninha: [240, 202],
+    coelhinho: [135, 240], 'floco-neve': [240, 200], flores: [240, 191], galinheiro: [240, 238], joaninha: [240, 202],
     'marco-balao-ar': [102, 192], 'marco-baloico': [186, 192], 'moinho-corpo': [145, 240], 'moinho-pas': [237, 240], 'ninho-ovos': [240, 200],
     'nuvem-chuva': [236, 240], 'peixe-salto': [201, 240], 'planta-abobora': [240, 220], 'planta-banana': [193, 240], 'planta-batata': [199, 240],
     'planta-brocolos': [232, 240], 'planta-cenoura': [209, 240], 'planta-courgette': [240, 229], 'planta-ervilhas': [136, 240], 'planta-espinafres': [240, 234],
@@ -55,38 +55,43 @@ window.DiaryIsle = (() => {
   const SKY_FILES = ['arco-iris', 'balao', 'estrela-cadente', 'estrela', 'lua', 'papagaio', 'passarinho', 'sol']; // estas estão em img/ceu/
   const file = k => `img/${SKY_FILES.includes(k) ? 'ceu' : 'ilha'}/${k}.webp`;
 
-  // Lugares no mundo: [x, y, largura] em frações da imagem da ilha (ilha.webp). (x, y) é o pé da coisa (o meio da base, onde toca no chão);
-  // a largura é em fração da largura da ilha. Cada grupo tem a sua casa fixa, que faz sentido no mundo: as plantas nos regos da horta
-  // (desencontradas, para não se taparem), as árvores no monte e na relva do fundo e dos lados (sem tapar a clareira nem a árvore grande),
-  // o peixe no lago, o galinheiro e o ninho juntos à direita, à frente; o pão, o trigo, o milho e a bilha na relva da frente e da direita.
+  // O mundo (img/ilha/mundo/mundo-2048.webp, quadrado; a 4096 entra quando o telemóvel tem ecrã de alta definição): uma ilha de feltro
+  // vista de cima, com a horta (cerca e cinco regos), a casinha, a clareira redonda da nuvem, o pomar e o galinheiro, o monte e o lago.
+  const MAP = { size: 2048, src: 'img/ilha/mundo/mundo-2048.webp', big: 'img/ilha/mundo/mundo-4096.webp', mini: 'img/ilha/mundo/mundo-mini.webp' };
+  // Lugares no mundo: [x, y, largura] em frações do mapa. (x, y) é o pé da coisa (o meio da base, onde toca no chão); a largura é em
+  // fração da largura do mapa. Cada grupo tem a sua casa fixa, medida no desenho: as 10 plantas nos cinco regos da horta (duas por rego,
+  // desencontradas), as árvores de fruta no pomar (à volta das três árvores do desenho) e na relva da esquerda, o ninho e o galinheiro
+  // dentro da cerca das galinhas, a bilha, o pão, o trigo e o milho na relva à volta, e o peixe no lago.
   const HOME = {
-    morango: [.167, .527, .064], cenoura: [.216, .508, .064], tomate: [.2645, .527, .064], ervilhas: [.3065, .509, .06],
-    espinafres: [.222, .585, .066], brocolos: [.348, .528, .064], 'batata-doce': [.2495, .614, .064], courgette: [.2985, .59, .066],
-    abobora: [.354, .603, .068], melancia: [.403, .579, .064],
-    laranja: [.32, .33, .085], maca: [.55, .26, .09], pera: [.655, .265, .088], abacate: [.66, .455, .085], pessego: [.88, .4, .08],
-    azeite: [.085, .59, .08], banana: [.63, .71, .07],
-    peixe: [.73, .57, .06], frango: [.8, .7, .09], ovo: [.7, .735, .055], iogurte: [.885, .555, .045], pao: [.55, .745, .06],
-    espiga: [.19, .71, .055], arroz: [.355, .74, .05]
+    ervilhas: [.18, .279, .04], tomate: [.28, .254, .04], cenoura: [.23, .291, .044], courgette: [.33, .266, .046],
+    brocolos: [.2, .324, .046], 'batata-doce': [.3, .299, .044], espinafres: [.245, .337, .046], morango: [.345, .312, .044],
+    abobora: [.265, .36, .05], melancia: [.365, .335, .048],
+    maca: [.262, .56, .062], pera: [.34, .585, .06], laranja: [.418, .655, .055], abacate: [.245, .815, .062], pessego: [.335, .79, .058],
+    azeite: [.07, .335, .06], banana: [.06, .475, .05],
+    ovo: [.305, .712, .04], frango: [.352, .672, .05], iogurte: [.39, .745, .03], pao: [.065, .765, .045],
+    espiga: [.432, .372, .035], arroz: [.448, .3, .032], peixe: [.77, .84, .05]
   };
   // A nuvem mora na clareira redonda do meio.
-  const NUVEM = [.497, .475, .15];
-  // Marcos na ilha (aos 10, 25, 75 e 100 alimentos). O balão de ar quente não pousa: fica a pairar no céu, ao lado da ilha (SKY_SPOT).
-  const ISLE_MARCOS = { 10: 'casinha', 25: 'baloico', 75: 'moinho', 100: 'balao-ar' };
+  const NUVEM = [.5, .552, .1];
+  // Marcos na ilha (aos 25, 75 e 100 alimentos). A casinha já faz parte do desenho (é o Diário). O balão de ar quente não pousa: fica a
+  // pairar sobre as nuvens da borda (SKY_SPOT).
+  const ISLE_MARCOS = { 25: 'baloico', 75: 'moinho', 100: 'balao-ar' };
   const MARCO_ART = { casinha: 'casinha', baloico: 'marco-baloico', moinho: 'moinho-corpo', 'balao-ar': 'marco-balao-ar' };
-  // A casinha na relva atrás da horta, o baloiço pendurado no ramo da árvore grande, o moinho na ponta do fundo à esquerda.
-  const MARCO_SPOT = { casinha: [.24, .375, .11], baloico: [.735, .38, .07], moinho: [.145, .4, .055] };
+  // O baloiço pendurado na árvore ao lado da casinha; o moinho na relva à direita da casinha.
+  const MARCO_SPOT = { baloico: [.545, .25, .05], moinho: [.955, .45, .04] };
   // As pás do moinho: largura em relação à torre e o ponto da torre onde rodam (o botão lá em cima); o centro das pás na imagem delas.
   const PAS = { w: 1.55, at: [.5, .265], c: [.495, .48] };
   // Vida na ilha (só enfeites, sem toque): o regador ao lado da nuvem, tufos de flores (1 a 3, conforme a ilha cresce), o cesto da
   // colheita junto à cerca (12+ grupos), o presente à porta da casinha no dia de um marco, o coelhinho que espreita do monte (8+; x, linha
   // do monte, largura), a nuvem de chuva por cima da horta (1 dia em cada 4), a joaninha numa planta (5+) e a borboleta (3+).
-  const LIFE = { regador: [.59, .475, .042], flores: [[.385, .455, .042], [.535, .665, .042], [.115, .675, .04]], cesto: [.445, .62, .042],
-    presente: [.222, .392, .028], coelhinho: [.607, .161, .032], chuva: [.29, .44, .1], joaninha: .026, borboleta: .038 };
+  const LIFE = { regador: [.6, .565, .035], flores: [[.43, .415, .035], [.625, .645, .035], [.335, .905, .035]], cesto: [.2, .455, .035],
+    presente: [.655, .372, .025], coelhinho: [.9, .585, .03], chuva: [.27, .2, .1], joaninha: .022, borboleta: .03 };
   const LIFE_FROM = { borboleta: 3, joaninha: 5, coelhinho: 8, cesto: 12, flores: [0, 8, 16] };
-  // Céu: [x, y, largura] em % da cena (centro da coisa). Marcos no céu: 10 balão, 25 passarinho, 50 arco-íris, 75 papagaio, 100 estrela cadente.
+  // Céu: [x, y, largura] em % do mapa (centro da coisa): por cima das nuvens de algodão da borda e do céu creme dos cantos.
+  // Marcos no céu: 10 balão, 25 passarinho, 50 arco-íris, 75 papagaio, 100 estrela cadente.
   const SKY_MARCOS = { 10: 'balao', 25: 'passarinho', 50: 'arco-iris', 75: 'papagaio', 100: 'estrela-cadente' };
-  const SKY_SPOT = { sol: [13, 12, 16], lua: [13, 12, 14], balao: [86, 15, 10], passarinho: [24, 27, 10], 'arco-iris': [60, 11, 20],
-    papagaio: [75, 24, 7], 'estrela-cadente': [37, 8, 12], 'balao-ar': [12, 35, 9] };
+  const SKY_SPOT = { sol: [8, 6, 8], lua: [8, 6, 7], balao: [94, 24, 5], passarinho: [22, 10, 5], 'arco-iris': [80, 5, 11],
+    papagaio: [4, 56, 4], 'estrela-cadente': [42, 4, 7], 'balao-ar': [96, 55, 4.5] };
   const STARS = 50; // no máximo, para o céu não ficar cheio de pontinhos
 
   // Grupos na ordem em que nasceram (pela data do primeiro alimento de cada um). `log` = registos {food, date}.
@@ -99,19 +104,17 @@ window.DiaryIsle = (() => {
     }
     return first; // Map: grupo -> ids dos alimentos provados desse grupo (pela ordem)
   };
-  // O recorte de cima da ilha cheia (árvores, casinha e moinho incluídos), em % da cena: [x, y], de 2 em 2 pontos por segmentos.
-  const SKYLINE = [[0, 60], [7, 54], [11, 43], [21, 43], [29, 40], [37, 40], [40, 34], [45, 30], [58, 30], [62, 36], [69, 35], [87, 35], [90, 46], [94, 53], [100, 60]];
-  const skyline = x => { for (let i = 1; i < SKYLINE.length; i++) { const [x0, y0] = SKYLINE[i - 1], [x1, y1] = SKYLINE[i]; if (x <= x1) return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return 60; };
-  // Posição de cada estrela: sempre a mesma para a mesma estrela, espalhada pelo céu, longe do sol/lua, dos marcos e da ilha.
+  // Posição de cada estrela: sempre a mesma para a mesma estrela, espalhada pelas nuvens da borda e pelo céu dos cantos (fora da terra),
+  // longe do sol/lua, dos marcos do céu e do letreiro com o nome.
   const starSpots = n => {
-    const out = [], busy = Object.entries(SKY_SPOT).map(([k, [x, y, w]]) => [x, y, w, w * DIM[MARCO_ART[k] || k][1] / DIM[MARCO_ART[k] || k][0]]).concat([[SIGN[0], SIGN[1] - 2.4, SIGN[2] * .8, 4.4]]); // e o letreiro com o nome
+    const out = [], busy = Object.entries(SKY_SPOT).map(([k, [x, y, w]]) => [x, y, w, w * DIM[MARCO_ART[k] || k][1] / DIM[MARCO_ART[k] || k][0]]).concat([[SIGN[0], SIGN[1] - 2.4, SIGN[2] * .8, 4.4]]);
     const rnd = (i, k) => { const x = Math.sin((i + 1) * k) * 43758.5453; return x - Math.floor(x); };
     for (let i = 0, k = 0; out.length < Math.min(n, STARS) && k < 30000; k++) {
-      const x = 4 + rnd(k, 12.9898) * 92, y = 3 + rnd(k, 78.233) * 44;
-      if (y > skyline(x) - 3) continue; // por trás da ilha não se via
+      const x = 3 + rnd(k, 12.9898) * 94, y = 3 + rnd(k, 78.233) * 94;
+      if (inPoly(x / 100, y / 100, GROUND) || [[2, 0], [-2, 0], [0, 2], [0, -2]].some(([a, b]) => inPoly((x + a) / 100, (y + b) / 100, GROUND))) continue; // só fora da terra
       if (busy.some(([bx, by, w, h]) => Math.abs(bx - x) < w / 2 + 2.5 && Math.abs(by - y) < h / 2 + 2.5)) continue;
       if (out.some(p => Math.hypot(p.x - x, p.y - y) < 4.6)) continue;
-      out.push({ x, y, s: 2.6 + rnd(k, 39.425) * 1.8, d: +(rnd(k, 5.13) * 4).toFixed(1) }); i++;
+      out.push({ x, y, s: 1.6 + rnd(k, 39.425) * 1.2, d: +(rnd(k, 5.13) * 4).toFixed(1) }); i++;
     }
     return out;
   };
@@ -152,31 +155,31 @@ window.DiaryIsle = (() => {
     for (const d of days) { const t = Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)); run = prev !== null && t - prev === 864e5 ? run + 1 : 1; prev = t; if (run > streak) streak = run; }
     return { foods: Math.max(foods || 0, new Set(log.map(e => e.food)).size), days: days.length, streak, refusals: log.filter(e => e.like === -1).length };
   };
-  // O chão da ilha (relva, horta e caminho): o contorno de cima da ilha, medido sobre ilha.webp.
-  const GROUND = [[.075, .47], [.1, .42], [.125, .345], [.175, .318], [.225, .285], [.3, .253], [.35, .235], [.4, .215], [.45, .19], [.5, .17], [.56, .16], [.6, .155],
-    [.65, .16], [.7, .19], [.75, .235], [.8, .265], [.85, .285], [.88, .32], [.905, .4], [.93, .47], [.94, .55], [.92, .6], [.9, .632], [.867, .678], [.833, .712],
-    [.767, .725], [.733, .762], [.7, .78], [.6, .8], [.55, .797], [.5, .79], [.45, .79], [.4, .786], [.367, .77], [.333, .774], [.3, .782], [.267, .768],
-    [.233, .742], [.2, .712], [.167, .71], [.133, .677], [.095, .64], [.068, .58], [.068, .5]];
-  const WATER = [[.765, .545, .1, .088], [.66, .585, .065, .05]]; // o lago (elipses: x, y, raio x, raio y)
-  const CLEARING = [.497, .422, .13, .078]; // a clareira da nuvem: fica livre
+  // A terra do mapa (relva, horta e caminhos): o contorno por dentro das nuvens de algodão da borda, medido sobre o mapa.
+  const GROUND = [[.08, .27], [.12, .22], [.2, .2], [.3, .17], [.38, .155], [.45, .15], [.5, .14], [.53, .12], [.57, .09], [.62, .09], [.66, .12], [.75, .11],
+    [.85, .12], [.87, .2], [.9, .27], [.96, .32], [.99, .38], [.99, .46], [.93, .48], [.91, .53], [.92, .6], [.98, .62], [.99, .72], [.97, .8], [.9, .83],
+    [.82, .86], [.74, .88], [.68, .93], [.6, .97], [.45, .97], [.33, .93], [.28, .88], [.2, .85], [.13, .83], [.05, .79], [.02, .72], [.02, .63], [.09, .61],
+    [.1, .52], [.04, .48], [0, .42], [.02, .33]];
+  const WATER = [[.705, .79, .185, .085]]; // o lago (elipses: x, y, raio x, raio y)
+  const CLEARING = [.5, .505, .14, .095]; // a clareira da nuvem: fica livre
+  const HOUSES = [[.75, .23, .12, .13], [.255, .64, .05, .05]]; // a casinha e o galinheiro do desenho (nada se põe em cima dos telhados)
   const inPoly = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
   const inEll = (x, y, [cx, cy, rx, ry]) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
   const water = (x, y) => WATER.some(e => inEll(x, y, e));
-  const ground = (x, y) => inPoly(x, y, GROUND) && !water(x, y) && !inEll(x, y, CLEARING);
-  // A linha de cima do chão (para o céu acabar por cima da ilha).
-  const groundTop = x => { let best = 1; for (let i = 0; i < GROUND.length; i++) { const [x0, y0] = GROUND[i], [x1, y1] = GROUND[(i + 1) % GROUND.length]; if ((x0 - x) * (x1 - x) <= 0 && x0 !== x1) best = Math.min(best, y0 + (y1 - y0) * (x - x0) / (x1 - x0)); } return best; };
-  const SKY_TOP = -.36; // mais acima fica por trás do topo do «Hoje»
-  // O letreiro com o nome da ilha, por cima do meio da ilha (em % da cena: centro x, fundo y, largura máxima): o céu fica livre ali.
-  const SIGN = [50, 30, 40];
-  const sky = (x, y) => x > .04 && x < .96 && y > SKY_TOP && y < groundTop(x) - .03;
-  const air = (x, y) => x > .04 && x < .96 && y > SKY_TOP && y < .72 && !inEll(x, y, CLEARING);
+  const ground = (x, y) => inPoly(x, y, GROUND) && !water(x, y) && !inEll(x, y, CLEARING) && !HOUSES.some(e => inEll(x, y, e));
+  // Onde a nuvem pode ir a pé quando a mãe toca no chão: a terra toda (também a clareira), menos o lago e os telhados.
+  const walkable = (x, y) => inPoly(x, y, GROUND) && !water(x, y) && !HOUSES.some(e => inEll(x, y, e));
+  // O letreiro com o nome da ilha, no caminho de cima, entre a horta e a casinha (em % do mapa: centro x, fundo y, largura máxima).
+  const SIGN = [50, 12.5, 30];
+  const sky = (x, y) => x > .03 && x < .97 && y > .02 && y < .98 && !inPoly(x, y, GROUND);
+  const air = (x, y) => x > .04 && x < .96 && y > .03 && y < .96 && !inEll(x, y, CLEARING);
   // Ramos onde pousa o passarinho (e onde pendura o baloiço): as árvores do desenho e as árvores de fruta que já nasceram.
-  const PERCH = [[.8, .088], [.447, .098], [.512, .03]];
-  const SWING = [[.735, .38]]; // o ramo da árvore grande
+  const PERCH = [[.6, .072], [.17, .508], [.095, .6], [.165, .69]]; // a árvore da casinha e as três do pomar
+  const SWING = [[.545, .25]]; // o ramo da árvore da casinha
   const isTree = k => /^arvore-/.test(k);
   const perches = (kind, trees = []) => {
     if (kind === 'baloico') return SWING.concat(trees.map(([x, y, w]) => [x + w * .62, y + .012]));
-    return PERCH.concat(trees.map(([x, y, w, k]) => { const [iw, ih] = DIM[k] || [1, 1.4]; return [x + w * .08, y - w * ih / iw * (1200 / 807) * .86]; }));
+    return PERCH.concat(trees.map(([x, y, w, k]) => { const [iw, ih] = DIM[k] || [1, 1.4]; return [x + w * .08, y - w * ih / iw * .86]; }));
   };
   const SNAP = .07;
   // Encaixa (x, y) no ramo mais perto; null se não houver nenhum perto.
@@ -192,8 +195,8 @@ window.DiaryIsle = (() => {
   // Um sítio livre para um enfeite novo: o primeiro lugar da zona longe das outras coisas (busy = [[x, y], …]), a começar pelo meio da frente.
   const freeSpot = (zone, busy, kind, trees) => {
     if (zone === 'tree') return perches(kind, trees).find(p => !busy.some(b => Math.hypot(b[0] - p[0], b[1] - p[1]) < .03)) || null;
-    const pts = [], [cx, cy] = zone === 'sky' ? [.5, -.18] : zone === 'air' ? [.36, .2] : [.5, .62];
-    for (let y = -.34; y < .8; y += .025) for (let x = .06; x < .95; x += .025) if (fits(zone, x, y, kind, trees)) pts.push([+x.toFixed(3), +y.toFixed(3)]);
+    const pts = [], [cx, cy] = zone === 'sky' ? [.5, .07] : zone === 'air' ? [.42, .62] : zone === 'water' ? [.7, .8] : [.45, .66];
+    for (let y = .03; y < .97; y += .02) for (let x = .03; x < .97; x += .02) if (fits(zone, x, y, kind, trees)) pts.push([+x.toFixed(3), +y.toFixed(3)]);
     pts.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
     for (const gap of [.06, .04, .025]) { const p = pts.find(q => !busy.some(b => Math.hypot(b[0] - q[0], b[1] - q[1]) < gap)); if (p) return p; }
     return pts[0] || null;
@@ -204,15 +207,39 @@ window.DiaryIsle = (() => {
   const rainy = day => { let h = 7; for (const c of String(day)) h = (h * 31 + c.charCodeAt(0)) % 9973; return h % 4 === 0; };
   // Neve de 1 de dezembro a 28 de fevereiro.
   const snowy = d => { const m = d.getMonth() + 1; return m === 12 || m === 1 || (m === 2 && d.getDate() <= 28); };
-  // ---------- As zonas da ilha (protótipo) ----------
-  // Cada momento do dia acontece num sítio da ilha. `frame` = o recorte que a câmara mostra (x0, y0, x1, y1, em frações da imagem da ilha);
-  // `nuvem` = para onde vai a nuvem ([x, y] do pé e a escala). A casinha pode ter sido mudada de sítio (Decorar): o recorte e a nuvem
-  // contam-se a partir do sítio dela (`at`, somado ao lugar da casinha). BED = a terra da horta dentro da cerca (toca-se para ir à horta).
-  const ZONES = {
-    horta: { frame: [.11, .37, .5, .65], nuvem: [.475, .625, .5] },
-    casa: { at: 'casinha', frame: [-.075, -.2, .075, .025], nuvem: [.055, .02, .45] }
+  // A ilha antiga (ilha.webp, vista de frente) -> o mapa: cada enfeite e cada coisa mudada de sítio vai para o sítio parecido do mapa
+  // (a horta para a horta, o lago para o lago, a clareira para a clareira, o monte para o monte, o céu para as nuvens da borda), pelo
+  // ponto de referência mais perto; se aí não puder ficar, vai para o sítio mais perto que sirva (null = não há: volta para a caixa/casa).
+  const OLD = [[[.29, .55], [.27, .3]], [[.497, .44], [.5, .5]], [[.75, .56], [.7, .79]], [[.24, .375], [.7, .43]], [[.735, .38], [.56, .27]],
+    [[.6, .2], [.85, .62]], [[.8, .7], [.3, .7]], [[.5, .74], [.42, .88]], [[.1, .5], [.06, .4]], [[.66, .455], [.62, .66]], [[.4, .27], [.45, .25]]];
+  const migrate = (x, y, kind, trees = []) => {
+    const zone = zoneOf(kind);
+    let p;
+    if (y < .15 && zone !== 'water') p = [.06 + x * .88, .07]; // do céu da ilha antiga para as nuvens de cima
+    else { const [[ox, oy], [nx, ny]] = OLD.reduce((a, b) => Math.hypot(b[0][0] - x, b[0][1] - y) < Math.hypot(a[0][0] - x, a[0][1] - y) ? b : a); p = [nx + (x - ox) * .7, ny + (y - oy) * .7]; }
+    p = [Math.max(.03, Math.min(.97, p[0])), Math.max(.03, Math.min(.97, p[1]))];
+    const hit = fits(zone, p[0], p[1], kind, trees); if (hit) return [+hit[0].toFixed(3), +hit[1].toFixed(3)];
+    let best = null, d0 = Infinity;
+    for (let yy = .03; yy < .97; yy += .01) for (let xx = .03; xx < .97; xx += .01) {
+      const d = Math.hypot(xx - p[0], yy - p[1]); if (d >= d0 || d > .25) continue;
+      const f = fits(zone, xx, yy, kind, trees); if (f) { best = f; d0 = d; }
+    }
+    return best ? [+best[0].toFixed(3), +best[1].toFixed(3)] : null;
   };
-  const BED = [.16, .44, .44, .66];
+  // ---------- As zonas da ilha ----------
+  // Cada momento do dia acontece num sítio do mapa. `frame` = o recorte que a câmara mostra (x0, y0, x1, y1, em frações do mapa) ou
+  // `center` + `zoom` (aproximação em relação ao tamanho normal do mapa); `nuvem` = para onde vai a nuvem ([x, y] do pé e a escala).
+  // PLACES = onde se toca no próprio sítio (x0, y0, x1, y1); SIGNS = o topo do poste de cada tabuleta do desenho (o pé da placa de madeira).
+  const ZONES = {
+    horta: { frame: [.1, .2, .44, .44], nuvem: [.4, .46, 1] },
+    pomar: { frame: [.02, .5, .46, .86], nuvem: [.43, .76, 1] },
+    casa: { frame: [.665, .255, .735, .345], nuvem: [.735, .372, .7] },
+    monte: { frame: [.6, .53, .93, .84], nuvem: [.85, .605, .6] }
+  };
+  const PLACES = { horta: [.09, .19, .47, .45], casa: [.63, .1, .87, .37], pomar: [.19, .6, .39, .77], monte: [.5, .68, .9, .88] };
+  const SIGNS = { horta: [.288, .447], casa: [.708, .447], monte: [.53, .672] };
+  // O monte: o cimo (onde a nuvem se senta) e os sítios do lago onde os peixes saltam e onde cai a pedra.
+  const MONTE = { top: [.85, .605], fish: [[.62, .75], [.66, .775], [.7, .765], [.74, .78], [.6, .77]], stone: [.68, .745] };
   // A horta grande (img/ilha/zonas/horta-grande.webp, 1170×2080): um canteiro comprido com 10 montinhos em 5 filas de 2, cada um com uma
   // placa à frente, e um caminho de relva à direita. Frações da imagem, medidas na imagem: o centro de cada montinho (x de cada coluna por
   // fila, y da fila) e a largura dele; o centro e a largura de cada placa (altura comum); o cimo da cerca; o meio do caminho (por altura).
@@ -229,7 +256,7 @@ window.DiaryIsle = (() => {
   };
   // As outras coisas da ilha (pomar, quinta, lago) ficam na bandeja da horta, pela ordem da ilha: fruta, cereais, proteínas e o resto.
   const FARM = ['maca', 'pera', 'banana', 'abacate', 'laranja', 'pessego', 'pao', 'espiga', 'arroz', 'ovo', 'peixe', 'frango', 'iogurte', 'azeite'];
-  return { GROUPS, BY_CAT, group, ART, GARDEN, DIM, file, HOME, NUVEM, ISLE_MARCOS, MARCO_ART, MARCO_SPOT, PAS, LIFE, LIFE_FROM, SKY_MARCOS, SKY_SPOT, STARS,
-    grow, starSpots, rainy, snowy, DECO, DECO_S, DECO_MAX, NAME_MAX, earned, nextEarn, stats, GROUND, WATER, CLEARING, ground, water, sky, air, groundTop, SKY_TOP, SIGN,
-    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, TINTS, ZONES, BED, HORTA, FARM };
+  return { GROUPS, BY_CAT, group, ART, GARDEN, DIM, file, MAP, HOME, NUVEM, ISLE_MARCOS, MARCO_ART, MARCO_SPOT, PAS, LIFE, LIFE_FROM, SKY_MARCOS, SKY_SPOT, STARS,
+    grow, starSpots, rainy, snowy, DECO, DECO_S, DECO_MAX, NAME_MAX, earned, nextEarn, stats, GROUND, WATER, CLEARING, HOUSES, ground, water, walkable, sky, air, SIGN,
+    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, migrate, TINTS, ZONES, PLACES, SIGNS, MONTE, HORTA, FARM };
 })();

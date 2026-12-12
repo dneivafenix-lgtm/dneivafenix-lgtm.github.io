@@ -28,11 +28,12 @@ module.exports = async ({ browser, base }) => {
   ok(JSON.stringify(I.nextEarn('borboleta', { foods: 3 })) === '{"by":"foods","at":12}' && I.nextEarn('cesto', { foods: 9 }) === null, 'o que falta para o próximo');
   const log = ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-05', '2026-11-06'].map((date, i) => ({ date, food: 'f' + (i % 3), like: i === 4 ? -1 : 1 }));
   ok(JSON.stringify(I.stats(log, 7)) === '{"foods":7,"days":5,"streak":3,"refusals":1}', 'contas: alimentos (o máximo de sempre), dias, dias seguidos e recusas ' + JSON.stringify(I.stats(log, 7)));
-  ok(I.ground(.3, .7) && I.ground(.5, .7) && !I.ground(.77, .55) && !I.ground(.497, .42) && !I.ground(.5, .9) && !I.ground(.5, .05), 'chão: a relva e o caminho sim; o lago, a clareira da nuvem e fora da ilha não');
-  ok(I.sky(.3, -.15) && !I.sky(.3, .6) && !I.sky(.3, -.45) && I.air(.3, .5) && !I.air(.5, .42), 'céu: por cima da ilha (abaixo do topo do ecrã); a flutuar: também por cima da ilha, fora da clareira');
-  ok(I.fits('water', .77, .56, 'peixe') && !I.fits('water', .3, .7, 'peixe'), 'o peixe só no lago');
-  const perch = I.fits('tree', .79, .1, 'passarinho');
-  ok(perch && perch[0] === .8 && !I.fits('tree', .3, .7, 'passarinho') && I.fits('tree', .7, .37, 'baloico'), 'o passarinho encaixa num ramo; o baloiço pendura-se numa árvore');
+  ok(I.ground(.3, .7) && I.ground(.4, .6) && !I.ground(.705, .79) && !I.ground(.5, .505) && !I.ground(.75, .23) && !I.ground(.5, .995) && !I.ground(.5, .01),
+    'chão: a relva, a horta e o caminho sim; o lago, a clareira da nuvem, o telhado da casinha e as nuvens da borda não');
+  ok(I.sky(.5, .05) && !I.sky(.4, .6) && !I.sky(.5, .995) && I.air(.3, .5) && !I.air(.5, .505), 'céu: nas nuvens à volta da ilha (dentro do mapa); a flutuar: por cima de tudo, fora da clareira');
+  ok(I.fits('water', .705, .79, 'peixe') && !I.fits('water', .3, .7, 'peixe'), 'o peixe só no lago');
+  const perch = I.fits('tree', .6, .06, 'passarinho');
+  ok(perch && perch[0] === .6 && !I.fits('tree', .3, .7, 'passarinho') && I.fits('tree', .545, .26, 'baloico'), 'o passarinho encaixa num ramo; o baloiço pendura-se numa árvore');
   const spots = kinds.map(k => [k, I.freeSpot(I.DECO[k].zone, [], k, [])]);
   ok(spots.every(([k, p]) => p && I.fits(I.DECO[k].zone, p[0], p[1], k, [])), 'há sempre um sítio livre que serve, em cada zona');
   ok(Object.values(I.HOME).every(([x, y], i) => Object.keys(I.HOME)[i] === 'peixe' ? I.water(x, y) : I.ground(x, y) || x > .9),
@@ -68,9 +69,16 @@ module.exports = async ({ browser, base }) => {
     await q.waitForTimeout(120);
     if (!hold) { await q.mouse.up(); await q.waitForTimeout(250); }
   };
+  // Traz uma coisa do mapa para (x, y) do ecrã, a arrastar o mapa a partir de um sítio vazio (from).
+  const bring = async (q, sel, x = 195, y = 330, from = [80, 420]) => {
+    const b = await q.locator(sel).first().boundingBox(), dx = x - (b.x + b.width / 2), dy = y - (b.y + b.height / 2);
+    await q.mouse.move(from[0], from[1]); await q.mouse.down();
+    for (let i = 1; i <= 12; i++) { await q.mouse.move(from[0] + dx * i / 12, from[1] + dy * i / 12); await q.waitForTimeout(16); }
+    await q.waitForTimeout(150); await q.mouse.up(); await q.waitForTimeout(700);
+  };
   const tapNode = async (q, sel) => { const b = await q.locator(sel).first().boundingBox(); await q.mouse.click(b.x + b.width / 2, b.y + b.height * .6); await q.waitForTimeout(350); };
 
-  // 1. Entrar: o botão no topo; a gaveta e os separadores saem, a ilha aproxima-se e abre-se a caixa (os que faltam ficam cinzentos).
+  // 1. Entrar: o botão no topo; a gaveta e os separadores saem, a câmara põe a nuvem no meio, por cima da caixa (os que faltam ficam cinzentos).
   let q = await open(browser, base, { st: st(MEIO), init: at(11) });
   ok(await q.locator('.wtop .decopill').count() === 1 && !(await q.locator('.decopill.new').count()), 'o botão «Decorar» está no topo do mundo (sem nada novo, sem pinta)');
   ok(await q.evaluate(() => { const p = document.querySelector('.decopill').getBoundingClientRect(), n = document.querySelector('#isleWorld .islenv').getBoundingClientRect(); return p.bottom < n.top && p.right <= innerWidth; }),
@@ -78,8 +86,9 @@ module.exports = async ({ browser, base }) => {
   ok((await look(q)).sign === 'A ilha de Tomás', 'o letreiro com o nome da ilha está no mundo');
   await q.locator('.decopill').click(); await q.waitForTimeout(800);
   let v = await look(q);
-  const k = (v.stage.match(/matrix\(([-\d.]+)/) || [])[1];
-  ok(v.on && v.tray && v.dock && v.tabs === 'hidden' && +k > 1.02, `a decorar: a caixa aberta, sem gaveta nem separadores, a ilha mais perto (×${(+k).toFixed(2)})`);
+  const mid = await q.evaluate(() => { const n = document.querySelector('#isleWorld .islenv').getBoundingClientRect(), t = document.querySelector('.decotray').getBoundingClientRect();
+    return Math.abs((n.left + n.right) / 2 - innerWidth / 2) < 30 && n.top > 0 && n.bottom < t.top; });
+  ok(v.on && v.tray && v.dock && v.tabs === 'hidden' && mid && v.zoom === 1, `a decorar: a caixa aberta, sem gaveta nem separadores, a nuvem no meio por cima da caixa (×${v.zoom})`);
   const tiles = await q.evaluate(() => [...document.querySelectorAll('.dtile')].map(x => [x.dataset.kind, x.classList.contains('locked'), x.innerText.replace(/\s+/g, ' ').trim(), x.getAttribute('aria-label')]));
   ok(tiles.length === 12 && tiles.filter(x => x[1]).map(x => x[0]).join() === 'passarinho,estrela,papagaio', 'na caixa: os 12 enfeites; por ganhar (16 alimentos): passarinho, estrela e papagaio ' + tiles.filter(x => x[1]).map(x => x[0]));
   ok(/25 alimentos/.test(tiles.find(x => x[0] === 'passarinho')[2]) && /chega aos 25 alimentos/.test(tiles.find(x => x[0] === 'passarinho')[3]), 'os cinzentos dizem como se ganham');
@@ -93,16 +102,16 @@ module.exports = async ({ browser, base }) => {
   ok(d.items.length === 1 && d.items[0].kind === 'flores' && I.ground(d.items[0].x, d.items[0].y) && await q.locator('#isleWorld .isledeco[data-kind=flores]').count() === 1, 'tocar nas flores põe-nas na ilha, num sítio de relva ou caminho ' + JSON.stringify(d.items[0]));
   ok(/^4$/.test((await q.locator(".dtile[data-kind=flores] .dtcount").innerText()).trim()), "a caixa conta as que ficam (4 das 5 ganhas com 16 alimentos)");
   // 3. Arrastar: fica onde se largou (e continua lá depois de recarregar).
-  await drag(q, '#isleWorld .isledeco[data-kind=flores]', .3, .7);
+  await drag(q, '#isleWorld .isledeco[data-kind=flores]', .4, .6);
   d = await deco(q);
-  ok(Math.abs(d.items[0].x - .3) < .02 && Math.abs(d.items[0].y - .7) < .02, 'arrastar muda as flores de sítio ' + JSON.stringify([d.items[0].x, d.items[0].y]));
-  // 4. Sítio que não dá (o lago): fica avermelhada enquanto se arrasta e, ao largar, volta para trás.
-  await drag(q, '#isleWorld .isledeco[data-kind=flores]', .78, .56, true);
+  ok(Math.abs(d.items[0].x - .4) < .02 && Math.abs(d.items[0].y - .6) < .02, 'arrastar muda as flores de sítio ' + JSON.stringify([d.items[0].x, d.items[0].y]));
+  // 4. Sítio que não dá (a clareira da nuvem): fica avermelhada enquanto se arrasta e, ao largar, volta para trás.
+  await drag(q, '#isleWorld .isledeco[data-kind=flores]', .56, .5, true);
   ok(await q.evaluate(() => document.querySelector('#isleWorld .isledeco[data-kind=flores]').classList.contains('bad') && /sepia|hue-rotate/.test(getComputedStyle(document.querySelector('#isleWorld .isledeco[data-kind=flores] img')).filter)),
-    'por cima do lago fica avermelhada');
+    'por cima da clareira da nuvem fica avermelhada');
   await q.mouse.up(); await q.waitForTimeout(400);
   d = await deco(q);
-  ok(Math.abs(d.items[0].x - .3) < .02 && Math.abs(d.items[0].y - .7) < .02 && /relva/.test(await q.locator('#toast').innerText()), 'largada no lago, volta para trás e explica porquê');
+  ok(Math.abs(d.items[0].x - .4) < .02 && Math.abs(d.items[0].y - .6) < .02 && /relva/.test(await q.locator('#toast').innerText()), 'largada na clareira, volta para trás e explica porquê');
   // 5. O menu: virar, maior, cor; guardar na caixa.
   await tapNode(q, '#isleWorld .isledeco[data-kind=flores]');
   ok(await q.locator('.decomenu').count() === 1 && /Flores/.test(await q.locator('.decomenu').innerText()) && await q.locator('.decomenu .dmtint').count() === 4, 'tocar nas flores abre o menu (virar, tamanho, 4 cores, guardar)');
@@ -119,17 +128,19 @@ module.exports = async ({ browser, base }) => {
   await tapNode(q, '#isleWorld .isledeco[data-kind=flores]');
   await q.locator('.decomenu .dmbtn', { hasText: 'Guardar na caixa' }).click(); await q.waitForTimeout(300);
   ok(!(await deco(q)).items.length && !(await q.locator('#isleWorld .isledeco').count()), '«Guardar na caixa» tira-a da ilha');
-  // 6. Mudar uma planta da horta de sítio: muda, mas não se guarda na caixa; «Voltar ao sítio».
-  await drag(q, '#isleWorld .islething[data-k=cenoura]', .6, .72);
+  // 6. Mudar uma planta da horta de sítio: muda, mas não se guarda na caixa; «Voltar ao sítio». (A horta fica à esquerda: traz-se primeiro.)
+  await bring(q, '#isleWorld .islething[data-k=cenoura]', 120, 300, [300, 300]);
+  await drag(q, '#isleWorld .islething[data-k=cenoura]', .35, .45);
   d = await deco(q);
-  ok(d.moved.cenoura && Math.abs(d.moved.cenoura[0] - .6) < .02, 'a cenoura muda de sítio ' + JSON.stringify(d.moved));
+  ok(d.moved.cenoura && Math.abs(d.moved.cenoura[0] - .35) < .02, 'a cenoura muda de sítio ' + JSON.stringify(d.moved));
   await tapNode(q, '#isleWorld .islething[data-k=cenoura]');
   const menu = await q.locator('.decomenu').innerText();
   ok(/Cenoura/.test(menu) && /Voltar ao sítio/.test(menu) && !/Guardar na caixa/.test(menu) && !(await q.locator('.wpop:not(.decomenu)').count()), 'o menu da cenoura não a deixa sair da ilha (só voltar ao sítio), e não abre o balão');
   await q.locator('.decomenu .dmbtn', { hasText: 'Voltar ao sítio' }).click(); await q.waitForTimeout(300);
   ok(!(await deco(q)).moved.cenoura, '«Voltar ao sítio» põe a cenoura em casa');
   // Também o peixe muda, mas só dentro do lago.
-  await drag(q, '#isleWorld .islething[data-k=peixe]', .3, .7);
+  await bring(q, '#isleWorld .islething[data-k=peixe]', 300, 330, [60, 300]);
+  await drag(q, '#isleWorld .islething[data-k=peixe]', .55, .72);
   ok(!(await deco(q)).moved.peixe, 'o peixe não sai do lago');
   // 7. O nome da ilha (no máximo 24 letras): o letreiro muda logo.
   await q.locator('.dtinput').fill('Ilha dos Sorrisos do Tomás e da Mãe');
@@ -139,8 +150,9 @@ module.exports = async ({ browser, base }) => {
   ok((await look(q)).sign === 'A ilha de Maria Flor', 'o letreiro diz «A ilha de Maria Flor»');
   // 8. Guardar e recarregar: tudo no sítio.
   await q.locator('.dtile[data-kind=coelhinho]').click(); await q.waitForTimeout(300);
-  await drag(q, '#isleWorld .isledeco[data-kind=coelhinho]', .25, .66);
-  await drag(q, '#isleWorld .islething[data-k=banana]', .14, .6);
+  await drag(q, '#isleWorld .isledeco[data-kind=coelhinho]', .42, .6);
+  await bring(q, '#isleWorld .islething[data-k=courgette]', 150, 250, [240, 110]);
+  await drag(q, '#isleWorld .islething[data-k=courgette]', .35, .45);
   await q.locator('.dtdone').click(); await q.waitForTimeout(900);
   v = await look(q);
   ok(!v.on && !v.tray && !v.dock && v.tabs === 'visible' && /teu toque/.test(v.pop), '«Feito» sai (volta a gaveta) e a nuvem diz que ficou com o teu toque');
@@ -149,10 +161,10 @@ module.exports = async ({ browser, base }) => {
   const after = await deco(q);
   const node = await q.evaluate(() => { const n = document.querySelector('#isleWorld .isledeco[data-kind=coelhinho]'), b = document.querySelector('#isleWorld .islebox').getBoundingClientRect(), r = n && n.getBoundingClientRect();
     return r ? [(r.left + r.width / 2 - b.left) / b.width, (r.bottom - b.top) / b.height] : null; });
-  ok(JSON.stringify(after) === JSON.stringify(before) && node && Math.abs(node[0] - .25) < .02 && Math.abs(node[1] - .66) < .03 && (await look(q)).sign === 'A ilha de Maria Flor',
-    'depois de recarregar: o coelhinho, a banana e o nome continuam (no diário, por bebé) ' + JSON.stringify(node));
-  ok(after.moved.banana && await q.evaluate(() => { const n = document.querySelector('#isleWorld .islething[data-k=banana]'), b = document.querySelector('#isleWorld .islebox').getBoundingClientRect(), r = n.getBoundingClientRect(); return Math.abs((r.left + r.width / 2 - b.left) / b.width - .14) < .02; }),
-    'a banana fica onde a mãe a pôs');
+  ok(JSON.stringify(after) === JSON.stringify(before) && node && Math.abs(node[0] - .42) < .02 && Math.abs(node[1] - .6) < .03 && (await look(q)).sign === 'A ilha de Maria Flor',
+    'depois de recarregar: o coelhinho, a curgete e o nome continuam (no diário, por bebé) ' + JSON.stringify(node));
+  ok(after.moved.courgette && await q.evaluate(() => { const n = document.querySelector('#isleWorld .islething[data-k=courgette]'), b = document.querySelector('#isleWorld .islebox').getBoundingClientRect(), r = n.getBoundingClientRect(); return Math.abs((r.left + r.width / 2 - b.left) / b.width - .35) < .02; }),
+    'a curgete fica onde a mãe a pôs ' + JSON.stringify(after.moved));
   // No «Hoje» normal os enfeites não se tocam e tocar numa coisa da horta continua a abrir o balão.
   await q.locator('#isleWorld .islething[data-k=cenoura]').dispatchEvent('click'); await q.waitForTimeout(400);
   ok(/Cenoura/.test((await look(q)).pop) && await q.evaluate(() => getComputedStyle(document.querySelector('#isleWorld .isledeco')).pointerEvents === 'none'), 'fora do modo decorar, tocar numa planta abre o balão; os enfeites não se tocam');
@@ -175,7 +187,8 @@ module.exports = async ({ browser, base }) => {
   d = await deco(q);
   const bird = d.items.find(x => x.kind === 'passarinho'), ball = d.items.find(x => x.kind === 'balao');
   ok(bird && I.PERCH.concat(I.perches('passarinho', [])).some(p => Math.hypot(p[0] - bird.x, p[1] - bird.y) < .2) && ball && I.sky(ball.x, ball.y), 'o passarinho pousa num ramo e o balão fica no céu ' + JSON.stringify([bird, ball]));
-  await drag(q, '#isleWorld .isledeco[data-kind=passarinho]', .3, .7);
+  await bring(q, '#isleWorld .isledeco[data-kind=passarinho]', 195, 200, [80, 420]);
+  await drag(q, '#isleWorld .isledeco[data-kind=passarinho]', .62, .3);
   ok(JSON.stringify((await deco(q)).items.find(x => x.kind === 'passarinho')) === JSON.stringify(bird), 'o passarinho não fica no chão');
   ok(!q.errs.length, 'passarinho: sem erros ' + q.errs.join(' | '));
   await q.context().close();
@@ -191,7 +204,7 @@ module.exports = async ({ browser, base }) => {
   ok(!(await q.locator('.decopill.new').count()), 'depois de abrir a caixa, a pinta sai');
   await q.context().close();
 
-  // 12. Ver de perto: dois dedos aproximam (até 2,6×), a ilha arrasta-se sem sair dos limites e volta com mola, dois toques aproximam/afastam.
+  // 12. Ver de perto: dois dedos aproximam (até 1,6×), o mapa arrasta-se sem sair dos limites e volta com mola, dois toques aproximam/afastam.
   q = await open(browser, base, { st: st(MEIO), init: at(11) });
   const pinch = (q, from, to, at = [.3, .5]) => q.evaluate(async ([from, to, at]) => {
     const box = document.getElementById('isleWorld'), ib = box.querySelector('.islebox').getBoundingClientRect(), cx = ib.left + ib.width * at[0], cy = ib.top + ib.height * at[1];
@@ -202,23 +215,29 @@ module.exports = async ({ browser, base }) => {
     await new Promise(r => setTimeout(r, 1200)); return [mid, +box.dataset.zoom];
   }, [from, to, at]);
   let z = await pinch(q, 20, 140);
-  ok(z[0] > 2.6 && z[1] === 2.6, `dois dedos: aproxima, estica um pouco além do máximo e volta a 2,6× (${z})`);
-  const bound = () => q.evaluate(() => { const zw = document.querySelector('#isleWorld .wzoom'), s = zw.offsetWidth, m = new DOMMatrix(getComputedStyle(zw).transform), z = m.a;
-    return { z, x: m.e, y: m.f, ok: m.e <= .5 && m.e >= s * (1 - z) - .5 && m.f <= .5 && m.f >= s * (1 - z) - .5 }; });
-  ok((await bound()).ok, 'a ilha ampliada fica dentro dos limites ' + JSON.stringify(await bound()));
+  ok(z[0] > 1.6 && z[1] === 1.6, `dois dedos: aproxima, estica um pouco além do máximo e volta a 1,6× (${z})`);
+  // Limites: o mapa cobre sempre o ecrã (pode ficar de fora só uma tira de 2% das nuvens da borda).
+  const bound = () => q.evaluate(() => { const b = document.querySelector('#isleWorld .islebox').getBoundingClientRect();
+    return { left: Math.round(b.left), ok: b.left <= .5 && b.right >= innerWidth - .5 && b.top <= .5 && b.bottom >= innerHeight - .5, m: b.width * .02 }; });
+  ok((await bound()).ok, 'o mapa ampliado fica dentro dos limites ' + JSON.stringify(await bound()));
   // Arrastar muito para a direita: estica e volta ao limite.
-  await q.mouse.move(60, 400); await q.mouse.down(); for (let i = 1; i <= 8; i++) await q.mouse.move(60 + i * 60, 400); await q.waitForTimeout(100);
+  const sweep = async up => { await q.mouse.move(40, 400); await q.mouse.down(); for (let i = 1; i <= 8; i++) { await q.mouse.move(40 + i * 40, 400); await q.waitForTimeout(16); } await q.waitForTimeout(150); if (up) { await q.mouse.up(); await q.waitForTimeout(900); } };
+  for (let i = 0; i < 4; i++) await sweep(true); // até à borda esquerda do mapa
+  await sweep(false);
   const pulled = await bound(); await q.mouse.up(); await q.waitForTimeout(1200);
   const back = await bound();
-  ok(pulled.x > 1 && back.ok && Math.abs(back.x) < .6, `arrastar passa o limite (estica, x=${pulled.x.toFixed(0)}) e ao largar volta (x=${back.x.toFixed(1)})`);
+  ok(pulled.left > back.left + 4 && back.ok && Math.abs(back.left + back.m) < 3, `arrastar passa o limite (estica, x=${pulled.left}) e ao largar volta (x=${back.left})`);
   // Com zoom, tocar numa planta continua a abrir o balão.
   await q.locator('#isleWorld .islething[data-k=cenoura]').dispatchEvent('click'); await q.waitForTimeout(400);
   ok(/Cenoura/.test((await look(q)).pop), 'com zoom, tocar numa planta abre o balão');
   z = await pinch(q, 140, 10);
-  ok(z[1] === 1, `dois dedos a juntar voltam ao tamanho normal, sem passar abaixo de 1× (${z})`);
+  ok(z[1] < 1 && z[1] >= .8 && (await bound()).ok, `dois dedos a juntar afastam até ao mínimo, com o mapa ainda a cobrir o ecrã (${z})`);
   const dbl = async (x, y) => { await q.mouse.click(x, y); await q.waitForTimeout(80); await q.mouse.click(x, y); await q.waitForTimeout(1200); return (await look(q)).zoom; };
-  const sky = await pt(q, .5, -.2);
-  ok(await dbl(sky[0], sky[1]) > 2 && await dbl(sky[0], sky[1]) === 1, 'dois toques aproximam e outros dois afastam');
+  // Um sítio vazio do mapa à vista (sem plantas, lugares nem a nuvem por baixo).
+  const empty = q => q.evaluate(() => { for (let y = 220; y < 480; y += 20) for (let x = 60; x < innerWidth - 60; x += 20) { const e = document.elementFromPoint(x, y);
+    if (e && e.matches('#isleWorld, #isleWorld .world, #isleWorld .wstage, #isleWorld .wzoom, #isleWorld .islebox, #isleWorld .isleimg')) return [x, y]; } return [innerWidth - 40, 300]; });
+  const d1 = await dbl(...await empty(q)), d2 = await dbl(...await empty(q));
+  ok(d1 > 1.5 && d2 === 1, 'dois toques aproximam e outros dois afastam');
   // Sem deslizar a página, com zoom.
   await pinch(q, 20, 100); v = await look(q);
   ok(v.tall <= 0 && v.wide <= 0, 'com zoom a página não desliza');
@@ -233,9 +252,9 @@ module.exports = async ({ browser, base }) => {
     ok(v.tall <= 0 && v.wide <= 0 && pill, `${w}×${h}, ${lang}: o «Hoje» com o botão «Decorar» cabe sem deslizar`);
     await q.locator('.decopill').click(); await q.waitForTimeout(700);
     v = await look(q);
-    const fit = await q.evaluate(() => { const t = document.querySelector('.decotray').getBoundingClientRect(), b = document.querySelector('#isleWorld .islebox').getBoundingClientRect(), nv = document.querySelector('#isleWorld .islenv').getBoundingClientRect();
-      return t.top >= 0 && t.bottom <= innerHeight + 1 && nv.bottom < t.top && b.left > -40 && b.right < innerWidth + 40 && !/undefined|NaN/.test(document.querySelector('.decotray').innerText); });
-    ok(v.on && v.tall <= 0 && v.wide <= 0 && fit, `${w}×${h}, ${lang}: a decorar, a caixa cabe, a nuvem e a ilha ficam à vista`);
+    const fit = await q.evaluate(() => { const t = document.querySelector('.decotray').getBoundingClientRect(), nv = document.querySelector('#isleWorld .islenv').getBoundingClientRect();
+      return t.top >= 0 && t.bottom <= innerHeight + 1 && nv.top >= 0 && nv.bottom < t.top && nv.left >= 0 && nv.right <= innerWidth && !/undefined|NaN/.test(document.querySelector('.decotray').innerText); });
+    ok(v.on && v.tall <= 0 && v.wide <= 0 && fit, `${w}×${h}, ${lang}: a decorar, a caixa cabe e a nuvem fica à vista`);
     ok(!q.errs.length, `${w}×${h}, ${lang}: sem erros ` + q.errs.join(' | '));
     await q.context().close();
   }
@@ -248,9 +267,9 @@ module.exports = async ({ browser, base }) => {
   await q.locator('.dtile[data-kind=flores]').click(); await q.waitForTimeout(100);
   ok(await q.evaluate(() => document.getElementById('isleWorld').getAnimations({ subtree: true }).length === 0), '«reduzir movimento»: o enfeite aparece sem saltinho e nada mexe');
   await q.locator('.dtdone').click(); await q.waitForTimeout(100);
-  const sky2 = await pt(q, .5, -.2);
-  await q.mouse.click(sky2[0], sky2[1]); await q.waitForTimeout(60); await q.mouse.click(sky2[0], sky2[1]); await q.waitForTimeout(60);
-  ok((await look(q)).zoom > 2, '«reduzir movimento»: dois toques aproximam logo, sem mola');
+  const free2 = await empty(q);
+  await q.mouse.click(free2[0], free2[1]); await q.waitForTimeout(60); await q.mouse.click(free2[0], free2[1]); await q.waitForTimeout(60);
+  ok((await look(q)).zoom > 1.5, '«reduzir movimento»: dois toques aproximam logo, sem mola');
   ok(!q.errs.length, 'parado: sem erros ' + q.errs.join(' | '));
   await q.context().close();
 

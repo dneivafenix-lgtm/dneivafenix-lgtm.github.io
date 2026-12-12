@@ -1258,3 +1258,25 @@ Object.assign(window.DiaryI18n.fr, { zoneBack: 'Île', hortaTitle: 'Le potager',
   hortaAll: 'Tous les aliments', hortaMore: 'Plus d’options', hortaSeedName: g => `${g} (graine)`, hortaOther: '+ Autre groupe', hortaGo: 'Aller au potager',
   hortaSeedLong: 'Encore une graine : elle pousse sur l’île avec le premier aliment de ce groupe.', hortaBasket: s => `Dans le panier : ${s}`,
   hortaSave: (n, meal) => `Enregistrer au ${meal.toLowerCase()}` + (n ? ` (${n})` : ''), casaTitle: 'La maisonnette', casaPages: 'Voir toutes les pages', casaShelf: 'Vos journées' });
+
+// O mundo grande: as placas de madeira das tabuletas do mapa e o monte (desabafar, com a pedra atirada ao lago, que não se guarda).
+Object.assign(window.DiaryI18n.pt, { signs: { horta: ['Horta', 'adicionar alimentos'], casa: ['Casinha', 'memórias e diário'], monte: ['Monte', 'desabafar'] },
+  monteTitle: 'O monte', monteLead: 'Senta-te aqui um bocadinho. Podes escrever o que te pesa e deixá-lo ir.', monteTalk: 'Falar com a nuvem',
+  stoneTitle: 'Atirar uma pedra ao lago', stonePlaceholder: 'Escreve o que te pesa…', stoneGo: 'Deixar ir', stoneFine: 'Não fica guardado em lado nenhum.',
+  stoneGone: 'Foi-se. O lago fica com ela.', stoneHelp: 'Isso é mesmo pesado e não tens de o carregar sozinha. Liga já a alguém que te possa ajudar.',
+  helpSns: 'Ligar SNS 24', help112: 'Ligar 112' });
+Object.assign(window.DiaryI18n.en, { signs: { horta: ['Garden', 'add foods'], casa: ['Little house', 'memories and diary'], monte: ['Hill', 'let it out'] },
+  monteTitle: 'The hill', monteLead: 'Sit here for a little while. You can write what weighs on you and let it go.', monteTalk: 'Talk to the cloud',
+  stoneTitle: 'Throw a stone into the lake', stonePlaceholder: 'Write what weighs on you…', stoneGo: 'Let it go', stoneFine: 'It isn’t saved anywhere.',
+  stoneGone: 'Gone. The lake keeps it.', stoneHelp: 'That sounds really heavy, and you don’t have to carry it alone. Please call someone who can help right now.',
+  helpSns: 'Call SNS 24 (Portugal)', help112: 'Call 112' });
+Object.assign(window.DiaryI18n.es, { signs: { horta: ['Huerto', 'añadir alimentos'], casa: ['Casita', 'recuerdos y diario'], monte: ['Colina', 'desahogarse'] },
+  monteTitle: 'La colina', monteLead: 'Siéntate aquí un ratito. Puedes escribir lo que te pesa y dejarlo ir.', monteTalk: 'Hablar con la nube',
+  stoneTitle: 'Tirar una piedra al lago', stonePlaceholder: 'Escribe lo que te pesa…', stoneGo: 'Dejar ir', stoneFine: 'No se guarda en ningún sitio.',
+  stoneGone: 'Se fue. El lago se la queda.', stoneHelp: 'Eso es muy pesado y no tienes que cargarlo sola. Llama ahora a alguien que pueda ayudarte.',
+  helpSns: 'Llamar al SNS 24 (Portugal)', help112: 'Llamar al 112' });
+Object.assign(window.DiaryI18n.fr, { signs: { horta: ['Potager', 'ajouter des aliments'], casa: ['Maisonnette', 'souvenirs et journal'], monte: ['Colline', 'se confier'] },
+  monteTitle: 'La colline', monteLead: 'Asseyez-vous ici un moment. Vous pouvez écrire ce qui vous pèse et le laisser partir.', monteTalk: 'Parler au nuage',
+  stoneTitle: 'Jeter une pierre dans le lac', stonePlaceholder: 'Écrivez ce qui vous pèse…', stoneGo: 'Laisser partir', stoneFine: 'Rien n’est enregistré nulle part.',
+  stoneGone: 'C’est parti. Le lac la garde.', stoneHelp: 'Cela semble vraiment lourd, et vous n’avez pas à le porter seule. Appelez tout de suite quelqu’un qui peut vous aider.',
+  helpSns: 'Appeler le SNS 24 (Portugal)', help112: 'Appeler le 112' });

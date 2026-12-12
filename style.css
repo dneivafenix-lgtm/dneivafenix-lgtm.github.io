@@ -937,7 +937,7 @@ dialog .card.links{border:0;padding:0}
 
 /* ---------- A ilha da nuvem ---------- */
 /* Em «Mais», a linha da ilha (abre a folha). */
-.islelink .islerowimg{width:44px;height:auto;flex:none}
+.islelink .islerowimg{width:44px;height:44px;border-radius:12px;object-fit:cover;flex:none}
 /* A folha: o céu por trás, a ilha ao centro e a horta em cima da relva. */
 .isle{position:relative;width:100%;aspect-ratio:1/1;max-width:440px;margin:4px auto 0;border-radius:24px;overflow:hidden;
   background:linear-gradient(to bottom,var(--veil),var(--veil-soft)),var(--sky) 50% 20%/cover no-repeat,var(--card)}
@@ -950,8 +950,9 @@ dialog .card.links{border:0;padding:0}
 .islesun{position:absolute;height:auto;filter:drop-shadow(0 3px 6px rgba(70,51,43,.12))}
 .islesky,.islething,.islenv{position:absolute;display:block;padding:0;border:0;background:none;-webkit-tap-highlight-color:transparent;transform-origin:50% 100%}
 .islesky img,.islething img{width:100%;height:auto;pointer-events:none;filter:drop-shadow(0 3px 3px rgba(70,51,43,.18))}
-.islebox{position:absolute;left:2%;right:2%;bottom:5%;aspect-ratio:1200/807}
-.isleimg{width:100%;height:auto;filter:drop-shadow(0 14px 18px rgba(70,51,43,.16))}
+/* O mapa (quadrado) enche a cena; as estrelas e o sol ficam por cima dele, nas nuvens da borda. */
+.islebox{position:absolute;inset:0}
+.isleimg{width:100%;height:100%;object-fit:cover;filter:var(--zdim)}
 .islenv{aspect-ratio:663/629}
 .islenv .nvchar{filter:drop-shadow(0 6px 8px rgba(70,51,43,.14))}
 .isle .on img,.isle .islenv.on .nvchar{filter:drop-shadow(0 0 6px rgba(255,236,190,.95)) drop-shadow(0 3px 3px rgba(70,51,43,.18))}
@@ -962,9 +963,9 @@ dialog .card.links{border:0;padding:0}
 .islelayer{position:absolute;inset:0;pointer-events:none}
 .islelayer button{pointer-events:auto}
 .islenear,.islefar{will-change:transform}
-.islebox{will-change:transform;animation:islebob 8s ease-in-out infinite;transform-origin:50% 60%}
-@keyframes islebob{0%,100%{transform:translateY(0) rotate(-.5deg)}50%{transform:translateY(-6px) rotate(.5deg)}}
-.isleshade{position:absolute;left:20%;width:60%;bottom:1.2%;height:5%;border-radius:50%;background:radial-gradient(closest-side,rgba(70,51,43,.22),transparent);animation:isleshade 8s ease-in-out infinite}
+.islenear{z-index:1}.islefar{z-index:2}
+.islebox{will-change:transform}
+.isleshade{display:none;position:absolute;left:20%;width:60%;bottom:1.2%;height:5%;border-radius:50%;background:radial-gradient(closest-side,rgba(70,51,43,.22),transparent);animation:isleshade 8s ease-in-out infinite}
 @keyframes isleshade{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.88);opacity:.65}}
 .night .isleshade{background:radial-gradient(closest-side,rgba(10,10,30,.3),transparent)}
 /* Nuvens de fundo a passar devagar (formas suaves, sem imagens nem filtros). */
@@ -1034,12 +1035,13 @@ body.onworld .top{background:transparent;border-bottom-color:transparent;-webkit
 body.onworld main{padding-top:4px}
 body.worldnight .brand{border-radius:14px;background:var(--glass);box-shadow:0 0 0 6px var(--glass)}
 main.enter>.world,main.enter>.wdock{animation:none}
-.world{position:fixed;inset:0;z-index:0;overflow:hidden;touch-action:none;-webkit-tap-highlight-color:transparent;
-  background:linear-gradient(to bottom,var(--veil),var(--veil-soft) 78%),var(--sky) 50% 18%/cover no-repeat,var(--bg)}
-.world.night{background:linear-gradient(to bottom,rgba(52,56,92,.84),rgba(92,86,120,.56) 62%,var(--veil-soft)),var(--sky) 50% 18%/cover no-repeat,#3b3550}
+.world{position:fixed;inset:0;z-index:0;overflow:hidden;touch-action:none;-webkit-tap-highlight-color:transparent;background:var(--bg)}
+.world.night{background:#3b3550}
 .world .isledeep{z-index:0}
-.wstage{position:absolute;z-index:1;transform-origin:0 0;pointer-events:none;will-change:transform;transition:transform .5s cubic-bezier(.22,1.16,.36,1)}
-.world .isle{width:100%;height:100%;max-width:none;margin:0;aspect-ratio:auto;border-radius:0;background:none;overflow:visible}
+.wstage{position:absolute;z-index:1;transform-origin:0 0;pointer-events:none;will-change:transform}
+/* Parada a câmara numa zona (o monte é o próprio mapa, mais perto), o mapa volta a ser desenhado nítido à escala nova. */
+.world.zset .wstage{will-change:auto}
+.world .isle{position:absolute;inset:0;width:100%;height:100%;max-width:none;margin:0;aspect-ratio:auto;border-radius:0;background:none;overflow:visible}
 .world.paused *{animation-play-state:paused!important}
 /* As coisas pequenas da ilha (plantas, estrela cadente…) tocam-se numa área de pelo menos 40 px, sem mudar o desenho. */
 .world .islething::before,.world .islesky::before{content:'';position:absolute;left:50%;top:50%;width:max(100%,40px);height:max(100%,40px);transform:translate(-50%,-50%)}
@@ -1064,7 +1066,6 @@ main.enter>.world,main.enter>.wdock{animation:none}
   transition:transform .5s cubic-bezier(.22,1.16,.36,1)}
 .wsheet.drag,.wsheet.instant,.wstage.drag,.wstage.instant{transition:none}
 .whandle{flex:none;display:grid;place-items:center;height:30px;margin:0 -14px -10px;padding:0;border:0;background:none;border-radius:26px 26px 0 0;cursor:grab;-webkit-tap-highlight-color:transparent}
-.whandle i{display:block;width:42px;height:5px;border-radius:999px;background:var(--edge)}
 .wsheet .whead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
 .whead .gchips span{background:var(--bg)}
 .whead .gchips .new{background:var(--tint)}
@@ -1159,8 +1160,6 @@ body.decorating #tabs{visibility:hidden}
 @media (max-height:700px){.dtile{min-height:50px}.dtimg{height:30px}.decotray{gap:8px;padding-top:10px}}
 @media (prefers-reduced-motion:reduce){body.decorating .wdock,body.decorating .wtop{transition:none}.dtile:active{transform:none}}
 /* ===== Zonas da ilha (protótipo): a horta (escolher os alimentos) e a casinha (o diário). Só transform e opacity. ===== */
-.islebed{position:absolute;display:block;padding:0;border:0;border-radius:28%;background:none;-webkit-tap-highlight-color:transparent}
-.world.decorating .islebed{pointer-events:none}
 .world.zoning .islebox{animation:none}
 .world.zoning .isle button{pointer-events:none}
 body.zoning .wdock,body.zoning .wtop{opacity:0;pointer-events:none;transition:opacity .2s ease}
@@ -1261,3 +1260,97 @@ textarea.jlines.casaarea{min-height:calc(var(--rule) * 3)}
 /* Na casinha, o aviso aparece em cima (nunca por cima dos botões do caderno). */
 body[data-zone=casa] #toast{top:calc(var(--zt,56px) + 56px);bottom:auto}
 @media (prefers-reduced-motion:reduce){.casa *,.hortascroll *,.zonetray *{animation:none!important}.zplant:active,.ztile:active{transform:none}body.zoning .wdock,body.zoning .wtop{transition:none}}
+/* ===== Imersão total: o «Hoje» é o mapa da ilha a encher o ecrã, sem moldura. ===== */
+.vh{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+body.onworld header.top{display:none}
+body.onworld main{padding-top:0}
+/* Por cima do mapa, a flutuar: o nome e a idade do bebé (à esquerda) e o «Decorar» redondo (à direita). */
+body.onworld .wtop{position:fixed;z-index:5;top:calc(env(safe-area-inset-top,0px) + 10px);left:12px;right:12px;max-width:640px;margin:0 auto;
+  flex-direction:row;align-items:flex-start;justify-content:space-between;gap:10px}
+.wtop .hello.wpill{display:flex;align-items:center;min-height:40px;max-width:calc(100% - 56px);padding:0 15px;border-radius:999px}
+.wtop .wpill .muted{margin:0;font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wtop .wpill .babypick{margin:0;min-height:40px;padding:0;border:0;background:none;font-size:14px;font-weight:600;color:var(--ink);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wtop .decopill{width:44px;height:44px;min-height:44px;padding:0;justify-content:center;font-size:19px;line-height:1}
+/* Os separadores em vidro, a flutuar. */
+body.onworld .tabs{left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px);max-width:560px;margin:0 auto;padding:4px 6px;border:1px solid color-mix(in srgb,var(--card) 60%,transparent);
+  border-radius:24px;background:color-mix(in srgb,var(--card) 58%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);
+  box-shadow:0 14px 34px -18px rgba(70,51,43,.55)}
+body.onworld .tabs button{min-height:48px}
+/* Ecrãs estreitos (iPhone SE): menos margem e letra um pouco menor, para os nomes não se colarem. */
+@media (max-width:374px){body.onworld .tabs{left:6px;right:6px;padding:4px 2px}body.onworld .tabs button{font-size:10.5px;letter-spacing:-.015em}}
+/* A gaveta fechada: só a pega, com as quatro refeições (cheia = já tem registo; com anel = está na hora). */
+.whandle{flex:none;display:grid;justify-items:center;align-content:start;gap:7px;height:auto;margin:0 -14px -4px;padding:8px 0 10px}
+.whandle .wgrip{display:block;width:42px;height:5px;border-radius:999px;background:var(--edge)}
+.wdots{display:flex;gap:9px}
+.wdot{display:block;width:9px;height:9px;border-radius:50%;background:var(--edge);opacity:.55}
+.wdot.on{background:var(--brand);opacity:1}
+.wdot.late{background:transparent;opacity:1;box-shadow:inset 0 0 0 2px #d63c2f}
+.wdock[data-state=min] .whead,.wdock[data-state=min] .wmeals{visibility:hidden}
+/* O «+» redondo (leva à horta): por cima da gaveta, à direita; sai quando a gaveta está toda aberta. */
+.wadd{position:absolute;right:14px;top:-66px;width:56px;height:56px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:var(--brand);color:var(--on-brand);
+  box-shadow:0 14px 26px -12px rgba(70,51,43,.6);-webkit-tap-highlight-color:transparent;transition:opacity .2s ease}
+.wadd:active{transform:scale(.94)}
+.wdock[data-state=max] .wadd{opacity:0;pointer-events:none}
+/* Os sítios do mapa (tocar abre a zona) e as placas de madeira por cima das tabuletas do desenho (sempre legíveis: nunca abaixo de 12 px). */
+.isleplace{position:absolute;z-index:45;display:block;padding:0;border:0;border-radius:30%;background:none;pointer-events:auto;-webkit-tap-highlight-color:transparent}
+.isign{position:absolute;z-index:420;display:block;padding:0;border:0;background:none;pointer-events:auto;transform-origin:50% 100%;
+  transform:translate(-50%,-100%) scale(max(1,var(--iz,1)));-webkit-tap-highlight-color:transparent}
+.isignb{position:relative;display:grid;justify-items:center;gap:0;padding:4px 11px 5px;border-radius:7px;white-space:nowrap;color:#4a2f1d;
+  background:repeating-linear-gradient(176deg,rgba(255,255,255,0) 0 5px,rgba(120,76,40,.08) 5px 6px),linear-gradient(#e7c79c,#d4ac7c);
+  box-shadow:inset 0 0 0 1.5px rgba(110,70,38,.45),0 5px 10px -5px rgba(70,40,20,.55)}
+.isignb::before,.isignb::after{content:'';position:absolute;top:50%;width:3px;height:3px;margin-top:-1.5px;border-radius:50%;background:rgba(90,56,30,.55)}
+.isignb::before{left:4px}.isignb::after{right:4px}
+.isignb b{font-family:var(--title);font-weight:400;font-size:16px;line-height:1.15}
+.isignb span{font-size:12px;font-weight:600;line-height:1.2;opacity:.9}
+/* Placa encostada à borda do ecrã (o sítio fica para lá): a setinha aponta para ele. */
+.isign.edgeL .isignb::before,.isign.edgeR .isignb::after{content:'‹';width:auto;height:auto;margin:0;border-radius:0;background:none;font:400 18px/1 var(--title);color:#6e4626;transform:translateY(-55%)}
+.isign.edgeL .isignb::before{left:2px}
+.isign.edgeR .isignb::after{content:'›';right:2px}
+.isign:active .isignb{transform:scale(.96)}
+.world.decorating .isign,.world.decorating .isleplace{pointer-events:none}
+.world.decorating .isign{opacity:.5}
+body.zoning .isign{opacity:0;transition:opacity .2s ease}
+/* A frase do dia: um balão pequeno por cima da nuvem, uma vez por dia; desvanece-se. */
+.wsay{position:absolute;z-index:430;margin:0;width:max-content;max-width:210px;padding:8px 12px 9px;border-radius:16px;transform-origin:50% 100%;
+  transform:translate(-50%,-100%) scale(max(1,var(--iz,1)));background:var(--card);color:var(--body);font-size:14px;line-height:1.3;
+  box-shadow:0 12px 26px -14px rgba(70,51,43,.5),0 0 0 1px var(--line);pointer-events:none;animation:wsayin .45s var(--ease-out) both;transition:opacity .7s ease}
+.wsay::after{content:'';position:absolute;left:50%;bottom:-6px;width:12px;height:12px;margin-left:-6px;background:var(--card);transform:rotate(45deg);box-shadow:1px 1px 0 var(--line)}
+.wsay.out{opacity:0}
+@keyframes wsayin{from{opacity:0}to{opacity:1}}
+/* À noite, o mapa escurece (por baixo das placas e do balão); as estrelas brilham por cima. */
+.world.night .islebox::after{content:'';position:absolute;inset:0;z-index:400;background:linear-gradient(rgba(40,42,88,.46),rgba(58,48,92,.38));pointer-events:none}
+.world .islesnow{z-index:3}
+/* O monte (desabafar): fim de tarde, a nuvem calma lá em cima, peixes e a pedra no lago. */
+.nvchar[data-mood=calm] .nvbody{animation:nvfloat 7s ease-in-out infinite}
+.nvchar[data-mood=calm] .nvgest{transform:rotate(-5deg)}
+.montedusk{position:fixed;inset:0;z-index:3;pointer-events:none;background:linear-gradient(180deg,rgba(255,170,120,.26),rgba(196,124,170,.24) 52%,rgba(70,52,96,.36))}
+.montepanel{position:fixed;z-index:6;left:0;right:0;bottom:0;max-width:560px;max-height:62vh;margin:0 auto;display:flex;flex-direction:column;gap:10px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+  padding:14px 16px calc(14px + env(safe-area-inset-bottom));border-radius:26px 26px 0 0;background:color-mix(in srgb,var(--card) 95%,transparent);
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);box-shadow:0 -14px 34px -20px rgba(70,51,43,.42),0 0 0 1px var(--line)}
+.montelead{margin:0;font-family:var(--title);font-size:19px;line-height:1.3;color:var(--ink)}
+.montetalk{display:flex;flex-direction:column;gap:8px}
+.montetalk .btnrow{margin:0;display:flex;flex-wrap:wrap;gap:8px}
+.montetalk .btnrow>*{flex:1 1 auto;width:auto;min-height:44px;margin:0;padding:0 14px;font-size:15px;white-space:nowrap}
+.montetalk .montemic{flex-grow:2}
+.montetype[hidden]{display:none}
+.montebreath{align-self:flex-start;min-height:36px;font-size:14px}
+.montetype{display:flex;gap:8px}
+.montetype input{flex:1;min-width:0;min-height:44px;border:1px solid var(--edge);border-radius:14px;padding:0 12px;background:var(--bg);color:var(--ink);font-size:16px}
+.montetype .primary{flex:none;width:auto}
+.montestone{display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
+.stoneopen{align-self:stretch;min-height:44px;font-size:15px}
+.stonebox{display:flex;flex-direction:column;gap:6px}
+.stonebox[hidden]{display:none}
+.stonearea{min-height:64px;resize:none;background:var(--bg)}
+.stonerow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.stonerow .fine{margin:0;line-height:1.3}
+.stonego{flex:none;width:auto}
+.stoneout p{margin:0}
+.stoneout .btnrow{margin-top:8px}
+.stonefly{position:fixed;z-index:7;width:22px;height:22px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 35% 30%,#e2dde4,#aaa1b0 58%,#82798a);box-shadow:0 3px 6px rgba(40,30,50,.3)}
+.monteripple{position:absolute;z-index:60;border-radius:50%;border:2px solid rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(110,150,190,.35);pointer-events:none}
+.montefish{position:absolute;z-index:61;display:block;pointer-events:none;transform-origin:50% 100%}
+.montefish img{display:block;width:100%;height:auto}
+@media (max-height:700px){.montepanel{gap:8px;padding-top:10px}.montelead{font-size:17px}.stonearea{min-height:52px}}
+@media (prefers-reduced-motion:reduce){.wsay{animation:none}.wsay,.wadd,body.zoning .isign{transition:none}.wadd:active,.isign:active .isignb{transform:none}.nvchar[data-mood=calm] .nvbody{animation:none}}

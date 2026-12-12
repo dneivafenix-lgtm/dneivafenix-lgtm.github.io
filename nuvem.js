@@ -437,9 +437,15 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     horta: 'Vamos à horta! Toca numa planta e escolhemos juntas.',
     casa: 'Escreve tu, que eu vou anotando contigo no meu papelinho.'
   };
+  // O monte (desabafar): o convite da nuvem lá em cima e o que diz depois de a mãe atirar a pedra ao lago (o texto não se guarda).
+  PHRASES.monte = {
+    lead: 'Senta-te aqui comigo. Podes contar-me o que quiseres.',
+    pedra: ['Pronto, foi-se. O lago fica com ela, e tu ficas um bocadinho mais leve.', 'Lá vai ela. Obrigada por me deixares ficar aqui contigo.']
+  };
   // Frases novas ainda sem gravação (só balão, nunca a voz do telemóvel). Quando houver o .mp3 em audio/nuvem/, juntar ao CLIPS e tirar daqui.
   const TODO = { 'ilha-nova-1': PHRASES.ilha.nova[0], 'ilha-nova-2': PHRASES.ilha.nova[1], 'ilha-chuva': PHRASES.ilha.chuva, 'ilha-feito': PHRASES.ilha.feito,
-    'zona-horta': PHRASES.zona.horta, 'zona-casa': PHRASES.zona.casa };
+    'zona-horta': PHRASES.zona.horta, 'zona-casa': PHRASES.zona.casa,
+    'monte-1': PHRASES.monte.lead, 'monte-pedra-1': PHRASES.monte.pedra[0], 'monte-pedra-2': PHRASES.monte.pedra[1] };
 
   window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip, TODO };
 })();

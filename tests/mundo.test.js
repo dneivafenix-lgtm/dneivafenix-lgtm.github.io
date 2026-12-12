@@ -1,6 +1,7 @@
-// O mundo no «Hoje» (como o planeta do Tolan): a ilha em ecrã inteiro, com o céu por trás de tudo, o topo pequeno e a gaveta por cima.
-// Cabe sem deslizar; a gaveta tem três estados (só o «Adicionar», com as refeições, aberta); tocar numa coisa da ilha abre um balão;
-// uma só nuvem (a da ilha); o ciclo pára quando não está à vista; com «reduzir movimento» fica tudo parado.
+// O mundo no «Hoje» (como o planeta do Tolan): o mapa da ilha a encher o ecrã, sem moldura, com o nome do bebé e o «Decorar» a flutuar
+// e a gaveta por cima. Cabe sem deslizar; a gaveta tem três estados (só a pega com as 4 refeições, com o dia e as refeições, aberta);
+// tocar numa coisa da ilha abre um balão; uma só nuvem (a da ilha); o ciclo pára quando não está à vista; com «reduzir movimento» fica
+// tudo parado. A câmara, as placas e o monte: mundo-grande.test.js.
 const fs = require('fs');
 const path = require('path');
 const { ROOT, open, state, sheet, saved, ok } = require('./lib');
@@ -25,17 +26,18 @@ module.exports = async ({ browser, base }) => {
   const look = q => q.evaluate(() => {
     const W = document.getElementById('isleWorld'), sh = document.querySelector('.wsheet'), se = document.scrollingElement, tabs = document.getElementById('tabs').getBoundingClientRect();
     const r = x => x ? x.getBoundingClientRect() : null, sr = r(sh), nv = r(W && W.querySelector('.islenv')), top = r(document.querySelector('.wtop'));
-    const box = r(W && W.querySelector('.islebox')), vis = sr ? Math.max(0, tabs.top - sr.top) : 0;
+    const box = r(W && W.querySelector('.islebox')), vis = sr ? Math.max(0, tabs.top - sr.top) : 0, img = W && W.querySelector('.isleimg');
     const nuvens = [...document.querySelectorAll('.nvchar')].filter(e => e.getClientRects().length && !e.closest('dialog') && getComputedStyle(e.closest('.nvdock') || e).opacity !== '0').length;
     return { on: !!W && document.body.classList.contains('onworld') && document.body.classList.contains('isleline') && !!W.querySelector('.isle'),
       tall: se.scrollHeight - se.clientHeight, wide: document.documentElement.scrollWidth - innerWidth,
       fixed: !!W && getComputedStyle(W).position === 'fixed' && r(W).top <= 0 && r(W).height >= innerHeight - 1,
-      sky: !!W && /nuvens-(700|1400)\.webp/.test(getComputedStyle(W).backgroundImage),
+      sky: !!img && /mundo\/mundo-(2048|4096)\.webp/.test(img.src),
       state: (document.querySelector('.wdock') || {}).dataset ? document.querySelector('.wdock').dataset.state : '',
       expanded: (document.querySelector('.whandle') || { getAttribute: () => '' }).getAttribute('aria-expanded'),
       sheetTop: sr ? Math.round(tabs.top - vis) : 0, vis: Math.round(vis), sheetW: sr ? Math.round(sr.width) : 0, sheetX: sr ? Math.round(sr.left + sr.width / 2 - innerWidth / 2) : 0,
       nvBottom: nv ? Math.round(nv.bottom) : 0, nvTop: nv ? Math.round(nv.top) : 0, topBottom: top ? Math.round(top.bottom) : 0, isleW: box ? Math.round(box.width) : 0,
-      isleIn: !!box && box.left >= -2 && box.right <= innerWidth + 2,
+      isleIn: !!box && box.left <= 0 && box.top <= 0 && box.right >= innerWidth && box.bottom >= innerHeight && box.width >= innerWidth * 1.6,
+      head: !!document.querySelector('header.top') && getComputedStyle(document.querySelector('header.top')).display !== 'none',
       mealsInert: !!(document.querySelector('.wmeals') || {}).inert, moreInert: !!(document.querySelector('.wmore') || {}).inert,
       nuvens, talk: !!(W && W.querySelector('button.islenv[aria-label="Falar com a nuvem"]')), skynv: !!document.querySelector('.skynv'),
       dock: getComputedStyle(document.querySelector('.nvdock') || document.body).opacity, peek: !!(document.querySelector('.nvpeek') || {}).offsetParent,
@@ -43,7 +45,14 @@ module.exports = async ({ browser, base }) => {
   });
   // A hora do telemóvel (de dia a nuvem acorda; das 22h às 6h dorme e não salta), para os testes não dependerem da hora a que correm.
   const at = h => `(() => { const T = new Date(); T.setHours(${h}, 10, 0, 0); const T0 = T.getTime(), D0 = Date.now(), RD = Date; window.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [T0 + (RD.now() - D0)])); } static now() { return T0 + (RD.now() - D0); } }; })();`;
-  const tap = (q, sel) => q.locator(sel).first().dispatchEvent('click'); // a ilha flutua (nunca está «parada» para o Playwright)
+  const tap = (q, sel) => q.locator(sel).first().dispatchEvent('click'); // a ilha mexe-se (nunca está «parada» para o Playwright)
+  // Arrasta o mapa (devagar e parando antes de largar, sem balanço) até a coisa `sel` ficar perto do sítio (x, y) do ecrã.
+  const bring = async (q, sel, x = 195, y = 300) => {
+    const b = await q.locator(sel).first().boundingBox(), dx = x - (b.x + b.width / 2), dy = y - (b.y + b.height / 2);
+    await q.mouse.move(200, 330); await q.mouse.down();
+    for (let i = 1; i <= 12; i++) { await q.mouse.move(200 + dx * i / 12, 330 + dy * i / 12); await q.waitForTimeout(16); }
+    await q.waitForTimeout(150); await q.mouse.up(); await q.waitForTimeout(700);
+  };
   const drag = async (q, dy) => {
     const b = await q.locator('.whandle').boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
     await q.mouse.move(x, y); await q.mouse.down();
@@ -51,19 +60,21 @@ module.exports = async ({ browser, base }) => {
     await q.mouse.up(); await q.waitForTimeout(700);
   };
 
-  // 1. O mundo no iPhone 13: o céu enche o ecrã por trás de tudo, a ilha grande ao meio, a nuvem na clareira, acima da gaveta.
+  // 1. O mundo no iPhone 13: o mapa enche o ecrã (é maior do que ele), a nuvem na clareira, entre o topo e a gaveta.
   let q = await open(browser, base, { st: st(MEIO), init: at(11) });
   let v = await look(q);
-  ok(v.on && v.fixed && v.sky && v.tall <= 0 && v.wide <= 0, 'iPhone 13: o «Hoje» é o mundo da ilha em ecrã inteiro, com o céu de nuvens e sem deslizar ' + JSON.stringify(v));
-  ok(v.isleIn && v.isleW >= 300, `iPhone 13: a ilha grande ao meio, dentro do ecrã (${v.isleW} px)`);
+  ok(v.on && v.fixed && v.sky && v.tall <= 0 && v.wide <= 0 && !v.head, 'iPhone 13: o «Hoje» é o mapa da ilha em ecrã inteiro, sem cabeçalho e sem deslizar ' + JSON.stringify(v));
+  ok(v.isleIn, `iPhone 13: o mapa tapa o ecrã todo e é maior do que ele (${v.isleW} px)`);
   ok(v.nvTop >= v.topBottom - 2 && v.nvBottom < v.sheetTop - 4, `a nuvem mora na clareira, entre o topo e a gaveta (nuvem ${v.nvTop}–${v.nvBottom}, topo ${v.topBottom}, gaveta ${v.sheetTop})`);
   ok(v.nuvens === 1 && v.talk && !v.skynv && v.dock === '0' && !v.peek, 'uma só nuvem (a da ilha): a do topo não existe e a do canto espera ' + JSON.stringify({ n: v.nuvens, dock: v.dock }));
   ok(v.loop === 'on', 'o mundo está vivo (o ciclo da ilha corre)');
-  ok(await q.locator('.wtop .hello').innerText().then(x => /Tomás · \d+ meses|Tomás/.test(x)) && (await q.locator('.wtop .skysay').innerText()).length > 10, 'o topo: nome e idade do bebé e a frase do dia');
-  // A gaveta a meio: as quatro refeições e o «Adicionar»; «Para ti hoje» e os três botões estão escondidos (inert).
-  ok(v.state === 'mid' && v.expanded === 'false' && !v.mealsInert && v.moreInert, 'gaveta a meio: refeições à vista, o resto fechado ' + JSON.stringify({ s: v.state, e: v.expanded }));
-  ok(await q.evaluate(() => { const t = document.getElementById('tabs').getBoundingClientRect().top; return [...document.querySelectorAll('.mealtile')].every(m => m.getBoundingClientRect().bottom <= t + 1) && document.querySelectorAll('.mealtile').length === 4; }),
-    'as quatro refeições ficam por cima dos separadores');
+  ok(/Tomás · \d+ meses/.test(await q.locator('.wtop .wpill').innerText()) && !(await q.locator('.wtop .skysay').count()) && await q.locator('.wtop .decopill').count() === 1, 'o topo: só o nome e a idade do bebé e o «Decorar» redondo, a flutuar');
+  // A gaveta fechada: só a pega, com as quatro refeições em pontos; o resto está escondido (inert).
+  ok(v.state === 'min' && v.expanded === 'false' && v.mealsInert && v.moreInert && await q.locator('.whandle .wdot').count() === 4, 'gaveta fechada: a pega com 4 pontos, o resto fechado ' + JSON.stringify({ s: v.state, e: v.expanded }));
+  await q.locator('.whandle').click(); await q.waitForTimeout(700); await q.locator('.whandle').click(); await q.waitForTimeout(700);
+  v = await look(q);
+  ok(v.state === 'mid' && !v.mealsInert && await q.evaluate(() => { const t = document.getElementById('tabs').getBoundingClientRect().top; return [...document.querySelectorAll('.mealtile')].every(m => m.getBoundingClientRect().bottom <= t + 1) && document.querySelectorAll('.mealtile').length === 4; }),
+    'a meio: as quatro refeições ficam por cima dos separadores');
   // Tocar na pega abre a gaveta (com «Para ti hoje» e os três botões); outra vez fecha.
   await q.locator('.whandle').click(); await q.waitForTimeout(700);
   v = await look(q);
@@ -76,12 +87,11 @@ module.exports = async ({ browser, base }) => {
   ok((await look(q)).loop === 'on', 'fechada a folha, o mundo volta a mexer');
   await q.locator('.whandle').click(); await q.waitForTimeout(700);
   ok((await look(q)).state === 'mid', 'tocar outra vez na pega volta ao meio');
-  // Arrastar para baixo: só a pega e o «Adicionar»; a ilha cresce para o espaço livre e fica toda à vista.
+  // Arrastar para baixo: só a pega (o mapa não muda de tamanho: é o chão).
   const w0 = (await look(q)).isleW;
   await drag(q, 200);
   v = await look(q);
-  ok(v.state === 'min' && v.mealsInert && v.moreInert && v.isleW > w0, `arrastar para baixo: só a pega e o «Adicionar», e a ilha cresce (${w0} → ${v.isleW} px)`);
-  ok(await q.evaluate(() => { const b = document.querySelector('#isleWorld .islebox').getBoundingClientRect(); return b.bottom <= document.querySelector('.wsheet').getBoundingClientRect().top + 2; }), 'em baixo: a ilha fica toda à vista');
+  ok(v.state === 'min' && v.mealsInert && v.moreInert && v.isleW === w0, `arrastar para baixo: só a pega, e o mapa fica igual (${w0} → ${v.isleW} px)`);
   ok(await q.evaluate(() => document.querySelector('.wsheet').getAnimations().length === 0 && /transform/.test(getComputedStyle(document.querySelector('.wsheet')).transitionProperty)), 'a gaveta muda com uma mola em transform (sem outras propriedades)');
   // Arrastar para cima, devagar e até ao fim: abre.
   await drag(q, -320);
@@ -90,7 +100,7 @@ module.exports = async ({ browser, base }) => {
   await q.locator('.whandle').focus(); await q.keyboard.press('ArrowDown'); await q.waitForTimeout(400);
   ok((await look(q)).state === 'mid', 'teclado: seta para baixo fecha um degrau');
   await q.keyboard.press('ArrowDown'); await q.waitForTimeout(400);
-  ok((await look(q)).state === 'min', 'teclado: outra vez, fica só o «Adicionar»');
+  ok((await look(q)).state === 'min', 'teclado: outra vez, fica só a pega');
   await q.keyboard.press('Enter'); await q.waitForTimeout(400);
   ok((await look(q)).expanded === 'true', 'teclado: Enter na pega abre a gaveta');
   await q.keyboard.press('ArrowDown'); await q.waitForTimeout(400);
@@ -104,6 +114,7 @@ module.exports = async ({ browser, base }) => {
   ok(!q.errs.length, 'iPhone 13: sem erros ' + q.errs.join(' | '));
 
   // 2. Tocar numa coisa da ilha: um balão perto dela, com os alimentos provados desse grupo e o dia do primeiro. Tocar fora fecha.
+  await bring(q, '#isleWorld .islething[data-k=cenoura]');
   await tap(q, '#isleWorld .islething[data-k=cenoura]'); await q.waitForTimeout(400);
   v = await look(q);
   ok(/Cenoura/.test(v.pop) && /1 alimento provado: Cenoura/.test(v.pop) && /O primeiro foi a \d+ de \w+/.test(v.pop), 'tocar numa planta: o grupo, o que já provou e o dia do primeiro ' + JSON.stringify(v.pop));
@@ -111,7 +122,7 @@ module.exports = async ({ browser, base }) => {
     return p.left >= 0 && p.right <= innerWidth && (p.bottom <= n.top + 2 || p.top >= n.bottom - 2) && Math.abs((p.left + p.right) / 2 - (n.left + n.right) / 2) < 160; }), 'o balão fica perto da planta e dentro do ecrã');
   await tap(q, '#isleWorld .islething[data-k=courgette]'); await q.waitForTimeout(400);
   ok(/Curgete e outros legumes/.test((await look(q)).pop) && await q.locator('.wpop').count() === 1, 'tocar noutra planta troca o balão');
-  const out = await q.evaluate(() => { const p = document.querySelector('.wpop').getBoundingClientRect(), t = document.querySelector('.wsheet').getBoundingClientRect().top; return [p.right < innerWidth - 40 ? innerWidth - 16 : 16, t - 10]; });
+  const out = await q.evaluate(() => { const p = document.querySelector('.wtop .wpill').getBoundingClientRect(); return [p.left + 20, p.top + p.height / 2]; });
   await q.mouse.click(out[0], out[1]); await q.waitForTimeout(300);
   ok(!(await q.locator('.wpop').count()), 'tocar fora fecha o balão');
   await tap(q, '#isleWorld .islesky[data-k=balao]'); await q.waitForTimeout(400);
@@ -125,15 +136,13 @@ module.exports = async ({ browser, base }) => {
   ok(await q.locator('dialog.nvstage[open]').count() === 1 && !(await q.locator('.wpop').count()) && (await look(q)).loop === 'paused', 'tocar na nuvem da ilha abre a conversa; o mundo fica em pausa');
   await q.evaluate(() => document.querySelector('dialog.nvstage').close()); await q.waitForTimeout(900);
   ok((await look(q)).loop === 'on', 'fechada a conversa, volta a mexer');
-  // Parallax: arrastar o dedo pelo céu vazio inclina as camadas (só transform) e, ao largar, voltam ao sítio.
-  await q.mouse.move(40, 320); await q.mouse.down(); for (let i = 1; i <= 6; i++) await q.mouse.move(40 + i * 25, 320 + i * 8); await q.waitForTimeout(300);
-  const tilt = await q.evaluate(() => getComputedStyle(document.querySelector('#isleWorld .islenear')).transform);
-  await q.mouse.up(); await q.waitForTimeout(1600);
-  const back = await q.evaluate(() => getComputedStyle(document.querySelector('#isleWorld .islenear')).transform);
-  ok(/matrix/.test(tilt) && tilt !== back, `arrastar pelo céu inclina o mundo e, ao largar, volta (${tilt} → ${back})`);
+  // Arrastar o mapa move a câmara (só transform no .wzoom); o resto (balanço, limites, zoom): mundo-grande.test.js.
+  const cam0 = await q.evaluate(() => document.querySelector('#isleWorld .wzoom').style.transform);
+  await q.mouse.move(260, 300); await q.mouse.down(); for (let i = 1; i <= 6; i++) await q.mouse.move(260 - i * 14, 300 - i * 10); await q.mouse.up(); await q.waitForTimeout(900);
+  ok(cam0 !== await q.evaluate(() => document.querySelector('#isleWorld .wzoom').style.transform), 'arrastar o dedo pelo mapa move a câmara');
   // Registar uma refeição: a nuvem da ilha salta de alegria (depois de a folha fechar) e continua a haver só uma.
   await q.evaluate(() => { window.__hop = 0; new MutationObserver(() => { if (document.querySelector('#isleWorld .nvgest.g-hop')) window.__hop++; }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }); });
-  await q.locator('.whead .skyadd').click(); await q.waitForTimeout(900); // «Adicionar» leva à horta (zonas da ilha)
+  await q.locator('.wadd').click(); await q.waitForTimeout(900); // o «+» redondo leva à horta (zonas da ilha)
   await q.locator('.zplant[data-g=cenoura]').dispatchEvent('click'); await q.waitForTimeout(500);
   await q.locator('#sheet .pickrow').first().click(); await q.waitForTimeout(200);
   await q.evaluate(() => { window.__hop = 0; }); // a nuvem também dá um saltinho ao ir para a horta: conta só o de depois de guardar
@@ -169,7 +178,7 @@ module.exports = async ({ browser, base }) => {
   for (const lang of ['en', 'es', 'fr']) {
     q = await open(browser, base, { st: st(MEIO, { lang }), wait: 900 });
     v = await look(q);
-    ok(v.on && !v.talk && !v.skynv && !(await q.locator('.wtop .skysay').count()) && v.nuvens === 1, `${lang}: o mundo, com a nuvem só a morar na ilha e sem frase do dia`);
+    ok(v.on && !v.talk && !v.skynv && !(await q.locator('#isleWorld .wsay').count()) && v.nuvens === 1, `${lang}: o mundo, com a nuvem só a morar na ilha e sem frase do dia`);
     await tap(q, '#isleWorld .islenv'); await q.waitForTimeout(400);
     ok(!(await q.locator('dialog.nvstage[open]').count()) && (await look(q)).pop.length > 5 && !/undefined/.test((await look(q)).pop), `${lang}: tocar na nuvem mostra um balão (sem conversa)`);
     await tap(q, '#isleWorld .islething[data-k=cenoura]'); await q.waitForTimeout(400);
@@ -178,21 +187,19 @@ module.exports = async ({ browser, base }) => {
     await q.context().close();
   }
 
-  // 6. Sem deslizar, com a gaveta a meio, no iPhone 13 (ecrã inteiro e Safari) e no iPhone SE, nos 4 idiomas, com a ilha cheia e a frase mais comprida.
+  // 6. Sem deslizar, com a gaveta fechada, no iPhone 13 (ecrã inteiro e Safari) e no iPhone SE, nos 4 idiomas, com a ilha cheia.
   for (const [w, h] of [[390, 844], [390, 664], [375, 667]]) for (const lang of ['pt', 'en', 'es', 'fr']) {
     q = await open(browser, base, { st: st(ALL, { lang }), wait: 700, ctx: { viewport: { width: w, height: h } } });
-    await q.evaluate(() => { const s = document.querySelector('.skysay'); if (s) s.textContent = 'Mesmo nos dias em que te sentes em baixo, o teu bebé tem em ti o sítio mais seguro do mundo.'; dispatchEvent(new Event('resize')); });
-    await q.waitForTimeout(400);
     v = await look(q);
-    ok(v.on && v.tall <= 0 && v.wide <= 0 && v.isleIn && v.nvBottom < v.sheetTop && v.nvTop >= v.topBottom - 2, `${w}×${h}, ${lang}: o mundo cabe sem deslizar, com a nuvem à vista entre o topo e a gaveta` + (v.tall > 0 ? ` (sobram ${v.tall} px)` : '') + ` ${JSON.stringify({ nv: [v.nvTop, v.nvBottom], top: v.topBottom, sheet: v.sheetTop })}`);
+    ok(v.on && v.tall <= 0 && v.wide <= 0 && v.isleIn && v.nvBottom < v.sheetTop && v.nvTop >= v.topBottom - 2, `${w}×${h}, ${lang}: o mapa enche o ecrã sem deslizar, com a nuvem à vista entre o topo e a gaveta` + (v.tall > 0 ? ` (sobram ${v.tall} px)` : '') + ` ${JSON.stringify({ nv: [v.nvTop, v.nvBottom], top: v.topBottom, sheet: v.sheetTop })}`);
     await q.context().close();
   }
 
-  // 7. Tablets: o mesmo mundo, com a ilha maior e a gaveta ao centro (no máximo 560 px).
+  // 7. Tablets: o mesmo mundo (vê-se mais do mapa) e a gaveta ao centro (no máximo 560 px).
   for (const [w, h, lang, dark] of [[820, 1180, 'pt'], [1024, 1366, 'en', 1], [1366, 1024, 'pt']]) {
     q = await open(browser, base, { st: st(MEIO, { lang }), ctx: { viewport: { width: w, height: h }, ...(dark ? { colorScheme: 'dark' } : {}) } });
     v = await look(q);
-    ok(v.on && v.tall <= 0 && v.wide <= 0 && v.isleW > 420 && v.sheetW <= 560 && Math.abs(v.sheetX) <= 1 && v.nuvens === 1 && v.nvBottom < v.sheetTop, `${w}×${h}, ${lang}: ilha maior (${v.isleW} px), gaveta ao centro (${v.sheetW} px), uma só nuvem, sem deslizar`);
+    ok(v.on && v.tall <= 0 && v.wide <= 0 && v.isleIn && v.sheetW <= 560 && Math.abs(v.sheetX) <= 1 && v.nuvens === 1 && v.nvBottom < v.sheetTop, `${w}×${h}, ${lang}: o mapa enche o ecrã (${v.isleW} px), gaveta ao centro (${v.sheetW} px), uma só nuvem, sem deslizar`);
     ok(!q.errs.length, `${w}×${h}: sem erros ` + q.errs.join(' | '));
     await q.context().close();
   }
@@ -211,6 +218,7 @@ module.exports = async ({ browser, base }) => {
   ok(v.on && !calm.anims && !calm.loop && /^0s/.test(calm.trans) && /^0s/.test(calm.stage), 'com «reduzir movimento» o mundo fica parado e a gaveta salta sem mola ' + JSON.stringify(calm));
   await q.locator('.whandle').click(); await q.waitForTimeout(100);
   ok((await look(q)).state === 'max' && !(await q.evaluate(() => document.querySelector('.wsheet').getAnimations().length)), 'com «reduzir movimento» a pega abre a gaveta logo');
+  await q.locator('.whandle').click(); await q.waitForTimeout(100);
   await tap(q, '#isleWorld .islething[data-k=cenoura]'); await q.waitForTimeout(100);
   ok(/Cenoura/.test((await look(q)).pop) && !(await q.evaluate(() => document.querySelector('.wpop').getAnimations().length + document.querySelector('#isleWorld .islething[data-k=cenoura] img').getAnimations().length)), 'com «reduzir movimento» o balão aparece sem saltinho');
   ok(!q.errs.length, 'parado: sem erros ' + q.errs.join(' | '));
