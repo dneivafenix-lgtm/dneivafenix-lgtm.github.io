@@ -41,6 +41,21 @@
     text: String(e.text || '').slice(0, 4000), audio: !!e.audio, secs: Math.max(0, Math.min(3600, Math.round(+e.secs || 0))),
     mood: MOODS.includes(e.mood) ? e.mood : '', photo: !!e.photo, at: /^\d\d:\d\d$/.test(e.at) ? e.at : '', book: e.book === 'parents' ? 'parents' : 'baby'
   }));
+  // A ilha decorada pela mãe (ilha.js > DECO): o nome da ilha, os enfeites postos (sítio em frações da ilha, tamanho 0-2, virado, cor),
+  // os objetos e marcos mudados de sítio, o que ela já viu na caixa (seen) e quantos enfeites a nuvem já anunciou (said).
+  const cleanDeco = d => {
+    const I = window.DiaryIsle, o = d && typeof d === 'object' ? d : {}, num = (v, a, b) => Math.max(a, Math.min(b, Math.round((+v || 0) * 1000) / 1000));
+    const count = {};
+    const items = (Array.isArray(o.items) ? o.items : []).filter(x => x && I && I.DECO[x.kind] && Number.isFinite(+x.x) && Number.isFinite(+x.y))
+      .filter(x => (count[x.kind] = (count[x.kind] || 0) + 1) <= I.DECO[x.kind].at.length).slice(0, I ? I.DECO_MAX : 0)
+      .map(x => ({ id: String(x.id || 'd' + Math.random().toString(36).slice(2, 8)).slice(0, 16), kind: x.kind, x: num(x.x, 0, 1), y: num(x.y, -.5, 1),
+        s: [0, 1, 2].includes(x.s) ? x.s : 1, flip: !!x.flip, tint: I.DECO[x.kind].tint && [1, 2, 3].includes(x.tint) ? x.tint : 0 }));
+    const homes = I ? { ...I.HOME, ...I.MARCO_SPOT } : {};
+    const moved = Object.fromEntries(Object.entries(o.moved && typeof o.moved === 'object' ? o.moved : {})
+      .filter(([k, v]) => k in homes && Array.isArray(v) && Number.isFinite(+v[0]) && Number.isFinite(+v[1])).map(([k, v]) => [k, [num(v[0], 0, 1), num(v[1], 0, 1)]]));
+    const seen = Object.fromEntries(Object.entries(o.seen && typeof o.seen === 'object' ? o.seen : {}).filter(([k]) => I && I.DECO[k]).map(([k, v]) => [k, Math.max(0, Math.min(9, Math.round(+v || 0)))]));
+    return { name: String(o.name || '').replace(/\s+/g, ' ').trim().slice(0, I ? I.NAME_MAX : 24), items, moved, seen, said: Math.max(0, Math.min(99, Math.round(+o.said || 0))) };
+  };
   const cleanBaby = b => ({
     id: String(b.id || ''), name: String(b.name || '').slice(0, 40), birth: DATE.test(b.birth) ? b.birth : '', log: cleanLog(b.log), plan: cleanPlan(b.plan), notes: cleanNotes(b.notes), journal: cleanJournal(b.journal),
     jmoods: Object.fromEntries(Object.entries(b.jmoods && typeof b.jmoods === 'object' ? b.jmoods : {}).filter(([d, m]) => /^\d{4}-\d\d-\d\d(\|p)?$/.test(d) && MOODS.includes(m))),
@@ -51,6 +66,7 @@
     // A ilha da nuvem: grupos já nascidos (pela ordem) e o que a mãe já viu (para o que é novo brotar uma vez).
     ilha: [...new Set(Array.isArray(b.ilha) ? b.ilha : [])].filter(g => window.DiaryIsle && g in window.DiaryIsle.GROUPS),
     ilhaVista: { g: Math.max(0, Math.round(+b.ilhaVista?.g || 0)), n: Math.max(0, Math.round(+b.ilhaVista?.n || 0)) },
+    ilhaDeco: cleanDeco(b.ilhaDeco),
     prizes: (Array.isArray(b.prizes) ? b.prizes : []).filter(m => CFG.milestones.includes(m)),
     bought: { week: DATE.test(b.bought?.week) ? b.bought.week : '', lines: (Array.isArray(b.bought?.lines) ? b.bought.lines : []).filter(x => typeof x === 'string').slice(0, 300) }
   });
@@ -2077,7 +2093,11 @@
     for (const g of foods.keys()) if (!b.ilha.includes(g)) b.ilha.push(g);
     return { order: b.ilha, foods, n: skyCount() };
   };
-  const isleTitle = () => state.baby.name ? t().isleOf(state.baby.name) : t().isleTitle;
+  // A ilha decorada (Decorar a ilha): os dados do bebé ativo, o sítio de cada objeto (o que a mãe mudou ou a casa dele) e o nome da ilha.
+  const isleDeco = () => state.baby.ilhaDeco || (state.baby.ilhaDeco = cleanDeco(null));
+  const isleAt = k => { const h = ISLE.HOME[k] || ISLE.MARCO_SPOT[k], m = isleDeco().moved[k]; return m ? [m[0], m[1], h[2]] : h; };
+  const isleName = () => isleDeco().name || state.baby.name || '';
+  const isleTitle = () => isleName() ? t().isleOf(isleName()) : t().isleTitle;
   const upFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
   // A ilha viva (como o planeta do Tolan): quase tudo é CSS (a ilha flutua, nuvens passam, a horta balança ao vento, o baloiço,
   // o papagaio, o balão e o passarinho mexem-se, as estrelas cintilam a ritmos diferentes, o sol roda devagar). Este ciclo só faz
@@ -2105,7 +2125,7 @@
     const rnd = (a, b) => a + Math.random() * (b - a), t0 = performance.now();
     const today = todayIso(), G = order.length, FROM = ISLE.LIFE_FROM;
     const due = { gust: t0 + rnd(3500, 6500), wander: night ? Infinity : t0 + rnd(5000, 8000), shoot: night ? t0 + rnd(1800, 4000) : Infinity, calm: 0,
-      fly: night || G < FROM.borboleta ? Infinity : t0 + rnd(2500, 5000), peek: life.peek ? t0 + rnd(5000, 9000) : Infinity,
+      fly: night || G < FROM.borboleta || isleDeco().items.some(x => x.kind === 'borboleta') ? Infinity : t0 + rnd(2500, 5000), // a borboleta posta pela mãe descansa peek: life.peek ? t0 + rnd(5000, 9000) : Infinity,
       rain: ISLE.rainy(today) && !(inline && isleRainDay === today) ? t0 + 2400 : Infinity };
     let raf = 0, px = 0, py = 0, tx = 0, ty = 0, base = null, walking = false, seen = true;
     const clamp = v => Math.max(-1, Math.min(1, v));
@@ -2171,6 +2191,7 @@
       if (now > due.fly) { fly(); due.fly = now + rnd(14000, 26000); }
       if (now > due.peek) { peek(); due.peek = now + rnd(20000, 40000); }
       if (now > due.rain) { rain(); due.rain = Infinity; }
+      if (inline) worldZoomTick();
       px += (tx - px) * .08; py += (ty - py) * .08;
       // Parallax: só escreve enquanto as camadas ainda não chegaram ao sítio (com o telemóvel parado, não faz nada).
       if (Math.abs(tx - px) + Math.abs(ty - py) > .001) for (const [x, d] of layers) x.style.transform = `translate3d(${(px * d).toFixed(2)}px,${(py * d * .6).toFixed(2)}px,0)`;
@@ -2204,6 +2225,16 @@
     for (const e of [...state.log].sort((a, b) => a.date.localeCompare(b.date))) if (!seen.has(e.food)) { seen.add(e.food); if (CFG.milestones.includes(seen.size)) days.push(e.date); }
     return days;
   };
+  // Um enfeite posto pela mãe: de pé no seu sítio (o pé em (x, y)), à frente ou atrás das outras coisas pela altura do pé;
+  // os do céu ficam atrás de tudo, a nuvenzinha de chuva à frente e o passarinho por cima da árvore. A cor só nas flores.
+  const decoZ = it => { const z = ISLE.DECO[it.kind].zone; return z === 'sky' ? 6 : z === 'air' ? 460 : z === 'tree' ? 330 : Math.round(it.y * 100) + 52; };
+  const decoShadow = 'drop-shadow(0 2px 2px rgba(70,51,43,.14))';
+  const decoNode = it => {
+    const d = ISLE.DECO[it.kind], img = isleImg(d.img);
+    if (it.tint) img.style.filter = ISLE.TINTS[it.tint] + ' ' + decoShadow;
+    return el('span', { class: 'isledeco' + (it.flip ? ' flip' : ''), 'data-id': it.id, 'data-kind': it.kind, 'data-zone': d.zone, 'aria-hidden': 'true',
+      style: islePlace(ISLE.DIM[d.img], [it.x, it.y, d.w * ISLE.DECO_S[it.s]], decoZ(it)) }, img);
+  };
   const ISLE_FIRM = ['ovo', 'frango', 'iogurte', 'pao']; // não balançam ao vento (o ninho, o galinheiro, a bilha e o cesto)
   // A cena da ilha (céu, ilha, horta, marcos, nuvem), a mesma na folha e no «Hoje». Na folha cada coisa é um botão que diz o que é;
   // no «Hoje» (inline) são só imagens e a cena toda abre a folha (só a nuvem, em português, é que abre a conversa).
@@ -2220,14 +2251,14 @@
     const horta = order.filter(g => ISLE.HOME[g]).map(g => {
       const ids = foods.get(g) || [], names = ids.map(id => fname(F.byId.get(id))), k = ISLE.ART[g];
       const line = ids.length ? t().isleTried(ids.length) + ': ' + names.slice(0, 4).join(', ') + (names.length > 4 ? '…' : '') : '';
-      const x = thing('islething' + (ISLE_FIRM.includes(g) ? ' firm' : ''), k, islePlace(D[k], ISLE.HOME[g]), t().isleGroups[g], node => tell(t().isleGroups[g], line, node), order.indexOf(g) >= was.g, g);
-      x.at = ISLE.HOME[g]; return x;
+      const x = thing('islething' + (ISLE_FIRM.includes(g) ? ' firm' : ''), k, islePlace(D[k], isleAt(g)), t().isleGroups[g], node => tell(t().isleGroups[g], line, node), order.indexOf(g) >= was.g, g);
+      x.at = isleAt(g); return x;
     });
     // Marcos na ilha. O moinho tem as pás à parte, para rodarem devagar à volta do botão lá de cima.
     const P = ISLE.PAS, [tw, th] = D['moinho-corpo'], [pw, ph] = D['moinho-pas'], pasH = P.w * tw * ph / pw / th;
     const pas = () => isleImg('moinho-pas', { className: 'islepas', style: `width:${pc(P.w)};left:${pc(P.at[0] - P.w * P.c[0])};top:${pc(P.at[1] - pasH * P.c[1])};transform-origin:${pc(P.c[0])} ${pc(P.c[1])}` });
     const marcos = Object.entries(ISLE.ISLE_MARCOS).filter(([m, name]) => n >= +m && ISLE.MARCO_SPOT[name]).map(([m, name]) =>
-      thing('islething marco', ISLE.MARCO_ART[name], islePlace(D[ISLE.MARCO_ART[name]], ISLE.MARCO_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n, name, name === 'moinho' ? pas() : null));
+      thing('islething marco', ISLE.MARCO_ART[name], islePlace(D[ISLE.MARCO_ART[name]], isleAt(name)), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n, name, name === 'moinho' ? pas() : null));
     // A nuvem mora na clareira redonda do meio (em todos os idiomas; a conversa com ela é só em português).
     const art = nuvemArt(); art.dataset.mood = night ? 'sleep' : 'idle';
     const nvPos = islePlace([663, 629], ISLE.NUVEM);
@@ -2239,7 +2270,8 @@
     const regador = deco('regador', L.regador);
     const bed = G >= FROM.joaninha && horta.find(h => ISLE.GARDEN.includes(h.dataset.k));
     let bug = null;
-    if (bed) { const [x, y, w] = bed.at, [iw, ih] = D[ISLE.ART[bed.dataset.k]]; bug = deco('joaninha', [x + w * .16, y - w * ih / iw * ISLE_AR * .52, L.joaninha], 'bug', Math.round(y * 100) + 51); }
+    const bugAt = () => { const [x, y, w] = bed.at, [iw, ih] = D[ISLE.ART[bed.dataset.k]]; return islePlace(D.joaninha, [x + w * .16, y - w * ih / iw * ISLE_AR * .52, L.joaninha], Math.round(y * 100) + 51); };
+    if (bed) { bug = deco('joaninha', [0, 0, 0], 'bug'); bug.style.cssText = bugAt(); }
     let peek = null;
     if (!CALM && !night && G >= FROM.coelhinho) {
       const [x, y, w] = L.coelhinho, [iw, ih] = D.coelhinho, h = w * ih / iw * ISLE_AR;
@@ -2268,9 +2300,25 @@
         el('img', { class: 'islesun ' + sun, src: `img/ceu/${sun}.webp`, alt: '', loading: 'lazy', decoding: 'async', style: skyPos(sun, ISLE.SKY_SPOT[sun]) }),
         skyThings),
       el('div', { class: 'islelayer islenear', 'data-depth': 11 }, el('i', { class: 'isleshade', 'aria-hidden': 'true' }),
-        el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: 'img/ilha/ilha.webp', alt: '', decoding: 'async', draggable: false }), horta, marcos, life, nv)),
+        el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: 'img/ilha/ilha.webp', alt: '', decoding: 'async', draggable: false }), horta, marcos, life, nv,
+          isleDeco().items.map(decoNode))),
       snow);
-    return { scene, deep, art, nv, horta, night, order, foods, n, life: { regador, peek } };
+    // O letreiro com o nome da ilha (no mundo do «Hoje»), por cima do meio da ilha.
+    const sign = world ? el('p', { class: 'islesign', style: `left:${ISLE.SIGN[0]}%;top:${ISLE.SIGN[1]}%;max-width:${ISLE.SIGN[2]}%` }, isleTitle()) : null;
+    if (sign) scene.querySelector('.islefar').append(sign);
+    // Volta a pôr cada coisa no sítio guardado (depois de a mãe mudar alguma coisa ao decorar).
+    const place = () => {
+      for (const h of scene.querySelectorAll('.islething')) {
+        const k = h.dataset.k, img = ISLE.HOME[k] ? ISLE.ART[k] : ISLE.MARCO_ART[k]; if (!img) continue;
+        h.at = isleAt(k); h.style.cssText = islePlace(D[img], h.at);
+      }
+      if (bug) bug.style.cssText = bugAt();
+      const box = scene.querySelector('.islebox');
+      box.querySelectorAll('.isledeco').forEach(x => x.remove());
+      box.append(...isleDeco().items.map(decoNode));
+      if (sign) sign.textContent = isleTitle();
+    };
+    return { scene, deep, art, nv, horta, night, order, foods, n, life: { regador, peek }, place, sign };
   };
   // Ao tocar numa coisa da ilha: um saltinho de mola (achata, estica e assenta). Diz se animou (com «reduzir movimento», não).
   const isleHop = tgt => {
@@ -2311,7 +2359,8 @@
     const next = CFG.milestones.find(m => m > n), coming = next ? [ISLE.ISLE_MARCOS[next], ISLE.SKY_MARCOS[next]].filter(Boolean).map(x => t().isleA[x]) : [];
     openSheet(sheetHead('', isleTitle()), scene, cap,
       el('p', { class: 'muted islelead' }, t().isleLead(order.length, n)),
-      next ? el('p', { class: 'info' }, t().isleNext(next, coming)) : null);
+      next ? el('p', { class: 'info' }, t().isleNext(next, coming)) : null,
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost isledeco-go', onclick: () => decoEnter() }, '✎ ', t().decoTitle)));
   };
   // ---------- O mundo no «Hoje» (como o planeta do Tolan) ----------
   // O «Hoje» de hoje é a ilha em ecrã inteiro: o céu enche o ecrã por trás de tudo (nuvens a passar, sol ou lua pela hora, estrelas e
@@ -2321,7 +2370,7 @@
   // Tocar numa coisa da ilha abre um balão com o que é. A nuvem do topo e a do canto não aparecem (body.isleline: nunca há duas).
   // Telemóveis e tablets, nos 4 idiomas. O ciclo é o da ilha (isleLive): em pausa com uma folha ou a conversa abertas e com o separador
   // escondido; pára ao sair do «Hoje». Só transform e opacity; com «reduzir movimento» nada mexe e a gaveta salta logo para o sítio.
-  let worldStop = null, worldOn = false, worldLog = -1, WL = null, wsState = null, wpop = null;
+  let worldStop = null, worldOn = false, worldLog = -1, WL = null, WL0 = null, wsState = null, wpop = null, worldS = null, decoMode = null;
   const WS = ['min', 'mid', 'max']; // a gaveta: só o «Adicionar» · com as refeições · aberta
   const wsSaved = () => { try { const s = sessionStorage.getItem('pn-gaveta'); return WS.includes(s) ? s : 'mid'; } catch { return 'mid'; } };
   // O balão de uma coisa da ilha: perto dela (por cima ou, sem espaço, por baixo). Fecha ao tocar fora, com Esc ou ao mexer na gaveta.
@@ -2424,13 +2473,15 @@
       return { s, x: (W - s) / 2, y: A - .05 * s + Math.max(0, (B - A - need * s) / 2) };
     };
     const L = fit(dockB - (H - off.mid), .8), M = fit(dockB - (H - off.min), .96), k = M.s / L.s;
+    WL0 = { A, W, L };
     stage.style.left = L.x.toFixed(1) + 'px'; stage.style.top = L.y.toFixed(1) + 'px'; stage.style.width = stage.style.height = L.s.toFixed(1) + 'px';
     const empty = box.querySelector('.wempty');
     if (empty) empty.style.top = Math.max(A + 4, L.y + .3044 * L.s - 6).toFixed(0) + 'px';
     WL = { off, big: p => p ? `translate(${((M.x - L.x) * p).toFixed(1)}px,${((M.y - L.y) * p).toFixed(1)}px) scale(${(1 + (k - 1) * p).toFixed(4)})` : '' };
     wsGo(wsState || wsSaved(), true);
+    if (decoMode) decoLayout(true);
   };
-  const worldOff = () => { if (worldStop) { worldStop(); worldStop = null; } wpopClose(); worldOn = false; WL = null; document.body.classList.remove('isleline', 'onworld', 'worldnight'); };
+  const worldOff = () => { if (decoMode) decoLeave(true); if (worldStop) { worldStop(); worldStop = null; } wpopClose(); worldS = null; worldOn = false; WL = null; document.body.classList.remove('isleline', 'onworld', 'worldnight'); };
   const worldBuild = () => {
     if (worldStop) { worldStop(); worldStop = null; }
     wpopClose();
@@ -2451,7 +2502,8 @@
     S = isleScene({ world: true, was, tell, onNuvem: pt ? () => { wpopClose(); openStage({ from: S.nv }); } : () => tell(t().isleNuvemLabel, t().isleNuvem, S.nv) });
     if (b.ilhaVista.g !== S.order.length || b.ilhaVista.n !== S.n) { b.ilhaVista = { g: S.order.length, n: S.n }; save(); }
     box.classList.toggle('night', S.night); document.body.classList.toggle('worldnight', S.night);
-    box.replaceChildren(...[S.deep, el('div', { class: 'wstage' }, S.scene), S.n ? null : el('p', { class: 'wempty' }, t().isleEmpty)].filter(Boolean));
+    box.replaceChildren(...[S.deep, el('div', { class: 'wstage' }, el('div', { class: 'wzoom' }, S.scene)), S.n ? null : el('p', { class: 'wempty' }, t().isleEmpty)].filter(Boolean));
+    worldS = S; Object.assign(ZM, { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0, vz: 0, vx: 0, vy: 0, moving: false }); box.dataset.zoom = '1.00';
     worldLayout();
     isleSprout(S.scene);
     const intro = !worldOn; worldOn = true;
@@ -2465,15 +2517,327 @@
     if (worldLog >= 0 && logN > worldLog && !S.night) setTimeout(joy, 200);
     worldLog = logN;
     worldStop = isleLive(box, S.scene, { ...S, inline: true, intro });
-    // Arrastar o dedo pelo céu vazio inclina o mundo um bocadinho (parallax); ao largar, volta ao sítio. Nada com «reduzir movimento».
-    box.onpointerdown = e => {
-      if (!worldStop || !worldStop.tilt || (e.target.closest && e.target.closest('button'))) return;
-      const x0 = e.clientX, y0 = e.clientY, tilt = worldStop.tilt;
-      const mv = ev => tilt((ev.clientX - x0) / innerWidth * 2.2, (ev.clientY - y0) / innerHeight * 2.2);
-      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); tilt(0, 0); };
-      addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
-    };
+    worldGestures(box);
+    if (decoMode) decoEnter(true); // redesenhou-se a meio de decorar (outro bebé, idioma…): continua a decorar
+    else decoAnnounce();
   };
+  // ---------- Ver a ilha de perto (dois dedos, arrastar, dois toques) ----------
+  // Dois dedos aproximam ou afastam (de 1× a Z_MAX); com a ilha ampliada, um dedo arrasta-a, sem sair dos limites (passando-os, estica um
+  // pouco e volta com uma mola ao largar); dois toques num sítio vazio aproximam ali ou voltam ao tamanho normal. As molas correm no
+  // ciclo da ilha (isleLive > worldZoomTick); com «reduzir movimento» tudo salta logo para o sítio. Na ilha normal, tocar numa coisa
+  // continua a abrir o balão; arrastar o céu sem zoom continua a inclinar o mundo (parallax).
+  const ZM = { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0, vz: 0, vx: 0, vy: 0, moving: false, hold: false };
+  const Z_MAX = 2.6;
+  const zoomEls = () => { const st = document.querySelector('#isleWorld .wstage'); return st && st.firstChild ? { st, zw: st.firstChild, s: st.offsetWidth || 1 } : null; };
+  const zoomLim = (z, s) => [s * (1 - z), 0];
+  const soft = (v, lo, hi, f = .35) => v < lo ? lo - (lo - v) * f : v > hi ? hi + (v - hi) * f : v;
+  const zoomApply = () => {
+    const E = zoomEls(); if (!E) return;
+    E.zw.style.transform = Math.abs(ZM.z - 1) < .0005 && Math.abs(ZM.x) < .05 && Math.abs(ZM.y) < .05 ? '' : `translate3d(${ZM.x.toFixed(1)}px,${ZM.y.toFixed(1)}px,0) scale(${ZM.z.toFixed(4)})`;
+    $('isleWorld').dataset.zoom = ZM.z.toFixed(2);
+    $('isleWorld').classList.toggle('zoomed', ZM.z > 1.02);
+  };
+  // Vai para um zoom (dentro dos limites): com mola no ciclo da ilha, ou logo, com «reduzir movimento».
+  const zoomTo = (z, x, y) => {
+    const E = zoomEls(); if (!E) return;
+    z = Math.max(1, Math.min(Z_MAX, z)); const [lo, hi] = zoomLim(z, E.s);
+    Object.assign(ZM, { tz: z, tx: Math.max(lo, Math.min(hi, x)), ty: Math.max(lo, Math.min(hi, y)), hold: false });
+    if (CALM || !worldStop) { Object.assign(ZM, { z: ZM.tz, x: ZM.tx, y: ZM.ty, vz: 0, vx: 0, vy: 0, moving: false }); zoomApply(); } else ZM.moving = true;
+  };
+  const worldZoomTick = () => {
+    if (ZM.hold || !ZM.moving) return;
+    for (const [p, v, g] of [['z', 'vz', 'tz'], ['x', 'vx', 'tx'], ['y', 'vy', 'ty']]) { ZM[v] = (ZM[v] + (ZM[g] - ZM[p]) * .16) * .7; ZM[p] += ZM[v]; }
+    if (Math.abs(ZM.tz - ZM.z) < .0008 && Math.abs(ZM.tx - ZM.x) + Math.abs(ZM.ty - ZM.y) < .4 && Math.abs(ZM.vz) * 400 + Math.abs(ZM.vx) + Math.abs(ZM.vy) < .2) {
+      Object.assign(ZM, { z: ZM.tz, x: ZM.tx, y: ZM.ty, vz: 0, vx: 0, vy: 0, moving: false });
+    }
+    zoomApply();
+  };
+  // Os gestos no mundo: zoom e arrastar a ilha (sempre), parallax (sem zoom) e, a decorar, pegar nas coisas da ilha.
+  let worldTap = { t: 0, x: 0, y: 0 }, worldEat = false;
+  const worldGestures = box => {
+    const ptrs = new Map(); let g = null;
+    const local = (cx, cy) => { const E = zoomEls(), r = E.st.getBoundingClientRect(), sc = r.width / E.s; return [(cx - r.left) / sc, (cy - r.top) / sc, sc]; };
+    const mid = () => { const [a, b] = [...ptrs.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1]) || 1]; };
+    const panFrom = (cx, cy) => ({ type: 'pan', cx, cy, x0: ZM.x, y0: ZM.y, moved: false });
+    const move = e => {
+      if (!ptrs.has(e.pointerId) || !g) return;
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      const E = zoomEls(); if (!E) return;
+      if (g.type === 'pinch' && ptrs.size >= 2) {
+        const [mx, my, d] = mid(), [lx, ly] = local(mx, my), z = soft(g.z0 * d / g.d0, 1, Z_MAX, .3), [lo, hi] = zoomLim(Math.max(1, Math.min(Z_MAX, z)), E.s);
+        Object.assign(ZM, { z, x: soft(lx - g.c[0] * z, lo, hi), y: soft(ly - g.c[1] * z, lo, hi), moving: false, hold: true });
+        zoomApply(); return;
+      }
+      const dx = e.clientX - g.cx, dy = e.clientY - g.cy;
+      if (!g.moved && Math.hypot(dx, dy) < 7) return;
+      if (!g.moved) { g.moved = true; worldEat = true; wpopClose(); decoMenuClose(); }
+      if (g.type === 'item') return decoDragMove(g, e);
+      if (g.type === 'pan' && (ZM.z > 1.01 || decoMode)) {
+        const sc = local(0, 0)[2], [lo, hi] = zoomLim(ZM.z, E.s);
+        Object.assign(ZM, { x: soft(g.x0 + dx / sc, lo, hi), y: soft(g.y0 + dy / sc, lo, hi), moving: false, hold: true });
+        zoomApply();
+      } else if (g.type === 'pan' && worldStop && worldStop.tilt && !g.onButton) worldStop.tilt(dx / innerWidth * 2.2, dy / innerHeight * 2.2);
+    };
+    const settle = () => { ZM.hold = false; zoomTo(ZM.z, ZM.x, ZM.y); };
+    const done = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); setTimeout(() => { worldEat = false; }, 0); };
+    const up = e => {
+      if (!ptrs.has(e.pointerId)) return;
+      const p = ptrs.get(e.pointerId); ptrs.delete(e.pointerId);
+      if (!ptrs.size) done();
+      if (!g) return;
+      if (g.type === 'pinch') {
+        if (ptrs.size === 1) { const [q] = [...ptrs.values()]; g = panFrom(q[0], q[1]); g.moved = true; return; }
+        if (!ptrs.size) { g = null; settle(); }
+        return;
+      }
+      const was = g; g = null;
+      if (ptrs.size) return;
+      if (was.type === 'item') return was.moved && e.type !== 'pointercancel' ? decoDragEnd(was) : was.moved ? decoDragEnd(was, true) : decoTapItem(was.node);
+      if (worldStop && worldStop.tilt) worldStop.tilt(0, 0);
+      if (was.moved) return settle();
+      // Dois toques num sítio vazio: aproxima ali (ou volta ao normal).
+      const now = e.timeStamp || performance.now();
+      if (!was.onButton && now - worldTap.t < 320 && Math.hypot(p[0] - worldTap.x, p[1] - worldTap.y) < 30) {
+        worldTap.t = 0; const E = zoomEls(); if (!E) return;
+        if (ZM.z > 1.05) zoomTo(1, 0, 0);
+        else { const [lx, ly] = local(p[0], p[1]), z = 2.1; zoomTo(z, lx - (lx - ZM.x) / ZM.z * z, ly - (ly - ZM.y) / ZM.z * z); }
+        return;
+      }
+      worldTap = { t: now, x: p[0], y: p[1] };
+      if (decoMode && !was.onButton) decoMenuClose();
+    };
+    box.onpointerdown = e => {
+      if (e.button > 0 || !zoomEls()) return;
+      ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+      if (ptrs.size === 1) { worldEat = false; addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up); }
+      if (ptrs.size === 2) {
+        if (g && g.type === 'item') decoDragEnd(g, true);
+        const [mx, my, d] = mid(), [lx, ly] = local(mx, my);
+        g = { type: 'pinch', d0: d, z0: ZM.z, c: [(lx - ZM.x) / ZM.z, (ly - ZM.y) / ZM.z] };
+        ZM.hold = true; worldEat = true; wpopClose(); decoMenuClose();
+        return;
+      }
+      if (ptrs.size > 2) return;
+      // A decorar, os enfeites da mãe ganham aos objetos da horta que estejam por cima no mesmo ponto (as áreas de toque destes são maiores).
+      const tgt = e.target.closest ? e.target : null, hits = decoMode ? document.elementsFromPoint(e.clientX, e.clientY) : [];
+      const item = decoMode && (hits.map(x => x.closest('#isleWorld .isledeco')).find(Boolean) || hits.map(x => x.closest('#isleWorld .islething')).find(Boolean));
+      g = item ? decoDragStart(item, e) : { ...panFrom(e.clientX, e.clientY), onButton: !!(tgt && tgt.closest('button')) };
+    };
+    // Um gesto (arrastar, zoom) não é um toque; a decorar, os toques nas coisas da ilha não abrem o balão (abrem o menu do enfeite).
+    if (!box.dataset.eat) {
+      box.dataset.eat = '1';
+      box.addEventListener('click', e => { if (worldEat || decoMode) { e.stopPropagation(); e.preventDefault(); worldEat = false; } }, true);
+      box.addEventListener('dragstart', e => e.preventDefault()); // as imagens não se arrastam como ficheiros (no computador)
+    }
+  };
+
+  // ---------- Decorar a ilha ----------
+  // A mãe põe a ilha a seu gosto (como no mundo do Tolan, mas é a ilha do bebé). Botão «✎ Decorar» no topo do «Hoje» (e na folha da ilha):
+  // a gaveta sai, a ilha aproxima-se um pouco e em baixo abre-se a caixa com os enfeites ganhos (ilha.js > DECO; os que faltam ficam
+  // cinzentos, com o que falta para os ganhar). Tocar num enfeite põe-no num sítio livre; arrastar muda-o de sítio (só onde a zona deixa:
+  // relva, horta ou caminho, céu, árvore; num sítio que não dá fica avermelhado e volta para trás); tocar nele abre um menu (virar,
+  // tamanho, cor das flores, guardar na caixa). Os objetos da horta e os marcos também se mudam (nunca saem da ilha). O nome da ilha
+  // escreve-se em cima da caixa e aparece no letreiro. «Desfazer» volta um passo; «Repor» põe tudo como no início; «Feito» sai.
+  // Guarda-se a cada mudança em state.baby.ilhaDeco (vai na cópia de segurança e no diário da conta).
+  const decoStats = () => ISLE.stats(state.log, skyCount());
+  const decoEarned = () => ISLE.earned(decoStats());
+  const decoUnseen = () => { const e = decoEarned(), seen = isleDeco().seen; return Object.keys(e).filter(k => e[k] > (seen[k] || 0)); };
+  const decoTotal = () => Object.values(decoEarned()).reduce((a, b) => a + b, 0);
+  const decoPill = () => {
+    const fresh = decoUnseen().length;
+    return el('button', { class: 'decopill' + (fresh ? ' new' : ''), 'aria-label': fresh ? t().decoPillNew : t().decoTitle, onclick: () => decoEnter() },
+      el('span', { 'aria-hidden': 'true' }, '✎'), t().decoPill, fresh ? el('i', { class: 'tdot', 'aria-hidden': 'true' }) : null);
+  };
+  // A nuvem diz uma frase curta num balão (só em português, de dia).
+  const isleSay = (text, mood = 'happy') => {
+    if (!worldS || !nuvemOn() || worldS.night || !worldS.nv.isConnected) return;
+    wpopOpen(worldS.nv, nvName() || t().isleNuvemLabel, [text]);
+    setMood(worldS.art, mood, 2200); nvGesture(worldS.art, 'hop');
+  };
+  // Ganhou-se um enfeite novo desde a última vez: a nuvem conta (uma vez por enfeite; a nuvenzinha de chuva tem frase própria).
+  const decoAnnounce = () => {
+    const d = isleDeco(), total = decoTotal();
+    if (!worldS || !worldS.n || total <= d.said) return;
+    const rain = decoEarned()['nuvem-chuva'] > (d.seen['nuvem-chuva'] || 0);
+    d.said = total; save();
+    if (!nuvemOn()) return;
+    setTimeout(() => { if (!decoMode && !sheetShown() && !document.querySelector('.nvstage[open]')) isleSay(rain ? NV.PHRASES.ilha.chuva : NV.pick(NV.PHRASES.ilha.nova, total)); }, CALM ? 300 : 1500);
+  };
+  const decoSnap = () => JSON.stringify(isleDeco());
+  const decoPush = () => { if (!decoMode) return; decoMode.undo.push(decoSnap()); if (decoMode.undo.length > 30) decoMode.undo.shift(); decoMode.changed = true; };
+  const decoTrees = () => (worldS ? worldS.order : []).filter(g => ISLE.isTree(ISLE.ART[g])).map(g => [...isleAt(g), ISLE.ART[g]]);
+  const decoBusy = skip => [...isleDeco().items.filter(x => x !== skip).map(x => [x.x, x.y]),
+    ...(worldS ? worldS.order.filter(g => ISLE.HOME[g]).map(g => isleAt(g)) : []), ISLE.NUVEM];
+  const decoRefresh = () => {
+    if (worldS) worldS.place();
+    decoMenuClose();
+    if (decoMode) decoTrayFill();
+  };
+  // Onde fica a ilha a decorar: entre o cabeçalho e a caixa, um pouco mais perto (do céu por cima da ilha até à nuvem de baixo).
+  const decoLayout = quick => {
+    const stage = document.querySelector('#isleWorld .wstage'), tray = decoMode && decoMode.tray;
+    if (!stage || !tray || !WL0) return;
+    const head = document.querySelector('header.top').getBoundingClientRect().bottom, B = document.documentElement.clientHeight - tray.offsetHeight - 6, A = head + 2;
+    const { W, L } = WL0, y0 = .12, y1 = .97, x0 = .07, x1 = .93;
+    const k = Math.max(.6, Math.min((W - 8) / ((x1 - x0) * L.s), (B - A) / ((y1 - y0) * L.s), 1.5));
+    const tx = W / 2 - L.x - k * L.s * (x0 + x1) / 2, ty = (A + B) / 2 - L.y - k * L.s * (y0 + y1) / 2;
+    stage.classList.toggle('instant', !!quick);
+    stage.style.transform = `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${k.toFixed(4)})`;
+    if (quick) { void stage.offsetWidth; stage.classList.remove('instant'); }
+  };
+  // A caixa: os enfeites (ganhos e por ganhar), o nome da ilha e os botões.
+  const decoTrayFill = () => {
+    if (!decoMode) return;
+    const d = isleDeco(), have = decoEarned(), st = decoStats(), grid = decoMode.grid;
+    grid.replaceChildren(...Object.entries(ISLE.DECO).map(([k, D]) => {
+      const out = d.items.filter(x => x.kind === k).length, left = have[k] - out, next = ISLE.nextEarn(k, st), name = t().decoNames[k];
+      const locked = !have[k], fresh = have[k] > (decoMode.seen[k] || 0);
+      const img = el('img', { src: ISLE.file(D.img), alt: '', loading: 'lazy', decoding: 'async', draggable: false });
+      const sub = locked ? t().decoLock[next.by](next.at) : left > 0 ? t().decoLeft(left) : t().decoAllOut;
+      return el('button', { class: 'dtile' + (locked ? ' locked' : '') + (!locked && left <= 0 ? ' out' : '') + (fresh ? ' new' : ''), 'data-kind': k, title: name,
+        'aria-label': `${name}. ${locked ? t().decoLockLong[next.by](name, next.at) : sub}`,
+        onclick: () => locked ? toast(t().decoLockLong[next.by](name, next.at)) : left > 0 ? decoPlace(k) : toast(t().decoAllOutLong) },
+      el('span', { class: 'dtimg', 'aria-hidden': 'true' }, img),
+      locked ? el('span', { class: 'dtsub', 'aria-hidden': 'true' }, sub) : left > 0 ? el('span', { class: 'dtcount', 'aria-hidden': 'true' }, String(left)) : null);
+    }));
+    decoMode.undoBtn.disabled = !decoMode.undo.length;
+  };
+  const decoEnter = again => {
+    if (!again && decoMode) return;
+    if (!again) closeSheet();
+    if (tab !== 'today' || day !== todayIso() || !$('isleWorld')) { tab = 'today'; day = todayIso(); render(); }
+    if (!worldS || !$('isleWorld')) return;
+    wpopClose();
+    // Redesenhou-se com outro idioma ou outro bebé: a caixa faz-se de novo (o desfazer só fica se for o mesmo bebé).
+    let keep = null;
+    if (decoMode && (decoMode.lang !== state.lang || decoMode.baby !== state.current)) { keep = decoMode.baby === state.current ? decoMode : null; decoMode.tray.remove(); decoMode = null; }
+    if (!decoMode) {
+      const d = isleDeco();
+      const name = el('input', { type: 'text', class: 'dtinput', maxLength: ISLE.NAME_MAX, value: d.name, placeholder: state.baby.name || t().babyDefault, autocomplete: 'off', 'aria-label': t().decoName,
+        oninput: e => { isleDeco().name = e.target.value.replace(/\s+/g, ' ').trimStart().slice(0, ISLE.NAME_MAX); save(); if (worldS && worldS.sign) worldS.sign.textContent = isleTitle(); decoMode.changed = true; },
+        onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } });
+      const grid = el('div', { class: 'dtgrid', role: 'group', 'aria-label': t().decoBox });
+      const undoBtn = el('button', { class: 'linkish dtundo', onclick: decoUndo }, '↶ ', t().decoUndo);
+      const tray = el('section', { class: 'decotray', 'aria-label': t().decoTitle },
+        el('div', { class: 'dthead' }, el('label', { class: 'dtlabel' }, el('span', { class: 'eyebrow' }, t().decoName), name),
+          el('button', { class: 'primary dtdone', onclick: () => decoLeave() }, t().decoDone)),
+        grid,
+        el('div', { class: 'dtfoot' }, undoBtn, el('span', { class: 'muted dthint' }, t().decoHint), el('button', { class: 'linkish dtreset', onclick: decoResetAsk }, t().decoReset)));
+      decoMode = { undo: keep ? keep.undo : [], tray, grid, undoBtn, name, changed: !!(keep && keep.changed), seen: keep ? keep.seen : { ...d.seen }, lang: state.lang, baby: state.current };
+      document.body.append(tray);
+      // Ao sair, o que estava novo na caixa já foi visto.
+      d.seen = { ...decoEarned() }; save();
+    }
+    document.body.classList.add('decorating'); $('isleWorld').classList.add('decorating');
+    const dock = document.querySelector('.wdock'); if (dock) dock.inert = true;
+    $('tabs').inert = true; const top = document.querySelector('.wtop'); if (top) top.inert = true;
+    zoomTo(1, 0, 0);
+    decoTrayFill(); worldS.place();
+    requestAnimationFrame(() => decoLayout(again || CALM));
+    if (!again && !CALM && decoMode.tray.animate) decoMode.tray.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,1.16,.36,1)' });
+  };
+  const decoLeave = quiet => {
+    if (!decoMode) return;
+    const m = decoMode; decoMode = null; decoMenuClose();
+    m.tray.remove();
+    document.body.classList.remove('decorating');
+    const box = $('isleWorld'); if (box) box.classList.remove('decorating');
+    const dock = document.querySelector('.wdock'); if (dock) dock.inert = false;
+    $('tabs').inert = false; const top = document.querySelector('.wtop'); if (top) top.inert = false;
+    if (quiet) return;
+    zoomTo(1, 0, 0);
+    if (WL) wsGo(wsState || wsSaved());
+    const pill = document.querySelector('.decopill'); if (pill) pill.replaceWith(decoPill());
+    if (m.changed && nuvemOn()) setTimeout(() => isleSay(NV.PHRASES.ilha.feito), CALM ? 100 : 650);
+  };
+  // Pôr um enfeite novo da caixa num sítio livre (com um saltinho a aparecer).
+  const decoPlace = kind => {
+    const D = ISLE.DECO[kind], spot = ISLE.freeSpot(D.zone, decoBusy(), kind, decoTrees());
+    if (!spot) return toast(t().decoFull);
+    decoPush();
+    const it = { id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), kind, x: spot[0], y: spot[1], s: 1, flip: false, tint: 0 };
+    isleDeco().items.push(it); save(); decoRefresh();
+    const n = document.querySelector(`#isleWorld .isledeco[data-id="${it.id}"]`);
+    if (n && !CALM && n.animate) n.animate([{ transform: 'translateY(-30%) scale(.2)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: .6 }, { transform: 'none', opacity: 1 }], { duration: 520, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+  };
+  // Arrastar uma coisa da ilha: segue o dedo; onde a zona não deixa fica avermelhada; ao largar fica ali (ou volta para trás).
+  const decoDragStart = (node, e) => {
+    const box = node.closest('.islebox'), it = node.dataset.id ? isleDeco().items.find(x => x.id === node.dataset.id) : null, k = node.dataset.k;
+    if (!box || (!it && !(ISLE.HOME[k] || ISLE.MARCO_SPOT[k]))) return { type: 'pan', cx: e.clientX, cy: e.clientY, x0: ZM.x, y0: ZM.y, moved: false, onButton: true };
+    const foot = it ? [it.x, it.y] : isleAt(k).slice(0, 2), kind = it ? it.kind : k;
+    return { type: 'item', node, box, it, k, kind, foot, zone: ISLE.zoneOf(kind), r: box.getBoundingClientRect(), cx: e.clientX, cy: e.clientY, at: null, moved: false, trees: decoTrees().filter(x => x[3] !== ISLE.ART[k]) };
+  };
+  const decoDragMove = (g, e) => {
+    const fx = g.foot[0] + (e.clientX - g.cx) / g.r.width, fy = g.foot[1] + (e.clientY - g.cy) / g.r.height;
+    const spot = ISLE.fits(g.zone, fx, fy, g.kind, g.trees), show = spot || [fx, fy];
+    g.at = spot;
+    g.node.classList.add('lift'); g.node.classList.toggle('bad', !spot); g.node.style.zIndex = 900;
+    g.node.style.transform = `translate(${((show[0] - g.foot[0]) * g.box.offsetWidth).toFixed(1)}px,${((show[1] - g.foot[1]) * g.box.offsetHeight).toFixed(1)}px)`;
+  };
+  const decoDragEnd = (g, cancel) => {
+    const n = g.node; n.classList.remove('lift', 'bad');
+    if (!cancel && g.at) {
+      decoPush();
+      if (g.it) { g.it.x = +g.at[0].toFixed(3); g.it.y = +g.at[1].toFixed(3); }
+      else { const h = ISLE.HOME[g.k] || ISLE.MARCO_SPOT[g.k], m = isleDeco().moved; if (Math.hypot(h[0] - g.at[0], h[1] - g.at[1]) < .004) delete m[g.k]; else m[g.k] = [+g.at[0].toFixed(3), +g.at[1].toFixed(3)]; }
+      save(); decoRefresh(); return;
+    }
+    if (!cancel) toast(t().decoBad[g.zone]);
+    const from = n.style.transform; n.style.transform = ''; n.style.zIndex = '';
+    if (from && !CALM && n.animate) n.animate([{ transform: from }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+    if (worldS) worldS.place();
+  };
+  // O menu de uma coisa da ilha: virar, tamanho, cor (flores) e guardar na caixa; nos objetos da horta e nos marcos, voltar ao sítio.
+  let decoMenu = null;
+  const decoMenuClose = () => { if (decoMenu) { decoMenu.remove(); decoMenu = null; } document.querySelectorAll('#isleWorld .decoon').forEach(x => x.classList.remove('decoon')); };
+  document.addEventListener('pointerdown', e => { if (decoMenu && !decoMenu.contains(e.target) && !(e.target.closest && e.target.closest('#isleWorld .isledeco, #isleWorld .islething'))) decoMenuClose(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && decoMenu) decoMenuClose(); });
+  const decoEdit = (it, f) => { decoPush(); f(it); save(); decoRefresh(); const n = document.querySelector(`#isleWorld .isledeco[data-id="${it.id}"]`); if (n && isleDeco().items.includes(it)) decoTapItem(n); };
+  const decoTapItem = node => {
+    decoMenuClose(); if (!decoMode || !node.isConnected) return;
+    const it = node.dataset.id ? isleDeco().items.find(x => x.id === node.dataset.id) : null, k = node.dataset.k;
+    const btn = (label, fn, dis) => el('button', { class: 'dmbtn', disabled: !!dis, onclick: fn }, label);
+    let kids;
+    if (it) {
+      const D = ISLE.DECO[it.kind];
+      kids = [el('b', {}, t().decoNames[it.kind]),
+        el('div', { class: 'dmrow' }, btn(t().decoFlip, () => decoEdit(it, x => { x.flip = !x.flip; })),
+          btn(t().decoSmaller, () => decoEdit(it, x => { x.s = Math.max(0, x.s - 1); }), it.s === 0),
+          btn(t().decoBigger, () => decoEdit(it, x => { x.s = Math.min(2, x.s + 1); }), it.s === 2)),
+        D.tint ? el('div', { class: 'dmrow dmtints', role: 'group', 'aria-label': t().decoColor }, ISLE.TINTS.map((f, i) =>
+          el('button', { class: 'dmtint' + (it.tint === i ? ' on' : ''), 'aria-label': t().decoTints[i], 'aria-pressed': String(it.tint === i), onclick: () => decoEdit(it, x => { x.tint = i; }) },
+            el('img', { src: ISLE.file(D.img), alt: '', style: f ? `filter:${f}` : '' })))) : null,
+        btn(t().decoStore, () => { decoPush(); const d = isleDeco(); d.items = d.items.filter(x => x !== it); save(); decoRefresh(); })];
+    } else {
+      const moved = !!isleDeco().moved[k];
+      kids = [el('b', {}, ISLE.HOME[k] ? t().isleGroups[k] : upFirst(t().isleA[k])), el('span', { class: 'muted' }, t().decoKeep),
+        moved ? btn(t().decoHome, () => { decoPush(); delete isleDeco().moved[k]; save(); decoRefresh(); }) : null];
+    }
+    const m = decoMenu = el('div', { class: 'wpop decomenu', role: 'dialog', 'aria-label': t().decoTitle }, kids);
+    document.body.append(m); node.classList.add('decoon');
+    const r = node.getBoundingClientRect(), W = document.documentElement.clientWidth, pw = m.offsetWidth, ph = m.offsetHeight, cx = r.left + r.width / 2;
+    const head = document.querySelector('header.top').getBoundingClientRect().bottom, floor = decoMode.tray.getBoundingClientRect().top - 8;
+    const left = Math.max(10, Math.min(W - pw - 10, cx - pw / 2));
+    let top = r.top - ph - 12; const below = top < head + 4;
+    if (below) top = Math.min(r.bottom + 12, floor - ph);
+    m.classList.toggle('below', below);
+    m.style.cssText = `left:${Math.round(left)}px;top:${Math.round(Math.max(head + 4, top))}px;--ax:${Math.round(Math.max(18, Math.min(pw - 18, cx - left)))}px`;
+    if (!CALM && m.animate) m.animate([{ transform: 'scale(.85)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.3,1.35,.5,1)' });
+    const first = m.querySelector('button:not([disabled])'); if (first) first.focus({ preventScroll: true });
+  };
+  const decoUndo = () => {
+    if (!decoMode || !decoMode.undo.length) return;
+    const prev = cleanDeco(JSON.parse(decoMode.undo.pop()));
+    prev.seen = isleDeco().seen; prev.said = isleDeco().said;
+    state.baby.ilhaDeco = prev; save();
+    decoMode.name.value = prev.name; decoRefresh();
+  };
+  const decoResetAsk = () => openSheet(sheetHead('', t().decoReset), el('p', { style: 'margin-top:10px' }, t().decoResetAsk),
+    el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
+      el('button', { class: 'danger', onclick: () => {
+        decoPush(); const d = isleDeco(); Object.assign(d, { name: '', items: [], moved: {} }); save();
+        if (decoMode) decoMode.name.value = ''; closeSheet(); decoRefresh();
+      } }, t().decoReset)));
   let isleFitT = 0;
   const isleFitSoon = () => { cancelAnimationFrame(isleFitT); isleFitT = requestAnimationFrame(() => { isleFitT = 0; if (tab === 'today' && $('isleWorld')) { wpopClose(); worldLayout(); } }); };
   let isleResizeT = 0;
@@ -3133,7 +3497,7 @@
       const on = nuvemOn(), dayNum = Math.floor(parse(today).getTime() / 864e5);
       const next = CFG.milestones.find(m => m > new Set(state.log.map(e => e.food)).size);
       return [
-        el('section', { class: 'wtop' }, hello, on ? el('p', { class: 'skysay' }, NV.pick(NV.PHRASES.daily, dayNum)) : null),
+        el('section', { class: 'wtop' }, el('div', { class: 'wrow' }, hello, decoPill()), on ? el('p', { class: 'skysay' }, NV.pick(NV.PHRASES.daily, dayNum)) : null),
         el('div', { class: 'world', id: 'isleWorld' }),
         worldSheet(
           el('div', { class: 'glance whead' },
