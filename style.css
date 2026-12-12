@@ -954,6 +954,8 @@ dialog .card.links{border:0;padding:0}
 .islebox{position:absolute;inset:0}
 .isleimg{width:100%;height:100%;object-fit:cover;filter:var(--zdim)}
 .islenv{aspect-ratio:663/629}
+/* A sombra no chão: a nuvem pousa no feltro (fica no sítio quando ela salta ou respira). */
+.islenv::before{content:'';position:absolute;left:12%;right:12%;bottom:-9%;height:18%;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,rgba(38,46,26,.46),rgba(38,46,26,.2) 62%,transparent)}
 .islenv .nvchar{filter:drop-shadow(0 6px 8px rgba(70,51,43,.14))}
 .isle .on img,.isle .islenv.on .nvchar{filter:drop-shadow(0 0 6px rgba(255,236,190,.95)) drop-shadow(0 3px 3px rgba(70,51,43,.18))}
 .islecap{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;min-height:44px;margin:10px 2px 0;font-size:15px;line-height:1.35;color:var(--body)}
