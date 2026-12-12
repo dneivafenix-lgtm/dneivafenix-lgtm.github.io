@@ -257,9 +257,50 @@ window.DiaryIsle = (() => {
     path: [[0, .83], [.1, .845], [.2, .875], [.3, .905], [.5, .915], [.7, .935], [1, .95]],
     order: ['ervilhas', 'tomate', 'cenoura', 'batata-doce', 'brocolos', 'espinafres', 'courgette', 'abobora', 'morango', 'melancia']
   };
+  // ---------- O arquipélago ----------
+  // À volta da ilha grande flutuam três ilhas pequenas (img/ilha/ilhas/), ligadas a ela por pontes de nuvem que saem dos caminhos de
+  // creme: a cozinha à esquerda (receitas), o mercadinho à direita (sugestões da loja) e a árvore dos marcos lá em cima. Tudo em frações
+  // do lado do mapa (podem ser negativas ou passar de 1: ficam fora do quadrado do mapa). Ilha: [x, y, largura] com (x, y) no meio da
+  // imagem. Ponte: as duas pontas, de `a` a `b` (na horizontal ou na vertical; a espessura sai da proporção da própria imagem, por isso
+  // basta trocar os ficheiros das pontes). ART = tamanho natural de cada imagem (só para a primeira pintura, antes de a imagem chegar).
+  const ISLES_ART = { 'ilha-cozinha': [1200, 1118], 'ilha-arvore': [1200, 1187], 'ilha-mercado': [1200, 978], 'ponte-h': [1000, 359], 'ponte-v': [300, 765] };
+  const ISLANDS = {
+    cozinha: { img: 'ilha-cozinha', at: [-.42, .5, .55] },
+    arvore: { img: 'ilha-arvore', at: [.5, -.42, .55] },
+    mercado: { img: 'ilha-mercado', at: [1.42, .5, .55] }
+  };
+  // `deck` = a parte da espessura da imagem que assenta no caminho (na ponte em arco, os pés ficam entre 60 e 90 % da altura).
+  const BRIDGES = { cozinha: { img: 'ponte-h', a: [-.24, .52], b: [.07, .52], deck: .75 }, arvore: { img: 'ponte-v', a: [.5, -.22], b: [.5, .17], deck: .5 },
+    mercado: { img: 'ponte-h', a: [.93, .5], b: [1.21, .5], deck: .75 } };
+  const isleFile = k => `img/ilha/ilhas/${k}.webp`;
+  // O recorte de cada ilha (x0, y0, x1, y1), pela largura e pela proporção da imagem.
+  const isleBox = k => { const { img, at: [x, y, w] } = ISLANDS[k], [iw, ih] = ISLES_ART[img], h = w * ih / iw; return [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; };
+  // Até onde a câmara do mundo pode ir (x0, y0, x1, y1): as três ilhas e um pouco de céu à volta. Em baixo fica a borda do mapa.
+  const WORLD = [-.8, -.8, 1.8, .98];
+  Object.assign(ZONES, {
+    cozinha: { frame: isleBox('cozinha'), nuvem: [NUVEM[0], NUVEM[1], 1] },
+    arvore: { frame: isleBox('arvore'), nuvem: [NUVEM[0], NUVEM[1], 1] },
+    mercado: { frame: isleBox('mercado'), nuvem: [NUVEM[0], NUVEM[1], 1] }
+  });
+  // As placas das ilhas pequenas (o pé da placa, na relva de cada ilha, perto da ponte).
+  Object.assign(SIGNS, { cozinha: [-.33, .55], arvore: [.4, -.33], mercado: [1.54, .56] });
+  // Dentro de cada ilha. A cozinha (cozinha-grande.webp) e o mercadinho (mercado-grande.webp) são largos como a casinha; a árvore
+  // (arvore-grande.webp) é alta como a horta. Frações de cada imagem, medidas nela.
+  //   cozinha: o pé da nuvem (em cima do tapete) e a altura dela (fração da altura do quarto); look = onde a câmara abre.
+  //   mercado: o meio de cada um dos 6 cestos (x) e a boca deles (y), a largura de um cesto e o recorte da frente (de rim a fundo);
+  //   o quadro de ardósia (x0, y0, x1, y1).
+  //   arvore: onde fica pendurada cada bola dos marcos (o ponto do ramo) e o comprimento do fio; o banco do baloiço (para a nuvem).
+  const ROOMS = {
+    cozinha: { size: [2400, 1350], img: 'cozinha-grande', look: .47, nv: [.6, .885, .27] },
+    mercado: { size: [2400, 1350], img: 'mercado-grande', look: .5, baskets: [.269, .362, .454, .548, .64, .731], rim: .592, bottom: .685, bw: .084,
+      board: [.748, .378, .845, .507] },
+    arvore: { size: [1170, 2080], img: 'arvore-grande', hang: { 10: [.71, .612], 25: [.15, .628], 50: [.79, .527], 75: [.21, .535], 100: [.69, .418] }, cord: .035,
+      swing: [.311, .783] }
+  };
   // As outras coisas da ilha (pomar, quinta, lago) ficam na bandeja da horta, pela ordem da ilha: fruta, cereais, proteínas e o resto.
   const FARM = ['maca', 'pera', 'banana', 'abacate', 'laranja', 'pessego', 'pao', 'espiga', 'arroz', 'ovo', 'peixe', 'frango', 'iogurte', 'azeite'];
   return { GROUPS, BY_CAT, group, ART, GARDEN, DIM, file, MAP, HOME, NUVEM, ISLE_MARCOS, MARCO_ART, MARCO_SPOT, PAS, LIFE, LIFE_FROM, SKY_MARCOS, SKY_SPOT, STARS,
     grow, starSpots, rainy, snowy, DECO, DECO_S, DECO_MAX, NAME_MAX, earned, nextEarn, stats, GROUND, WATER, CLEARING, HOUSES, ground, water, walkable, sky, air, SIGN,
-    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, migrate, TINTS, ZONES, PLACES, SIGNS, MONTE, HORTA, FARM };
+    PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, migrate, TINTS, ZONES, PLACES, SIGNS, MONTE, HORTA, FARM,
+    ISLES_ART, ISLANDS, BRIDGES, isleFile, isleBox, WORLD, ROOMS };
 })();

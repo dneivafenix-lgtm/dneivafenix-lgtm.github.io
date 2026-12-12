@@ -1260,22 +1260,26 @@ Object.assign(window.DiaryI18n.fr, { zoneBack: 'Île', hortaTitle: 'Le potager',
   hortaSave: (n, meal) => `Enregistrer au ${meal.toLowerCase()}` + (n ? ` (${n})` : ''), casaTitle: 'La maisonnette', casaPages: 'Voir toutes les pages', casaShelf: 'Vos journées' });
 
 // O mundo grande: as placas de madeira das tabuletas do mapa e o monte (desabafar, com a pedra atirada ao lago, que não se guarda).
-Object.assign(window.DiaryI18n.pt, { signs: { horta: ['Horta', 'adicionar alimentos'], casa: ['Casinha', 'memórias e diário'], monte: ['Monte', 'desabafar'] },
+Object.assign(window.DiaryI18n.pt, { signs: { horta: ['Horta', 'adicionar alimentos'], casa: ['Casinha', 'memórias e diário'], monte: ['Monte', 'desabafar'],
+    cozinha: ['Cozinha', 'receitas'], arvore: ['Árvore dos marcos', 'os marcos do bebé'], mercado: ['Mercadinho', 'sugestões da loja'] },
   monteTitle: 'O monte', monteLead: 'Senta-te aqui um bocadinho. Podes escrever o que te pesa e deixá-lo ir.', monteTalk: 'Falar com a nuvem',
   stoneTitle: 'Atirar uma pedra ao lago', stonePlaceholder: 'Escreve o que te pesa…', stoneGo: 'Deixar ir', stoneFine: 'Não fica guardado em lado nenhum.',
   stoneGone: 'Foi-se. O lago fica com ela.', stoneHelp: 'Isso é mesmo pesado e não tens de o carregar sozinha. Liga já a alguém que te possa ajudar.',
   helpSns: 'Ligar SNS 24', help112: 'Ligar 112' });
-Object.assign(window.DiaryI18n.en, { signs: { horta: ['Garden', 'add foods'], casa: ['Little house', 'memories and diary'], monte: ['Hill', 'let it out'] },
+Object.assign(window.DiaryI18n.en, { signs: { horta: ['Garden', 'add foods'], casa: ['Little house', 'memories and diary'], monte: ['Hill', 'let it out'],
+    cozinha: ['Kitchen', 'recipes'], arvore: ['Milestone tree', 'baby’s milestones'], mercado: ['Little market', 'shop ideas'] },
   monteTitle: 'The hill', monteLead: 'Sit here for a little while. You can write what weighs on you and let it go.', monteTalk: 'Talk to the cloud',
   stoneTitle: 'Throw a stone into the lake', stonePlaceholder: 'Write what weighs on you…', stoneGo: 'Let it go', stoneFine: 'It isn’t saved anywhere.',
   stoneGone: 'Gone. The lake keeps it.', stoneHelp: 'That sounds really heavy, and you don’t have to carry it alone. Please call someone who can help right now.',
   helpSns: 'Call SNS 24 (Portugal)', help112: 'Call 112' });
-Object.assign(window.DiaryI18n.es, { signs: { horta: ['Huerto', 'añadir alimentos'], casa: ['Casita', 'recuerdos y diario'], monte: ['Colina', 'desahogarse'] },
+Object.assign(window.DiaryI18n.es, { signs: { horta: ['Huerto', 'añadir alimentos'], casa: ['Casita', 'recuerdos y diario'], monte: ['Colina', 'desahogarse'],
+    cozinha: ['Cocina', 'recetas'], arvore: ['Árbol de los hitos', 'los hitos del bebé'], mercado: ['Mercadillo', 'ideas de la tienda'] },
   monteTitle: 'La colina', monteLead: 'Siéntate aquí un ratito. Puedes escribir lo que te pesa y dejarlo ir.', monteTalk: 'Hablar con la nube',
   stoneTitle: 'Tirar una piedra al lago', stonePlaceholder: 'Escribe lo que te pesa…', stoneGo: 'Dejar ir', stoneFine: 'No se guarda en ningún sitio.',
   stoneGone: 'Se fue. El lago se la queda.', stoneHelp: 'Eso es muy pesado y no tienes que cargarlo sola. Llama ahora a alguien que pueda ayudarte.',
   helpSns: 'Llamar al SNS 24 (Portugal)', help112: 'Llamar al 112' });
-Object.assign(window.DiaryI18n.fr, { signs: { horta: ['Potager', 'ajouter des aliments'], casa: ['Maisonnette', 'souvenirs et journal'], monte: ['Colline', 'se confier'] },
+Object.assign(window.DiaryI18n.fr, { signs: { horta: ['Potager', 'ajouter des aliments'], casa: ['Maisonnette', 'souvenirs et journal'], monte: ['Colline', 'se confier'],
+    cozinha: ['Cuisine', 'recettes'], arvore: ['Arbre des étapes', 'les étapes de bébé'], mercado: ['Petit marché', 'idées de la boutique'] },
   monteTitle: 'La colline', monteLead: 'Asseyez-vous ici un moment. Vous pouvez écrire ce qui vous pèse et le laisser partir.', monteTalk: 'Parler au nuage',
   stoneTitle: 'Jeter une pierre dans le lac', stonePlaceholder: 'Écrivez ce qui vous pèse…', stoneGo: 'Laisser partir', stoneFine: 'Rien n’est enregistré nulle part.',
   stoneGone: 'C’est parti. Le lac la garde.', stoneHelp: 'Cela semble vraiment lourd, et vous n’avez pas à le porter seule. Appelez tout de suite quelqu’un qui peut vous aider.',
@@ -1289,3 +1293,16 @@ Object.assign(window.DiaryI18n.es, { musicTitle: 'Música de fondo', musicLabel:
   musicNote: 'Baja sola cuando hay una voz y se calla mientras el micrófono escucha. Está apagada hasta que la enciendas.' });
 Object.assign(window.DiaryI18n.fr, { musicTitle: 'Musique de fond', musicLabel: 'Jouer une musique douce quand l’app est ouverte',
   musicNote: 'Elle baisse toute seule pour les voix et se tait quand le micro écoute. Elle reste coupée tant que vous ne l’activez pas.' });
+// As ilhas pequenas à volta da ilha grande: a cozinha (receitas), a árvore dos marcos e o mercadinho (sugestões da loja).
+Object.assign(window.DiaryI18n.pt, { cozinhaTitle: 'A cozinha', cozinhaLead: 'Receitas para esta fase', cozinhaAll: 'Ver todas as receitas',
+  arvoreTitle: 'A árvore dos marcos', arvoreAt: m => `${m} alimentos`, arvoreSoon: (m, k) => k === 1 ? `Falta 1 alimento para chegar aos ${m}.` : `Faltam ${k} alimentos para chegar aos ${m}.`,
+  arvoreProgress: 'Ver o progresso', mercadoTitle: 'O mercadinho', mercadoNone: 'Por agora não há sugestões para mostrar aqui.' });
+Object.assign(window.DiaryI18n.en, { cozinhaTitle: 'The kitchen', cozinhaLead: 'Recipes for this stage', cozinhaAll: 'See all recipes',
+  arvoreTitle: 'The milestone tree', arvoreAt: m => `${m} foods`, arvoreSoon: (m, k) => k === 1 ? `1 more food to reach ${m}.` : `${k} more foods to reach ${m}.`,
+  arvoreProgress: 'See progress', mercadoTitle: 'The little market', mercadoNone: 'No suggestions to show here for now.' });
+Object.assign(window.DiaryI18n.es, { cozinhaTitle: 'La cocina', cozinhaLead: 'Recetas para esta etapa', cozinhaAll: 'Ver todas las recetas',
+  arvoreTitle: 'El árbol de los hitos', arvoreAt: m => `${m} alimentos`, arvoreSoon: (m, k) => k === 1 ? `Falta 1 alimento para llegar a ${m}.` : `Faltan ${k} alimentos para llegar a ${m}.`,
+  arvoreProgress: 'Ver el progreso', mercadoTitle: 'El mercadillo', mercadoNone: 'Por ahora no hay sugerencias para mostrar aquí.' });
+Object.assign(window.DiaryI18n.fr, { cozinhaTitle: 'La cuisine', cozinhaLead: 'Recettes pour cette étape', cozinhaAll: 'Voir toutes les recettes',
+  arvoreTitle: 'L’arbre des étapes', arvoreAt: m => `${m} aliments`, arvoreSoon: (m, k) => k === 1 ? `Encore 1 aliment pour arriver à ${m}.` : `Encore ${k} aliments pour arriver à ${m}.`,
+  arvoreProgress: 'Voir les progrès', mercadoTitle: 'Le petit marché', mercadoNone: 'Pas de suggestions à montrer ici pour l’instant.' });

@@ -2444,8 +2444,23 @@
     const go = k => () => k === 'pomar' ? zoneOpen('horta', { farm: true }) : zoneOpen(k);
     const places = world ? Object.entries(ISLE.PLACES).map(([k, [x0, y0, x1, y1]]) => el('button', { class: 'isleplace', 'data-z': k, tabindex: -1, 'aria-hidden': 'true', onclick: go(k),
       style: `left:${pc(x0)};top:${pc(y0)};width:${pc(x1 - x0)};height:${pc(y1 - y0)}` })) : null;
-    const boards = world ? Object.entries(ISLE.SIGNS).map(([k, [x, y]]) => el('button', { class: 'isign', 'data-z': k, 'aria-label': t().signs[k].join(': '), onclick: go(k),
-      style: `left:${pc(x)};top:${pc(y)}` }, el('span', { class: 'isignb' }, el('b', {}, t().signs[k][0]), el('span', {}, t().signs[k][1])))) : null;
+    const board = (cls, k, [x, y]) => el('button', { class: cls, 'data-z': k, 'aria-label': t().signs[k].join(': '), onclick: go(k),
+      style: `left:${pc(x)};top:${pc(y)}` }, el('span', { class: 'isignb' }, el('b', {}, t().signs[k][0]), el('span', {}, t().signs[k][1])));
+    const boards = world ? Object.entries(ISLE.SIGNS).filter(([k]) => !ISLE.ISLANDS[k]).map(([k, p]) => board('isign', k, p)) : null;
+    // À volta da ilha grande (só no mundo): as pontes de nuvem, as três ilhas pequenas (cada uma abre a sua zona) e as placas delas.
+    // Por cima do mapa (as pontas das pontes pousam na borda dele). As imagens só se pedem quando a câmara chega perto (isleNear).
+    const outer = world ? (() => {
+      const A = ISLE.ISLES_ART, img = (k, cls) => el('img', { class: cls, 'data-src': ISLE.isleFile(k), alt: '', width: A[k][0], height: A[k][1], loading: 'lazy', decoding: 'async', draggable: false });
+      const bridges = Object.entries(ISLE.BRIDGES).map(([k, { img: im, a, b, deck = .5 }]) => {
+        const hor = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]), d = (-deck * 100).toFixed(1) + '%';
+        return el('span', { class: 'islebridge ' + (hor ? 'h' : 'v'), 'data-i': k, 'aria-hidden': 'true',
+          style: hor ? `left:${pc(Math.min(a[0], b[0]))};top:${pc((a[1] + b[1]) / 2)};width:${pc(Math.abs(b[0] - a[0]))};translate:0 ${d}`
+            : `left:${pc((a[0] + b[0]) / 2)};top:${pc(Math.min(a[1], b[1]))};height:${pc(Math.abs(b[1] - a[1]))};translate:${d} 0` }, img(im, 'islebridgeimg'));
+      });
+      const isles = Object.entries(ISLE.ISLANDS).map(([k, { img: im, at: [x, y, w] }], i) => el('button', { class: 'isleisle', 'data-i': k, tabindex: -1, 'aria-hidden': 'true', onclick: go(k),
+        style: `left:${pc(x - w / 2)};top:${pc(y)};width:${pc(w)};--bd:-${(i * 2.7).toFixed(1)}s` }, img(im, 'isleisleimg')));
+      return el('div', { class: 'isleout' }, isles, bridges, Object.keys(ISLE.ISLANDS).map(k => board('isignx', k, ISLE.SIGNS[k])));
+    })() : null;
     // Duas camadas, para o parallax ao inclinar o telemóvel (só na folha): o mapa e, por cima, o céu da borda (estrelas, sol ou lua, marcos do céu).
     const scene = el('div', { class: 'isle' + (night ? ' night' : '') },
       el('div', { class: 'islelayer islefar', 'data-depth': 6 },
@@ -2455,7 +2470,7 @@
       el('div', { class: 'islelayer islenear', 'data-depth': 11 }, el('i', { class: 'isleshade', 'aria-hidden': 'true' }),
         el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: mapBig ? ISLE.MAP.big : ISLE.MAP.src, alt: '', decoding: 'async', draggable: false }),
           world ? places : null, horta, marcos, life, nv,
-          isleDeco().items.map(decoNode), world ? boards : null)),
+          isleDeco().items.map(decoNode), world ? boards : null), outer),
       snow);
     // O letreiro com o nome da ilha (no mundo do «Hoje»), por cima do meio da ilha.
     const sign = world ? el('p', { class: 'islesign', style: `left:${ISLE.SIGN[0]}%;top:${ISLE.SIGN[1]}%;max-width:${ISLE.SIGN[2]}%` }, isleTitle()) : null;
@@ -2719,11 +2734,31 @@
   // «reduzir movimento» tudo salta logo para o sítio. Tocar numa coisa continua a abrir o balão; tocar no chão leva a nuvem até lá.
   const ZM = { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0, vz: 0, vx: 0, vy: 0, moving: false, hold: false };
   const Z_MAX = 1.6, CAM_M = .02; // CAM_M = quanto da borda do mapa (nuvens) pode ficar fora do ecrã
-  const zMin = () => WL0 ? Math.min(1, Math.max(.8, Math.max(WL0.W, WL0.H) / (WL0.S * (1 - 2 * CAM_M)))) : 1;
-  // Os limites da câmara (translate do mapa) para um zoom: o mapa tapa sempre o ecrã.
+  // O mínimo: a decorar, o mapa tapa sempre o ecrã; no mundo, afasta-se até se verem as três ilhas pequenas lado a lado (nunca abaixo de 0,15×).
+  const zMin = () => {
+    if (!WL0) return 1;
+    const cover = Math.min(1, Math.max(.8, Math.max(WL0.W, WL0.H) / (WL0.S * (1 - 2 * CAM_M))));
+    if (decoMode) return cover;
+    const [x0, , x1] = ISLE.WORLD;
+    return Math.min(cover, Math.max(.15, WL0.W / (WL0.S * (x1 - x0))));
+  };
+  // Os limites da câmara (translate do mapa) para um zoom. A decorar, o mapa tapa sempre o ecrã; no mundo, a câmara vai até às ilhas
+  // pequenas (ilha.js > WORLD; em baixo pára na borda do mapa, como antes). Se o mundo couber no ecrã, fica ao meio.
   const camLim = z => {
-    const { W, H, S } = WL0, w = S * z, m = w * CAM_M, lim = (v, n) => { const lo = n - w + m, hi = -m; return lo > hi ? [(n - w) / 2, (n - w) / 2] : [lo, hi]; };
-    return [lim(0, W), lim(0, H)];
+    const { W, H, S } = WL0, w = S * z, m = w * CAM_M;
+    if (decoMode) { const lim = (v, n) => { const lo = n - w + m, hi = -m; return lo > hi ? [(n - w) / 2, (n - w) / 2] : [lo, hi]; }; return [lim(0, W), lim(0, H)]; }
+    const [X0, Y0, X1, Y1] = ISLE.WORLD, lim = (n, a, b) => { const lo = n - b * w, hi = -a * w; return lo > hi ? [(lo + hi) / 2, (lo + hi) / 2] : [lo, hi]; };
+    return [lim(W, X0, X1), lim(H, Y0, Y1)];
+  };
+  // As ilhas pequenas: a imagem (e a da ponte) só se pede quando a câmara chega perto; fora do ecrã não balançam.
+  const isleLoad = k => document.querySelectorAll(`#isleWorld .isleout [data-i="${k}"] img[data-src]`).forEach(i => { i.src = i.dataset.src; i.removeAttribute('data-src'); });
+  const isleNear = box => {
+    const S = WL0.S * ZM.z, x0 = -ZM.x / S, y0 = -ZM.y / S, x1 = x0 + WL0.W / S, y1 = y0 + WL0.H / S, m = .2;
+    box.querySelectorAll('.isleout .isleisle').forEach(b => {
+      const [a0, b0, a1, b1] = ISLE.isleBox(b.dataset.i), seen = a1 > x0 && a0 < x1 && b1 > y0 && b0 < y1;
+      b.classList.toggle('away', !seen);
+      if (a1 > x0 - m && a0 < x1 + m && b1 > y0 - m && b0 < y1 + m) isleLoad(b.dataset.i);
+    });
   };
   const zoomEls = () => { const st = document.querySelector('#isleWorld .wstage'); return st && st.firstChild && WL0 ? { st, zw: st.firstChild, s: WL0.S } : null; };
   const soft = (v, lo, hi, f = .35) => v < lo ? lo - (lo - v) * f : v > hi ? hi + (v - hi) * f : v;
@@ -2733,14 +2768,15 @@
     const box = $('isleWorld');
     box.dataset.zoom = ZM.z.toFixed(2); box.style.setProperty('--iz', (1 / ZM.z).toFixed(4));
     box.classList.toggle('zoomed', ZM.z > 1.02);
-    signFit(box);
+    box.classList.toggle('far', ZM.z < .55); // muito afastado: as placas da ilha grande saem (ficam as das ilhas pequenas)
+    signFit(box); isleNear(box);
   };
   // As placas não ficam cortadas na borda do ecrã: quando o poste está mesmo à beira (ou um pouco fora), a placa encosta-se à borda e
   // ganha uma setinha a apontar para o sítio. Com o poste muito longe, a placa sai do ecrã com o mapa.
   const signFit = box => {
     if (!WL0) return;
     const W = WL0.W, sc = Math.max(1, ZM.z), m = 10;
-    box.querySelectorAll('.isign').forEach(s => {
+    box.querySelectorAll('.isign, .isignx').forEach(s => {
       const b = s.firstChild, p = ISLE.SIGNS[s.dataset.z]; if (!b || !p) return;
       const half = b.offsetWidth * sc / 2, cx = ZM.x + p[0] * WL0.S * ZM.z;
       let d = cx - half < m ? m - (cx - half) : cx + half > W - m ? (W - m) - (cx + half) : 0;
@@ -3154,7 +3190,7 @@
     document.body.style.setProperty('--zt', Math.round(head) + 'px');
     const bar = zone.ui.find(n => n.classList.contains('zonebar')), tray = zone.ui.find(n => n.classList.contains('zonetray') || n.classList.contains('montepanel'));
     const low = zone.lastLow = zone.low ? zone.low() : tray ? tray.offsetHeight : 0; // o que tapa o fundo do ecrã (o painel, ou o cartão que subiu)
-    const B = zone.kind === 'casa' ? { l: 0, r: W, t: head, b: H }
+    const B = ['casa', 'cozinha', 'mercado'].includes(zone.kind) ? { l: 0, r: W, t: head, b: H }
       : { l: 8, r: W - 8, t: (bar ? bar.getBoundingClientRect().bottom : head) + 4, b: H - low + 6 };
     const cam = zone.cam = zoneCam(Z, B);
     const extra = zone.place ? zone.place(cam, B) : null; // o balão da nuvem vai com a câmara
@@ -3189,7 +3225,9 @@
     $('isleWorld').classList.add('zoning'); zoneInert(true);
     worldS.nv.getAnimations().forEach(a => a.cancel());
     if (kind === 'monte') worldS.nv.style.zIndex = 300;
-    const ui = kind === 'horta' ? hortaUI() : kind === 'monte' ? monteUI() : kind === 'conversa' ? conversaUI(opts) : casaUI();
+    if (ISLE.ISLANDS[kind]) isleLoad(kind); // a ilha pequena aparece na viagem
+    const ui = kind === 'horta' ? hortaUI() : kind === 'monte' ? monteUI() : kind === 'conversa' ? conversaUI(opts)
+      : kind === 'cozinha' ? cozinhaUI() : kind === 'mercado' ? mercadoUI() : kind === 'arvore' ? arvoreUI() : casaUI();
     Object.assign(zone, { ui: ui.nodes, place: ui.place, bye: ui.bye });
     // A zona aparece na segunda metade da viagem (na casinha, o interior cobre o mundo como quem entra pela porta).
     ui.nodes.forEach(n => { n.classList.add('zui'); n.style.transitionDuration = (ms ? Math.round(ms * .5) : 160) + 'ms'; n.style.transitionDelay = Math.round(ms * .5) + 'ms'; document.body.append(n); });
@@ -3491,6 +3529,156 @@
     drawMoments();
     return { nodes: [scene], place, after: () => {
       if (zone && zone.first && nuvemOn()) nv.append(el('p', { class: 'casasay', role: 'status' }, NV.PHRASES.zona.casa));
+    } };
+  };
+  // ---- As ilhas pequenas: a cozinha, o mercadinho e a árvore dos marcos ----
+  // A cozinha e o mercadinho são quartos largos como a casinha (cabem na altura e arrastam-se para o lado, com balanço, presos nas
+  // pontas; sem balanço com «reduzir movimento»). Por baixo, um cartão com o que lá há. Frações de cada imagem em ilha.js > ROOMS.
+  const zpx = v => v.toFixed(1) + 'px';
+  const wideRoom = (RM, items) => {
+    const [IW, IH] = RM.size;
+    const room = el('img', { class: 'casaroomimg', src: ISLE.isleFile(RM.img), alt: '', width: IW, height: IH, decoding: 'async', draggable: false });
+    const pan = el('div', { class: 'casapan' }, room, items);
+    const view = el('div', { class: 'casaview roomview' }, pan);
+    const cam = { x: 0, max: 0, rw: 0, v: 0, raf: 0, drag: null, moved: 0 };
+    const panSet = x => { cam.x = Math.max(0, Math.min(cam.max, x)); pan.style.transform = `translate3d(${(-cam.x).toFixed(1)}px,0,0)`; };
+    const panEat = () => Date.now() - cam.moved < 350;
+    const glide = () => {
+      let last = performance.now();
+      const go = now => {
+        const dt = Math.min(48, now - last); last = now;
+        cam.v *= Math.exp(-dt / 260); panSet(cam.x + cam.v * dt);
+        if (Math.abs(cam.v) > .02 && cam.x > 0 && cam.x < cam.max) cam.raf = requestAnimationFrame(go); else cam.raf = 0;
+      };
+      cam.raf = requestAnimationFrame(go);
+    };
+    view.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      cancelAnimationFrame(cam.raf); cam.v = 0;
+      cam.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, c0: cam.x, on: false, t: e.timeStamp, lx: e.clientX };
+    });
+    view.addEventListener('pointermove', e => {
+      const d = cam.drag; if (!d || d.id !== e.pointerId) return;
+      const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+      if (!d.on) { if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return; d.on = true; try { view.setPointerCapture(e.pointerId); } catch { /* sem captura */ } }
+      const dt = Math.max(1, e.timeStamp - d.t);
+      cam.v = .8 * (-(e.clientX - d.lx) / dt) + .2 * cam.v; d.t = e.timeStamp; d.lx = e.clientX;
+      panSet(d.c0 - dx);
+    });
+    const end = e => {
+      const d = cam.drag; if (!d || d.id !== e.pointerId) return;
+      cam.drag = null;
+      if (!d.on) return;
+      cam.moved = Date.now();
+      if (!CALM && e.type === 'pointerup' && e.timeStamp - d.t < 80) glide();
+    };
+    view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
+    view.addEventListener('click', e => { if (panEat()) { e.preventDefault(); e.stopPropagation(); } }, true); // um arrastar não abre nada
+    // Cabe na altura (cerca de 3/5 do ecrã); num ecrã largo e baixo, cabe na largura e mostra a parte de baixo. Devolve a altura da vista.
+    const place = (scene, put) => {
+      const W = scene.clientWidth, H = scene.clientHeight;
+      const vh = Math.round(Math.max(300, Math.min(H * .6, 620)));
+      const k = Math.max(vh / IH, W / IW), rw = k * IW, rh = k * IH, top = Math.min(0, vh - rh);
+      const f0 = cam.rw ? (cam.x + W / 2) / cam.rw : RM.look;
+      view.style.height = zpx(vh);
+      Object.assign(pan.style, { width: zpx(rw), height: zpx(rh), top: zpx(top) });
+      put(rw, rh);
+      cam.rw = rw; cam.max = Math.max(0, rw - W);
+      panSet(f0 * rw - W / 2);
+      return vh;
+    };
+    return { view, place, panEat };
+  };
+  // O cartão por baixo do quarto (como o caderno da casinha): começa um pouco por cima do fundo da vista.
+  const roomDesk = (desk, vh) => { const head = parseFloat(document.body.style.getPropertyValue('--zt')) || 56; desk.style.paddingTop = zpx(Math.max(vh - 18, head + 60)); };
+  // A cozinha: a nuvem de feltro no tapete e, por baixo, as receitas da fase do bebé (as mesmas da lista das receitas; tocar abre a receita).
+  const cozinhaUI = () => {
+    const RM = ISLE.ROOMS.cozinha, art = nuvemArt('felt'); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
+    const nv = el('span', { class: 'roomnv', 'aria-hidden': 'true' }, art);
+    const rm = wideRoom(RM, [nv]);
+    const st = hasRecipes() ? babyStage() || R.stages[0] : null;
+    const list = st === null ? [] : R.list.filter(r => r.min <= st).sort((a, b) => (b.min === st) - (a.min === st)).slice(0, 8);
+    const desk = el('div', { class: 'casadesk' }, el('section', { class: 'card roomcard' },
+      el('p', { class: 'eyebrow' }, t().tabRecipes), el('h2', {}, t().cozinhaLead),
+      list.length ? el('div', { class: 'rlist' }, list.map(recipeRow)) : el('p', { class: 'muted' }, t().recipesEmpty),
+      TABS.some(x => x[0] === 'recipes') ? el('button', { class: 'ghost roomall', onclick: () => { zoneDrop(); tab = 'recipes'; render(); window.scrollTo(0, 0); } }, t().cozinhaAll) : null));
+    const scene = el('section', { class: 'casa room', 'data-room': 'cozinha', 'aria-label': t().cozinhaTitle }, rm.view, zoneBar(t().cozinhaTitle), desk);
+    const place = () => roomDesk(desk, rm.place(scene, (rw, rh) => {
+      const h = rh * RM.nv[2], w = h * 663 / 629;
+      Object.assign(nv.style, { left: zpx(rw * RM.nv[0] - w / 2), top: zpx(rh * RM.nv[1] - h), width: zpx(w), height: zpx(h) });
+    }));
+    return { nodes: [scene], place, after: () => {} };
+  };
+  // O mercadinho: as sugestões da loja para a fase do bebé (as mesmas do cartão «Para esta fase»: só artigos com foto, sem preços),
+  // uma em cada cesto, a espreitar por cima da borda (a frente do cesto é um recorte da própria imagem, por cima da foto). Tocar abre o
+  // artigo na loja. Com menos artigos do que cestos, os outros ficam vazios. Só nos idiomas da loja; nos outros, os cestos ficam vazios.
+  const mercadoItems = () => shopOn() && SHOP.phases ? (SHOP.phases[phaseKey()] || []).filter(h => SHOP.images && SHOP.images[h]).slice(0, ISLE.ROOMS.mercado.baskets.length) : [];
+  const mercadoUI = () => {
+    const RM = ISLE.ROOMS.mercado, items = mercadoItems(), name = h => (SHOP.names || {})[h] || h, photo = (h, w) => SHOP.imageBase + SHOP.images[h] + '&width=' + w;
+    const goods = items.map(h => el('a', { class: 'mgood', href: shopUrl(h, 'mercadinho'), target: '_blank', rel: 'noopener', 'aria-label': name(h) },
+      el('img', { src: photo(h, 200), alt: '', width: 200, height: 200, decoding: 'async', draggable: false })));
+    const fronts = items.map(() => el('span', { class: 'mfront', 'aria-hidden': 'true' }));
+    const board = el('span', { class: 'mboard', 'aria-hidden': 'true' }, el('span', {}, t().signs.mercado[0]));
+    const rm = wideRoom(RM, [...goods, ...fronts, board]);
+    const desk = el('div', { class: 'casadesk' }, el('section', { class: 'card roomcard' },
+      el('p', { class: 'eyebrow' }, t().shopTitle),
+      items.length ? [el('h2', {}, t().phaseTitle[phaseKey()]),
+        el('div', { class: 'mlist' }, items.map(h => el('a', { class: 'mrow', href: shopUrl(h, 'mercadinho'), target: '_blank', rel: 'noopener' },
+          el('img', { src: photo(h, 120), alt: '', width: 120, height: 120, loading: 'lazy', decoding: 'async' }), el('span', {}, name(h)), el('span', { 'aria-hidden': 'true' }, '›')))),
+        el('p', { class: 'fine' }, t().shopSugNote)] : el('p', { class: 'muted' }, t().mercadoNone)));
+    const scene = el('section', { class: 'casa room', 'data-room': 'mercado', 'aria-label': t().mercadoTitle }, rm.view, zoneBar(t().mercadoTitle), desk);
+    const place = () => roomDesk(desk, rm.place(scene, (rw, rh) => {
+      const bw = RM.bw * rw, d = bw * .78;
+      items.forEach((_, i) => {
+        const cx = RM.baskets[i] * rw, rim = RM.rim * rh;
+        Object.assign(goods[i].style, { left: zpx(cx - d / 2), top: zpx(rim - d * .64), width: zpx(d), height: zpx(d) });
+        Object.assign(fronts[i].style, { left: zpx(cx - bw / 2), top: zpx(rim), width: zpx(bw), height: zpx((RM.bottom - RM.rim) * rh),
+          backgroundSize: `${zpx(rw)} ${zpx(rh)}`, backgroundPosition: `${zpx(-(cx - bw / 2))} ${zpx(-rim)}` });
+      });
+      const [x0, y0, x1, y1] = RM.board;
+      Object.assign(board.style, { left: zpx(x0 * rw), top: zpx(y0 * rh), width: zpx((x1 - x0) * rw), height: zpx((y1 - y0) * rh), fontSize: zpx(Math.max(11, (x1 - x0) * rw * .2)) });
+    }));
+    return { nodes: [scene], place, after: () => {} };
+  };
+  // A árvore dos marcos: a árvore alta desliza na vertical (como a horta); os marcos ficam pendurados nos ramos, bolas de feltro desenhadas
+  // em CSS: as já ganhas com cor e o número; a próxima com contorno; as outras mais apagadas. Tocar numa ganha abre o certificado de
+  // sempre (partilhar, guardar, prémio); numa por ganhar, diz quanto falta. A nuvem de feltro senta-se no baloiço.
+  const arvoreUI = () => {
+    const RM = ISLE.ROOMS.arvore, n = triedCount(), next = CFG.milestones.find(m => m > n);
+    const art = nuvemArt('felt'); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
+    const nv = el('span', { class: 'arvnv', 'aria-hidden': 'true' }, art);
+    const img = el('img', { class: 'arvimg', src: ISLE.isleFile(RM.img), alt: '', width: RM.size[0], height: RM.size[1], decoding: 'async', draggable: false });
+    const balls = CFG.milestones.filter(m => RM.hang[m]).map((m, i) => {
+      const got = n >= m, cls = got ? 'got' : m === next ? 'next' : 'later';
+      const b = el('button', { class: 'arvball ' + cls, 'data-m': m, style: `--i:${i}`, 'aria-label': got ? t().certOpen(m) : t().arvoreSoon(m, m - n),
+        onclick: () => got ? openMarco(m) : wpopOpen(b.querySelector('.arvorb'), t().arvoreAt(m), [t().arvoreSoon(m, m - n)]) },
+      el('i', { class: 'arvcord', 'aria-hidden': 'true' }), el('span', { class: 'arvorb', 'aria-hidden': 'true' }, el('b', {}, String(m))));
+      return b;
+    });
+    const tree = el('div', { class: 'arvtree' }, img, nv, balls);
+    const tray = el('section', { class: 'zonetray arvtray', 'aria-label': t().arvoreTitle },
+      el('p', { class: 'arvline' }, el('b', {}, t().isleTried(n)), el('span', { class: 'muted' }, next ? t().nextMilestone(next) : t().allDone)),
+      el('button', { class: 'ghost small zall', onclick: () => { zoneDrop(); tab = 'progress'; render(); window.scrollTo(0, 0); } }, t().arvoreProgress));
+    const scroll = el('section', { class: 'hortascroll arvscroll', 'aria-label': t().arvoreTitle }, el('div', { class: 'hortapage' }, tree));
+    const place = () => {
+      const W = scroll.clientWidth, head = parseFloat(document.body.style.getPropertyValue('--zt')) || 56, [IW, IH] = RM.size;
+      const Wd = Math.min(W * 1.1, 620), Hd = Wd * IH / IW, L = (W - Wd) / 2;
+      scroll.style.paddingTop = zpx(head); scroll.style.paddingBottom = zpx(tray.offsetHeight + 8);
+      Object.assign(tree.style, { height: zpx(Hd) });
+      Object.assign(img.style, { left: zpx(L), width: zpx(Wd), height: zpx(Hd) });
+      img.classList.toggle('narrow', Wd < W);
+      const d = Math.max(48, Math.min(72, Wd * .13));
+      balls.forEach(b => { const [x, y] = RM.hang[b.dataset.m], cord = RM.cord * Hd;
+        Object.assign(b.style, { left: zpx(L + x * Wd - d / 2), top: zpx(y * Hd), width: zpx(d), height: zpx(cord + d) }); });
+      const nh = Wd * .2, nw = nh * 663 / 629, [sx, sy] = RM.swing;
+      Object.assign(nv.style, { left: zpx(L + sx * Wd - nw / 2), top: zpx(sy * Hd - nh * .86), width: zpx(nw), height: zpx(nh) });
+    };
+    return { nodes: [scroll, zoneBar(t().arvoreTitle), tray], place, after: () => {
+      // Abre com os marcos à vista: o meio dos ramos ao meio do espaço entre a barra e a bandeja.
+      const b = balls[0]; if (!b) return;
+      const ys = Object.values(RM.hang).map(p => p[1]), mid = (Math.min(...ys) + Math.max(...ys)) / 2 * tree.offsetHeight;
+      const head = parseFloat(scroll.style.paddingTop) || 56, vis = scroll.clientHeight - head - (parseFloat(scroll.style.paddingBottom) || 0);
+      scroll.scrollTop = Math.max(0, mid - vis / 2);
     } };
   };
   // ---- O monte (desabafar) ----
