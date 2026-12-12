@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ilha da nuvem</title>
+  <meta name="description" content="Esboço: entrar na ilha da nuvem, um planeta pequenino que se roda com o dedo.">
+  <meta name="theme-color" content="#faf6f0">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
+  <link rel="preload" href="fonts/gilda-display-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="planeta.css">
+</head>
+<body>
+  <!-- Esboço à parte da app (não está no sw.js nem no index.html): a ilha vista de dentro, como o planeta do Tolan. -->
+  <main class="pt" id="pt" aria-label="A ilha da nuvem">
+    <div class="pt-sky" aria-hidden="true"><div class="pt-strip" id="ptStrip"></div></div>
+    <div class="pt-veil" aria-hidden="true"></div>
+    <img class="pt-astro" id="ptAstro" alt="" aria-hidden="true" draggable="false">
+    <div class="pt-clouds" id="ptClouds" aria-hidden="true"></div>
+    <div class="pt-planet" id="ptPlanet">
+      <div class="pt-atmo" aria-hidden="true"></div>
+      <div class="pt-ground" id="ptGround"></div>
+      <div class="pt-shade" aria-hidden="true"></div>
+    </div>
+    <div class="pt-orbit" id="ptOrbit"></div>
+    <button class="pt-nv" id="ptNv" type="button" aria-label="A nuvem" data-name="A nuvem">
+      <span class="pt-nvshadow"></span>
+      <span class="pt-nvwalk" id="ptWalk">
+        <span class="pt-nvbody">
+          <img class="pt-nvimg" src="img/nuvem.webp" alt="" width="663" height="629" draggable="false">
+          <img class="pt-face f-open" src="img/nuvem-open.webp" alt="" width="421" height="195" draggable="false">
+          <img class="pt-face f-happy" src="img/nuvem-happy.webp" alt="" width="421" height="195" draggable="false">
+        </span>
+        <span class="pt-zzz" aria-hidden="true"><i>z</i><i>z</i><i>z</i></span>
+      </span>
+    </button>
+    <a class="pt-back" href="index.html">‹ Voltar</a>
+    <p class="pt-hint" id="ptHint" aria-live="polite"><span aria-hidden="true">‹</span> Arrasta para dar a volta à ilha <span aria-hidden="true">›</span></p>
+    <p class="pt-label" id="ptLabel" role="status" aria-live="polite"></p>
+  </main>
+  <script src="planeta.js"></script>
+</body>
+</html>
