@@ -1274,6 +1274,8 @@ body.onworld .tabs{left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0
   border-radius:24px;background:color-mix(in srgb,var(--card) 58%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);
   box-shadow:0 14px 34px -18px rgba(70,51,43,.55)}
 body.onworld .tabs button{min-height:48px}
+/* Ecrãs estreitos (iPhone SE): menos margem e letra um pouco menor, para os nomes não se colarem. */
+@media (max-width:374px){body.onworld .tabs{left:6px;right:6px;padding:4px 2px}body.onworld .tabs button{font-size:10.5px;letter-spacing:-.015em}}
 /* A gaveta fechada: só a pega, com as quatro refeições (cheia = já tem registo; com anel = está na hora). */
 .whandle{flex:none;display:grid;justify-items:center;align-content:start;gap:7px;height:auto;margin:0 -14px -4px;padding:8px 0 10px}
 .whandle .wgrip{display:block;width:42px;height:5px;border-radius:999px;background:var(--edge)}

@@ -226,4 +226,17 @@ module.exports = async ({ browser, base }) => {
     ok(!q.errs.length, `${lang}: sem erros ` + q.errs.join(' | '));
     await q.context().close();
   }
+
+  // 13. A barra de separadores em vidro no iPhone SE: os nomes não se colam uns aos outros (4 idiomas).
+  for (const lang of ['pt', 'en', 'es', 'fr']) {
+    q = await open(browser, base, { device: 'iPhone SE', st: calmSt({ lang }), wait: 1200 });
+    const gaps = await q.evaluate(() => {
+      const r = [...document.querySelectorAll('#tabs button')].map(b => { const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n, L = 1e9, R = -1e9;
+        while ((n = w.nextNode())) { if (!n.textContent.trim()) continue; const g = document.createRange(); g.selectNodeContents(n); const x = g.getBoundingClientRect(); L = Math.min(L, x.left); R = Math.max(R, x.right); }
+        return [L, R]; });
+      return r.slice(1).map((x, i) => Math.round(x[0] - r[i][1]));
+    });
+    ok(gaps.length === 4 && Math.min(...gaps) >= 4, `${lang} (iPhone SE): os nomes dos separadores ficam separados (espaços ${gaps.join(', ')} px)`);
+    await q.context().close();
+  }
 };
