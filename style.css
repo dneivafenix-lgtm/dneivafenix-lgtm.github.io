@@ -668,6 +668,7 @@ dialog .points{margin-top:8px}
 .nvimg,.nvface{pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .nvimg{display:block;width:100%;height:auto}
 .nvface{position:absolute;left:15.99%;top:29.09%;width:63.5%;height:auto;opacity:0;transform:translate(var(--ex,0),var(--ey,0));transition:opacity .12s ease,transform .3s ease-out}
+.nvchar.felt .nvface{left:17.04%;top:27.98%;width:65.91%}
 /* caras por estado: sem cara por cima = olhos fechados (a dormir) */
 .nvchar:not([data-mood]) .f-open,.nvchar[data-mood=idle] .f-open{opacity:1;animation:nvblink 4.6s infinite}
 .nvchar[data-mood=happy] .f-happy,.nvchar[data-mood=listen] .f-listen,.nvchar[data-mood=think] .f-listen,.nvchar[data-mood=care] .f-care{opacity:1}

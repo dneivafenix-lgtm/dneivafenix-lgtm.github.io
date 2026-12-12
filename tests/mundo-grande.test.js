@@ -235,6 +235,13 @@ module.exports = async ({ browser, base }) => {
     await q.context().close();
   }
 
+  // 13b. No mundo, a nuvem é a de feltro (corpo e 5 caras); fora do mundo continua a de peluche.
+  q = await open(browser, base, { st: calmSt(), wait: 1500 });
+  const felt = await q.evaluate(() => { const c = document.querySelector('#isleWorld .islenv .nvchar'); const im = [...c.querySelectorAll('img')].map(i => i.getAttribute('src'));
+    return { felt: c.classList.contains('felt'), all: im.length === 6 && im.every(s => /nuvem-feltro/.test(s)), loaded: [...c.querySelectorAll('img')].every(i => i.complete && i.naturalWidth > 0) }; });
+  ok(felt.felt && felt.all && felt.loaded, 'no mundo, a nuvem de feltro (corpo e 5 caras carregados) ' + JSON.stringify(felt));
+  await q.context().close();
+
   // 13. A barra de separadores em vidro no iPhone SE: os nomes não se colam uns aos outros (4 idiomas).
   for (const lang of ['pt', 'en', 'es', 'fr']) {
     q = await open(browser, base, { device: 'iPhone SE', st: calmSt({ lang }), wait: 1200 });

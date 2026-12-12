@@ -1763,9 +1763,11 @@
   const nuvemArt = cls => {
     const fx = el('span', { class: 'nvfxs' }); fx.innerHTML = NUVEM_FX;
     // Corpo com os olhos fechados (serve de «a dormir» e de pestanejo) e, por cima, só a cara de cada estado.
-    const face = n => el('img', { class: 'nvface f-' + n, src: `img/nuvem-${n}.webp`, alt: '', width: 421, height: 195, draggable: false });
+    // Com «felt»: a mesma nuvem feita de lã de feltro, para viver no mundo de feltro (corpo e caras da mesma grelha).
+    const felt = /\bfelt\b/.test(cls || ''), base = felt ? 'img/nuvem-feltro' : 'img/nuvem';
+    const face = n => el('img', { class: 'nvface f-' + n, src: `${base}-${n}.webp`, alt: '', width: felt ? 437 : 421, height: felt ? 173 : 195, draggable: false });
     return el('span', { class: 'nvchar ' + (cls || '') }, el('span', { class: 'nvshadow' }),
-      el('span', { class: 'nvbody' }, el('span', { class: 'nvgest' }, el('img', { class: 'nvimg', src: 'img/nuvem.webp', alt: '', width: 663, height: 629, draggable: false }),
+      el('span', { class: 'nvbody' }, el('span', { class: 'nvgest' }, el('img', { class: 'nvimg', src: base + '.webp', alt: '', width: 663, height: 629, draggable: false }),
         ['open', 'happy', 'listen', 'talk', 'care'].map(face)),
         cls === 'big' ? el('img', { class: 'nvclip', alt: '', draggable: false }) : null), fx);
   };
@@ -2273,7 +2275,7 @@
     const marcos = Object.entries(ISLE.ISLE_MARCOS).filter(([m, name]) => n >= +m && ISLE.MARCO_SPOT[name]).map(([m, name]) =>
       thing('islething marco', ISLE.MARCO_ART[name], islePlace(D[ISLE.MARCO_ART[name]], isleAt(name)), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n, name, name === 'moinho' ? pas() : null));
     // A nuvem mora na clareira redonda do meio (em todos os idiomas; a conversa com ela é só em português).
-    const art = nuvemArt(); art.dataset.mood = night ? 'sleep' : 'idle';
+    const art = nuvemArt(world ? 'felt' : ''); art.dataset.mood = night ? 'sleep' : 'idle';
     const nvPos = islePlace([663, 629], ISLE.NUVEM);
     const nv = onNuvem ? el('button', { class: 'islenv', style: nvPos, 'aria-label': inline || (world && nuvemOn()) ? 'Falar com a nuvem' : t().isleNuvemLabel, onclick: e => onNuvem(e) }, art)
       : el('span', { class: 'islenv', style: nvPos, 'aria-hidden': 'true' }, art);
@@ -3092,7 +3094,7 @@
     const tray = el('section', { class: 'zonetray', 'aria-label': t().hortaTitle },
       zoneMeals(), basket,
       el('button', { class: 'ghost small zall', onclick: () => openPicker(todayIso(), zone ? zone.meal : mealNow()) }, t().hortaAll));
-    const art = nuvemArt(); art.dataset.mood = 'idle';
+    const art = nuvemArt('felt'); art.dataset.mood = 'idle';
     const img = el('img', { class: 'hortaimg', src: 'img/ilha/zonas/horta-grande.webp', alt: '', width: 1170, height: 2080, decoding: 'async', draggable: false });
     const nv = el('span', { class: 'hortanv', 'aria-hidden': 'true' }, art);
     const bed = el('div', { class: 'hortabed' }, img);
