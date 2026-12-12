@@ -1312,7 +1312,7 @@ body.onworld .tabs button{min-height:48px}
 .isign:active .isignb{transform:scale(.96)}
 .world.decorating .isign,.world.decorating .isleplace{pointer-events:none}
 .world.decorating .isign{opacity:.5}
-body.zoning .isign{opacity:0;transition:opacity .2s ease}
+body.zoning .isign,body.zoning .islesign{opacity:0;transition:opacity .2s ease}
 /* A frase do dia: um balão pequeno por cima da nuvem, uma vez por dia; desvanece-se. */
 .wsay{position:absolute;z-index:430;margin:0;width:max-content;max-width:210px;padding:8px 12px 9px;border-radius:16px;transform-origin:50% 100%;
   transform:translate(-50%,-100%) scale(max(1,var(--iz,1)));background:var(--card);color:var(--body);font-size:14px;line-height:1.3;
