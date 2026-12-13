@@ -122,7 +122,9 @@ module.exports = async ({ browser, base }) => {
   await rowBtn(p, 'Gosta de chá', 'Corrigir').click();
   await p.fill('.cdinput', 'Gosta de café ao fim da tarde'); await p.press('.cdinput', 'Enter'); await p.waitForTimeout(200);
   await rowBtn(p, 'Trabalha por turnos', 'Esquecer').click(); await p.waitForTimeout(200);
-  ok(JSON.stringify(await p.evaluate(() => JSON.parse(localStorage.getItem('pn-nuvem-mem')))) === JSON.stringify(['Gosta de café ao fim da tarde']), 'notas da IA: corrigir e esquecer cada uma');
+  // A memória do modo IA passou a ser { v: 2, profile, notes: [{ d, t, mood }] } (a lista antiga de frases passa a notas de hoje).
+  const memAfter = await p.evaluate(() => JSON.parse(localStorage.getItem('pn-nuvem-mem')));
+  ok(memAfter && memAfter.v === 2 && JSON.stringify(memAfter.notes.map(n => n.t)) === JSON.stringify(['Gosta de café ao fim da tarde']), 'notas da IA: corrigir e esquecer cada uma');
   await p.context().close();
 
   // 6. «Reduzir movimento» e ecrã de 375 px: sem animações em ciclo, sem erros e sem deslizar de lado.
