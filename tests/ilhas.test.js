@@ -144,6 +144,9 @@ module.exports = async ({ browser, base }) => {
         ok(m.goods.length > 0 && m.goods.length <= 6 && m.goods.every(g => /petitnuvem\.com\/products\/.+utm_source=app/.test(g.href)) && m.rows === m.goods.length,
           `${device}: as sugestões da loja estão nos cestos (${m.goods.length} de 6), com a ligação de sempre`);
         ok(!/€|\d+[,.]\d\d/.test(m.text), `${device}: o mercadinho não mostra preços`);
+        await q.waitForTimeout(400);
+        const cut = await q.evaluate(() => [...document.querySelectorAll('.casa .mgood img')].map(i => ({ cut: i.closest('.mgood').classList.contains('cut'), src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 })));
+        ok(cut.length && cut.every(c => c.cut && /^img\/loja\/[a-z0-9-]+\.webp$/.test(c.src) && c.ok), `${device}: nos cestos, os artigos aparecem recortados (sem o fundo branco da foto)`);
       }
       if (k === 'arvore') {
         const a = await q.evaluate(() => [...document.querySelectorAll('.arvball')].map(b => { const r = b.querySelector('.arvorb').getBoundingClientRect(); return { m: +b.dataset.m, c: b.className, w: r.width, x: r.left, r: r.right }; }));

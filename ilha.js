@@ -288,11 +288,14 @@ window.DiaryIsle = (() => {
   // (arvore-grande.webp) é alta como a horta. Frações de cada imagem, medidas nela.
   //   cozinha: o pé da nuvem (em cima do tapete) e a altura dela (fração da altura do quarto); look = onde a câmara abre.
   //   mercado: o meio de cada um dos 6 cestos (x) e a boca deles (y), a largura de um cesto e o recorte da frente (de rim a fundo);
-  //   o quadro de ardósia (x0, y0, x1, y1).
+  //   o quadro de ardósia (x0, y0, x1, y1); cut = os artigos que já têm foto recortada, sem o fundo branco (img/loja/<artigo>.webp);
+  //   um artigo novo sem recorte aparece com a foto da loja, de cantos suaves.
   //   arvore: onde fica pendurada cada bola dos marcos (o ponto do ramo) e o comprimento do fio; o banco do baloiço (para a nuvem).
   const ROOMS = {
     cozinha: { size: [2400, 1350], img: 'cozinha-grande', look: .47, nv: [.6, .885, .27] },
-    mercado: { size: [2400, 1350], img: 'mercado-grande', look: .5, baskets: [.269, .362, .454, .548, .64, .731], rim: .592, bottom: .685, bw: .084 },
+    mercado: { size: [2400, 1350], img: 'mercado-grande', look: .5, baskets: [.269, .362, .454, .548, .64, .731], rim: .592, bottom: .685, bw: .084,
+      cut: ['babete-com-bolsinho', 'copinho-de-aprendizagem', 'copo-de-treino-com-palhinha', 'molde-para-congelar-comida', 'pack-de-2-colheres-de-silicone',
+        'potinho-para-snacks', 'prato-de-silicone-com-ventosa', 'tigela-com-ventosa-mushie'] },
     arvore: { size: [1170, 2080], img: 'arvore-grande', hang: { 10: [.71, .612], 25: [.15, .628], 50: [.79, .527], 75: [.21, .535], 100: [.69, .418] }, cord: .035,
       swing: [.311, .783] }
   };

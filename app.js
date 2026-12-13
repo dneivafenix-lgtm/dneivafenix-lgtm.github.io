@@ -3658,8 +3658,9 @@
   const mercadoItems = () => shopOn() && SHOP.phases ? (SHOP.phases[phaseKey()] || []).filter(h => SHOP.images && SHOP.images[h]).slice(0, ISLE.ROOMS.mercado.baskets.length) : [];
   const mercadoUI = () => {
     const RM = ISLE.ROOMS.mercado, items = mercadoItems(), name = h => (SHOP.names || {})[h] || h, photo = (h, w) => SHOP.imageBase + SHOP.images[h] + '&width=' + w;
-    const goods = items.map(h => el('a', { class: 'mgood', href: shopUrl(h, 'mercadinho'), target: '_blank', rel: 'noopener', 'aria-label': name(h) },
-      el('img', { src: photo(h, 200), alt: '', width: 200, height: 200, decoding: 'async', draggable: false })));
+    const cut = h => (RM.cut || []).includes(h);
+    const goods = items.map(h => el('a', { class: 'mgood' + (cut(h) ? ' cut' : ''), href: shopUrl(h, 'mercadinho'), target: '_blank', rel: 'noopener', 'aria-label': name(h) },
+      el('img', { src: cut(h) ? `img/loja/${h}.webp` : photo(h, 200), alt: '', width: cut(h) ? 320 : 200, height: cut(h) ? 320 : 200, decoding: 'async', draggable: false })));
     const fronts = items.map(() => el('span', { class: 'mfront', 'aria-hidden': 'true' }));
     const rm = wideRoom(RM, [...goods, ...fronts]);
     const desk = el('div', { class: 'casadesk' }, el('section', { class: 'card roomcard' },
