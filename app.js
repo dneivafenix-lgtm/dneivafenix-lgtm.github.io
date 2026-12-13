@@ -1914,8 +1914,12 @@
     }
     if (!mus.gain) try { a.volume = 0; } catch { /* volume só de leitura */ }
   };
+  // No iPhone, o que passa por WebAudio cala-se com o botão do silêncio; com a música ligada, a página pede o modo «reprodução»
+  // (iOS 17 ou mais recente), como um leitor de música. Ao desligar, volta ao normal.
+  const musSession = on => { try { if (navigator.audioSession) navigator.audioSession.type = on ? 'playback' : 'auto'; } catch { /* não há */ } };
   // Começa (ou recomeça) do silêncio e sobe devagar (2 s).
   const musStart = () => {
+    musSession(true);
     musBuild();
     if (!musPlaying()) {
       if (mus.gain) { const g = mus.gain.gain, now = mus.ctx.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(0, now); }
@@ -1931,7 +1935,7 @@
     document.querySelectorAll('.musswitch input').forEach(i => { i.checked = mus.on; });
     clearInterval(mus.nightT);
     if (mus.on) { musStart(); mus.nightT = setInterval(() => { if (musPlaying()) musUpdate(4); }, 5 * 60e3); } // às 22h baixa um pouco
-    else musUpdate(MUSIC.fadeOut);
+    else { musUpdate(MUSIC.fadeOut); setTimeout(() => { if (!mus.on) musSession(false); }, MUSIC.fadeOut * 1000 + 200); }
   };
   // Uma voz começou ou acabou (src = o elemento de áudio, ou 'tts'). Entre duas gravações seguidas não chega a subir.
   const musVoice = (src, on) => {
