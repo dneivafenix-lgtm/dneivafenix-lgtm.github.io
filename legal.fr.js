@@ -35,6 +35,7 @@ window.DiaryLegal.fr = {
     "p": [
      "Le nuage est un assistant intégré à l’application, disponible uniquement en portugais. Il en est à une phase initiale. Il répond avec des phrases préparées par nous : il n’utilise pas d’intelligence artificielle, et ce que vous lui dites ou écrivez n’est envoyé à aucun de nos serveurs.",
      "Si vous utilisez le bouton « Falar » (parler), votre voix est convertie en texte par le service de reconnaissance vocale de votre téléphone ou navigateur (par exemple celui d’Apple ou de Google), selon les conditions de ce service. L’application n’enregistre ni ne conserve l’audio ; elle garde seulement le texte, sur votre appareil, pour remplir l’entrée que vous confirmez.",
+     "Le nuage se souvient, uniquement sur votre appareil, du nom que vous lui avez donné, des jours où vous avez parlé, de votre humeur et d’un aliment que votre bébé a refusé, pour prendre de vos nouvelles le lendemain. Vous pouvez voir, corriger et effacer tout cela dans « O caderno da nuvem » (le carnet du nuage, sur l’écran du nuage ou dans les Réglages), ou désactiver sa mémoire.",
      "Le nuage tient compagnie et aide à noter. Il ne donne pas de conseils de santé et ne remplace ni le pédiatre ni un soutien psychologique."
     ]
    },

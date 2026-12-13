@@ -488,6 +488,16 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     'duvida-ficha': PHRASES.doubt.food, 'duvida-guia': PHRASES.doubt.guide, 'duvida-saude': PHRASES.doubt.health, 'duvida-nao-sei': PHRASES.doubt.unknown
   };
   for (const [id, text] of Object.entries(WEEK_CLIPS)) CLIPS.set(text, id);
+  // O caderno da nuvem: o que ela diz quando a mãe vê, corrige ou apaga o que ela guarda (app.js > openCaderno).
+  PHRASES.caderno = {
+    open: 'Isto é o que guardo de ti. Só fica neste telemóvel.',
+    empty: 'Ainda não guardei nada de ti. Quando quiseres, conta-me como estás.',
+    fixed: 'Obrigada. Fica corrigido.',
+    forgot: 'Pronto, esqueci.',
+    all: 'Pronto, esqueci tudo. Continuo aqui contigo.',
+    off: 'Está bem. A partir de agora, não guardo nada de novo.',
+    on: 'Obrigada. Vou voltar a lembrar-me de ti.'
+  };
   // Decorar a ilha: quando chega um enfeite novo à caixa, quando chega a nuvenzinha de chuva (3 recusas) e quando a mãe acaba de decorar.
   PHRASES.ilha = {
     nova: ['Olha, há uma coisa nova para a ilha! Põe-na onde mais gostares.', 'Chegou um mimo novo à caixa da ilha. Fica à tua espera, sem pressa.'],
@@ -509,7 +519,9 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
   const TODO = { 'ilha-nova-1': PHRASES.ilha.nova[0], 'ilha-nova-2': PHRASES.ilha.nova[1], 'ilha-chuva': PHRASES.ilha.chuva, 'ilha-feito': PHRASES.ilha.feito,
     'zona-horta': PHRASES.zona.horta, 'zona-casa': PHRASES.zona.casa,
     'monte-1': PHRASES.monte.lead, 'monte-pedra-1': PHRASES.monte.pedra[0], 'monte-pedra-2': PHRASES.monte.pedra[1],
-    'wake-hint': PHRASES.wake.hint, 'wake-more': PHRASES.wake.more };
+    'wake-hint': PHRASES.wake.hint, 'wake-more': PHRASES.wake.more,
+    'caderno-open': PHRASES.caderno.open, 'caderno-empty': PHRASES.caderno.empty, 'caderno-fixed': PHRASES.caderno.fixed,
+    'caderno-forgot': PHRASES.caderno.forgot, 'caderno-all': PHRASES.caderno.all, 'caderno-off': PHRASES.caderno.off, 'caderno-on': PHRASES.caderno.on };
   // O id já é o nome do ficheiro em audio/nuvem/<id>.mp3: quando a gravação entrar no repositório, tira-se o id desta lista e a frase passa a ter voz.
   for (const [id, text] of Object.entries(TODO)) CLIPS.set(text, id);
   const clip = text => { const id = CLIPS.get(text); return id && !TODO[id] ? id : null; };

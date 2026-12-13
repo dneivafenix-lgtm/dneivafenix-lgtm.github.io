@@ -1306,3 +1306,18 @@ Object.assign(window.DiaryI18n.es, { cozinhaTitle: 'La cocina', cozinhaLead: 'Re
 Object.assign(window.DiaryI18n.fr, { cozinhaTitle: 'La cuisine', cozinhaLead: 'Recettes pour cette étape', cozinhaAll: 'Voir toutes les recettes',
   arvoreTitle: 'L’arbre des étapes', arvoreAt: m => `${m} aliments`, arvoreSoon: (m, k) => k === 1 ? `Encore 1 aliment pour arriver à ${m}.` : `Encore ${k} aliments pour arriver à ${m}.`,
   arvoreProgress: 'Voir les progrès', mercadoTitle: 'Le petit marché', mercadoNone: 'Pas de suggestions à montrer ici pour l’instant.' });
+// O caderno da nuvem (só em português, como a nuvem): o que ela guarda da mãe, para ver, corrigir e esquecer.
+Object.assign(window.DiaryI18n.pt, {
+  nvCdTitle: 'O caderno da nuvem', nvCdSettings: 'A nuvem', nvCdLead: 'Vê, corrige ou apaga o que a nuvem guarda de ti.',
+  nvCdRemember: 'A nuvem pode lembrar-se de mim', nvCdRememberOn: 'Lembra-se de como estavas e dos dias em que falaram, para perguntar por ti.',
+  nvCdRememberOff: 'Não guarda nada de novo e não fala do que se passou noutros dias.',
+  nvCdName: 'O meu nome', nvCdNameIs: n => `Chamas-me ${n}.`, nvCdNameNone: 'Ainda não me deste um nome.',
+  nvCdMoods: 'Como andaste', nvCdMoodsNone: 'Ainda não me contaste como andas.', nvCdTalkedDay: 'Falámos um bocadinho.',
+  nvCdFoods: 'O que o bebé recusou', nvCdFoodsNote: 'Fica no diário do bebé. Aqui só escolhes se eu falo disso.', nvCdFoodsNone: 'Nada de que me lembre.',
+  nvCdDays: 'Desde quando falamos', nvCdMet: d => `Conhecemo-nos a ${d}.`, nvCdTalked: n => n === 1 ? 'Falámos 1 dia no último mês.' : `Falámos ${n} dias no último mês.`,
+  nvCdStreak: n => `${n} dias seguidos.`, nvCdDaysNone: 'Ainda estamos a conhecer-nos.',
+  nvCdNotes: 'As minhas notas (teste com IA)', nvCdNotesNote: 'O que guardei das conversas com IA.',
+  nvCdToday: 'Hoje', nvCdYesterday: 'Ontem', nvCdFix: 'Corrigir', nvCdForget: 'Esquecer', nvCdSave: 'Guardar',
+  nvCdAll: 'Esquecer tudo', nvCdAllAsk: 'Apagar tudo o que a nuvem guarda de ti? O diário do bebé fica como está.', nvCdAllYes: 'Sim, esquecer tudo',
+  nvCdPrivacy: 'Tudo isto fica só neste telemóvel, não vai para nenhum servidor. Se apagares os dados da app, também se apaga.'
+});
