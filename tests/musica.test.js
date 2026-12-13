@@ -37,7 +37,9 @@ module.exports = async ({ browser, base }) => {
   const mp3 = [];
 
   // 1. Desligada por omissão: nada toca nem descarrega; o «♪» redondo de 44 px no topo, entre a pílula e o «Decorar».
-  let q = await open(browser, base, { st: state({}, 5), init: SPY + at(12), wait: 1800 });
+  // navigator.audioSession (iOS 17) não existe no Chromium: um falso, para ver que a música pede o modo «reprodução».
+  const SESSION = `navigator.audioSession = { type: 'auto' };`;
+  let q = await open(browser, base, { st: state({}, 5), init: SPY + SESSION + at(12), wait: 1800 });
   q.on('request', r => { if (/cloud-drift/.test(r.url())) mp3.push(r.url()); });
   let m = await mus(q);
   ok(m.st === 'off' && !m.el && m.btn === 'false' && !mp3.length, 'desligada por omissão: sem elemento de áudio, sem descarregar a música, «♪» com aria-pressed=false');
@@ -55,6 +57,7 @@ module.exports = async ({ browser, base }) => {
   await q.waitForTimeout(2400);
   m = await mus(q);
   ok(m.btn === 'true' && m.el && !m.paused && m.st === 'on' && mp3.length > 0, 'ligar no «♪»: o elemento toca e a música descarrega só agora ' + JSON.stringify(m));
+  ok(await q.evaluate(() => navigator.audioSession.type) === 'playback', 'ligar pede ao iPhone o modo «reprodução» (toca mesmo com o botão do silêncio)');
   ok(mid.gain !== null && mid.gain < 0.4 && m.gain > 0.5 && m.gain <= 0.56 && m.lvl === 0.55, `sobe devagar (${mid.gain} → ${m.gain}) até ao nível base`);
   ok(await q.evaluate(() => localStorage.getItem('pn-musica') === '1'), 'a escolha fica guardada (pn-musica)');
 
@@ -87,6 +90,7 @@ module.exports = async ({ browser, base }) => {
   await sw.click(); await q.waitForTimeout(1000);
   m = await mus(q);
   ok(!(await sw.isChecked()) && m.st === 'off' && m.paused && await q.evaluate(() => !localStorage.getItem('pn-musica')), 'desligar nas Definições: desce e pára, e a escolha fica guardada');
+  ok(await q.evaluate(() => navigator.audioSession.type) === 'auto', 'desligar devolve o modo normal do som');
   await q.locator('#tabs button', { hasText: 'Hoje' }).click(); await q.waitForTimeout(800);
   ok((await mus(q)).btn === 'false', 'o «♪» do «Hoje» mostra o mesmo (desligado)');
   await q.locator('.wtop .musbtn').click(); await q.waitForTimeout(300);
