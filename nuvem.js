@@ -116,6 +116,42 @@
     ['bored', /\b(estou aborrecida|que tedio|nao tenho nada para fazer|estou entediada)\b/]
   ];
   const JOURNAL = /(?:escreve|escrever|aponta|anota|regista|p[õo]e|guarda|adiciona|acrescenta)\s+(?:isto\s+|a[íi]\s+)?(?:no|ao|para\s+o)\s+(?:meu\s+)?di[áa]rio(?:\s+d[oa]\s+beb[ée])?\s*[:,.]?\s+(.+)|^\s*(?:para\s+o\s+|no\s+)?di[áa]rio\s*[:,]\s*(.+)/is;
+  // Pedidos sobre o diário (sem IA): confirmar um alergénio, saber o que comeu, ideias para hoje e corrigir enganos.
+  // A app mostra sempre um cartão antes de mudar o que está guardado.
+  const CHECK_OK = /correu (tudo |muito |super )?(bem|otimo|lindamente)|sem (nenhuma |qualquer )?reac?cao|nao (fez|teve|houve|deu) (nenhuma |qualquer )?reac?cao|nao reagiu|caiu bem/;
+  const CHECK_BAD = /correu (tudo |muito )?mal|(fez|teve|houve|deu|com) (uma )?reac?cao|reagiu|ficou (todo |toda |cheio |cheia )?(com )?(borbulh|manch|pintinh|comichao|vermelh|inchad|urticaria|erupc)/;
+  const EAT = /\b(comeu|comer|provou|almocou|jantou|lanchou|dei|demos)\b/;
+  const EATEN = /^(nuvem )?((diz|mostra|conta)[- ]?me |sabes |lembras[- ]?te )?(o |do )?que (e que )?(\w+ ){0,2}(ja )?(comeu|almocou|jantou|lanchou|provou)\b/;
+  const SUGGEST = /^(nuvem )?((diz|da)[- ]?me )?(o )?que (e que )?(lhe |lhes )?(posso |devo |vou |hei de |podemos |devemos )?(dar|dou|damos|oferecer|ofereco)\b|^(o )?que (e que )?(ela|ele|o bebe|a bebe) (pode|podia|deve) comer|\b(sugestoes|sugere[- ]?me|ideias? (para|de) (o |a )?(almoco|jantar|lanche|pequeno almoco|comer|hoje|refeic))/;
+  const CMD_HEALTH = /febre|tosse|\bdor(es)?\b|colica|doente|prisao de ventre|obstip|diarreia|vomit|medicament|xarope|paracetamol|ben u ron|gases|constipad|engasg|entupid|ranho/;
+  const DEL = /^(nuvem )?(podes |consegues |quero )?(apaga|apagar|apagues|apague|tira|tirar|retira|remove|remover|elimina|eliminar|risca)\b/;
+  const FIX = /\b(afinal|enganei[- ]me|corrige|corrigir|troca|trocar|em vez d[eoa]s?)\b/;
+  const command = (s, items, meal) => {
+    const ok = has(s, CHECK_OK), bad = !ok && has(s, CHECK_BAD);
+    // «O ovo correu bem», «correu tudo bem com o amendoim», «o ovo fez reação». Sem alimento, só frases curtas
+    // («correu bem», «fez reação»), para «o dia correu mal» não ser lido como um alergénio.
+    if ((ok || bad) && !meal && !has(s, EAT) && (items.length ||
+      (s.split(' ').length <= 5 && !/\b(dia|noite|trabalho|reuniao|eu|estou)\b/.test(s)))) return { type: 'check', bad };
+    if (!items.length && has(s, EATEN)) return { type: 'eaten' };
+    if (!items.length && has(s, SUGGEST)) return { type: has(s, CMD_HEALTH) ? 'health' : 'suggest' };
+    if (has(s, FIX)) {
+      // «Afinal não foi cenoura, foi abóbora»: o alimento com «não»/«em vez de»/«troca» antes é o que estava errado.
+      if (items.length === 2) {
+        const before = x => s.slice(Math.max(0, x.at - 1 - 14), Math.max(0, x.at - 1));
+        const wrong = items.find(x => /(nao( foi| era)?|em vez d[eoa]s?|troca|trocar)( (o|a|os|as))? ?$/.test(before(x)));
+        const oldIt = wrong || items[0], newIt = items.find(x => x !== oldIt);
+        return { type: 'fix', from: oldIt.id, to: newIt.id, like: newIt.like };
+      }
+      if (items.length === 1 && /\bnao (foi|era)\b/.test(s)) return { type: 'del', foods: [items[0].id] };
+      const like = has(s, DISLIKE) ? -1 : has(s, MEH) ? 0 : has(s, LIKE) ? 1 : null;
+      if (like !== null && items.length <= 1 && /\b(afinal|enganei[- ]me)\b/.test(s)) return { type: 'like', like, food: items.length ? items[0].id : null };
+    }
+    if (has(s, DEL)) {
+      const last = /\b(ultim|isso|isto)/.test(s);
+      return { type: 'del', foods: items.map(x => x.id), last, ask: !items.length && !meal && !last };
+    }
+    return null;
+  };
   // Percebe uma frase. Devolve alimentos, refeição, dia, se gostou, suspeita de reação e o estado da mãe.
   const parse = (text, foods, now) => {
     const s = norm(text), lex = lexicon(foods);
@@ -150,7 +186,7 @@
     const items = [];
     for (const h of hits) {
       const l = partLike(partOf(h.at)), have = items.find(x => x.id === h.id);
-      if (!have) items.push({ id: h.id, like: l });
+      if (!have) items.push({ id: h.id, like: l, at: h.at });
       else if (l !== null) have.like = l; // a opinião dita mais à frente conta
     }
     // A ordem conta: «pequeno-almoço» é visto antes de «almoço».
@@ -163,6 +199,7 @@
     const asks = /\?/.test(String(text || '')) && /^(ola |oi )?(nuvem )?(tudo bem|esta tudo bem|tudo bom|tudo otimo)( nuvem)?$/.test(s);
     const chatHit = asks ? ['howareyou'] : CHAT.find(([, re]) => re.test(s));
     return { items, meal, daysAgo, reaction: has(s, REACTION), mood: moodHit ? moodHit[0] : null, empty: !s,
+      cmd: journal ? null : command(s, items, meal),
       chat: chatHit ? chatHit[0] : null, chatFirst: !!(chatHit && chatHit[2]),
       journal: journal ? journal.charAt(0).toUpperCase() + journal.slice(1) : null,
       yes: /^(sim|guarda|pode|podes|confirmo|certo|isso|esta certo|exato|ok|claro|esta bem)\b/.test(s), no: /^(nao|cancela|errado|espera|deixa|apaga)\b/.test(s) };
@@ -458,6 +495,7 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     const s = norm(text), q = /\?/.test(String(text || '')) || ASK.test(s);
     r = r || parse(text, foods);
     if (r.mood === 'help' || r.journal) return null;
+    if (r.cmd) return null; // pedidos sobre o diário (o ovo correu bem, o que comeu hoje…) têm resposta própria, sem IA (app.js > cmdReply)
     const guide = (GUIDE.find(([, re]) => re.test(s)) || [])[0] || null;
     if (HEALTH.test(s) && (q || (URGENT.test(s) && !r.items.length))) return { kind: 'health', guide: guide === 'gagging' ? guide : null };
     if (!q || r.chat || r.yes || r.no) return null;
@@ -514,6 +552,21 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     lead: 'Senta-te aqui comigo. Podes contar-me o que quiseres.',
     pedra: ['Pronto, foi-se. O lago fica com ela, e tu ficas um bocadinho mais leve.', 'Lá vai ela. Obrigada por me deixares ficar aqui contigo.']
   };
+  // Pedidos sobre o diário (12/12): o resto da resposta (alimentos, refeições) é texto que muda e fica só no balão.
+  PHRASES.cmd = {
+    checkOk: 'Que bom! Fica registado que correu bem.',
+    checkWhich: 'De que alimento falas? Diz, por exemplo: «o ovo correu bem».',
+    checkNoneOk: 'Esse alimento não estava à espera de resposta. Mas fico contente por ter corrido bem!',
+    checkNoneBad: 'Esse alimento não estava à espera de resposta, mas posso registar a reação na mesma. Vê se está certo.',
+    delAsk: 'Vê se está certo e diz «sim» para eu apagar.',
+    delWhich: 'O que queres que apague? Diz, por exemplo: «apaga o lanche».',
+    fixSaved: 'Pronto, já corrigi.',
+    delSaved: 'Pronto, já apaguei.',
+    undone: 'Está bem, ficou tudo como estava.',
+    fixNone: 'Não encontrei esse registo. Podes abrir o dia e mudar lá.',
+    suggestNone: 'Ainda não tenho ideias para te dar. Espreita o plano da app.',
+    health: 'Isso é com o pediatra. Se estiveres preocupada, liga para o SNS 24.'
+  };
   // (PHRASES.wake, a nuvem a dormir na primeira vez, está mais acima, com as frases da companhia. Só balão.)
   // Frases novas ainda sem gravação (só balão, nunca a voz do telemóvel). Quando houver o .mp3 em audio/nuvem/, juntar ao CLIPS e tirar daqui.
   const TODO = { 'ilha-nova-1': PHRASES.ilha.nova[0], 'ilha-nova-2': PHRASES.ilha.nova[1], 'ilha-chuva': PHRASES.ilha.chuva, 'ilha-feito': PHRASES.ilha.feito,
@@ -521,7 +574,10 @@ ${foods.map(f => f.id + ' = ' + f.names[0]).join('\n')}`,
     'monte-1': PHRASES.monte.lead, 'monte-pedra-1': PHRASES.monte.pedra[0], 'monte-pedra-2': PHRASES.monte.pedra[1],
     'wake-hint': PHRASES.wake.hint, 'wake-more': PHRASES.wake.more,
     'caderno-open': PHRASES.caderno.open, 'caderno-empty': PHRASES.caderno.empty, 'caderno-fixed': PHRASES.caderno.fixed,
-    'caderno-forgot': PHRASES.caderno.forgot, 'caderno-all': PHRASES.caderno.all, 'caderno-off': PHRASES.caderno.off, 'caderno-on': PHRASES.caderno.on };
+    'caderno-forgot': PHRASES.caderno.forgot, 'caderno-all': PHRASES.caderno.all, 'caderno-off': PHRASES.caderno.off, 'caderno-on': PHRASES.caderno.on,
+    'cmd-check-ok': PHRASES.cmd.checkOk, 'cmd-check-which': PHRASES.cmd.checkWhich, 'cmd-check-none-ok': PHRASES.cmd.checkNoneOk, 'cmd-check-none-bad': PHRASES.cmd.checkNoneBad,
+    'cmd-del-ask': PHRASES.cmd.delAsk, 'cmd-del-which': PHRASES.cmd.delWhich, 'cmd-fix-saved': PHRASES.cmd.fixSaved, 'cmd-del-saved': PHRASES.cmd.delSaved,
+    'cmd-undone': PHRASES.cmd.undone, 'cmd-fix-none': PHRASES.cmd.fixNone, 'cmd-suggest-none': PHRASES.cmd.suggestNone, 'cmd-health': PHRASES.cmd.health };
   // O id já é o nome do ficheiro em audio/nuvem/<id>.mp3: quando a gravação entrar no repositório, tira-se o id desta lista e a frase passa a ter voz.
   for (const [id, text] of Object.entries(TODO)) CLIPS.set(text, id);
   const clip = text => { const id = CLIPS.get(text); return id && !TODO[id] ? id : null; };
