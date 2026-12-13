@@ -1438,6 +1438,7 @@ body[data-zone=conversa] .world.zoning .isle .islenv,body[data-zone=monte] .worl
 .islebridge.h img{width:100%;height:auto}
 .islebridge.v img{width:auto;height:100%}
 .isleisle{position:absolute;display:block;padding:0;border:0;background:none;translate:0 -50%;pointer-events:auto;-webkit-tap-highlight-color:transparent}
+.isleisleimg:not([src]),.islebridgeimg:not([src]){visibility:hidden}
 .isleisle img{display:block;width:100%;height:auto;filter:var(--zdim) drop-shadow(0 14px 12px rgba(70,51,43,.16));animation:islebob 9s ease-in-out infinite;animation-delay:var(--bd,0s)}
 .isleisle.away img{animation-play-state:paused}
 @keyframes islebob{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.1%)}}
