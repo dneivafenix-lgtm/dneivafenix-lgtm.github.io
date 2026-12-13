@@ -10,6 +10,11 @@ const FAKE_AUDIO = `
     setTimeout(() => this.dispatchEvent(new Event('ended')), 200); return Promise.resolve(); };
   HTMLMediaElement.prototype.pause = function () {};`;
 
+// Meio-dia: a pergunta do dia e o cumprimento não aparecem à noite (a nuvem dorme das 22h às 6h).
+const NOON = `
+  { const D = Date, off = new D().setHours(12, 0, 0, 0) - D.now();
+    window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off); } static now() { return D.now() + off; } }; }`;
+
 module.exports = async ({ browser, base }) => {
   const audioOk = async (p, files) => (await Promise.all(files.map(f => p.request.head(base + 'audio/nuvem/' + f).then(r => r.ok())))).every(Boolean);
   // Escreve à nuvem (na conversa que estiver aberta: `box` = onde estão os botões, `bal` = o balão) e devolve a resposta.
@@ -64,6 +69,78 @@ module.exports = async ({ browser, base }) => {
   ok(!(await s.locator('dialog.nvstage').count()), 'palco: Esc fecha');
   ok(!s.errs.length, 'palco: sem erros ' + s.errs.join(' | '));
   await s.context().close();
+
+  // 3. Tira-dúvidas (na conversa do mundo): leva à ficha do alimento ou ao guia da app; saúde é com o pediatra. Nada disto regista comida.
+  const d = await open(browser, base, { st: state({ nuvemVoice: true }, 3), init: FAKE_AUDIO });
+  await d.locator('#isleWorld button.islenv').dispatchEvent('click'); await d.waitForTimeout(1200);
+  const ask = talk(d, '.cvpanel', '.cvsay');
+  const n0 = (await saved(d)).babies[0].log.length;
+  let r = await ask('como sirvo a cenoura?');
+  ok(/ficha deste alimento/.test(r.text) && r.acts.some(a => /Cenoura/.test(a)) && await audioOk(d, r.aud), '«como sirvo a cenoura?»: leva à ficha da cenoura (com gravação)');
+  await d.locator('.cvsay .nvsayacts button').first().click(); await d.waitForTimeout(600);
+  ok(/Cenoura/.test(await d.evaluate(() => { const s = document.getElementById('sheet'); return s.open ? s.innerText : ''; })), 'o botão abre a ficha do alimento');
+  await d.evaluate(() => document.getElementById('sheet').close()); await d.waitForTimeout(300);
+  r = await ask('posso congelar a sopa');
+  ok(/guia na app/.test(r.text) && r.acts.some(a => /Conservar/.test(a)), '«posso congelar a sopa»: leva ao guia de conservar');
+  r = await ask('o morango dá alergia?');
+  ok(/pediatra/.test(r.text) && !/ficha/.test(r.text) && r.acts.some(a => /SNS/.test(a)), 'dúvida de saúde: «isso é com o pediatra», com o SNS 24');
+  r = await ask('o bebé tem febre');
+  ok(/pediatra/.test(r.text), '«o bebé tem febre»: pediatra, sem conselhos');
+  r = await ask('porque é que o céu é azul?');
+  ok(/ainda não sei responder/.test(r.text) && r.acts.some(a => /Guias/.test(a)), 'pergunta que não conhece: diz que não sabe e mostra os guias');
+  ok((await saved(d)).babies[0].log.length === n0 && !(await d.locator('.cvcard.up').count()), 'uma dúvida não abre o registo nem guarda nada');
+  await d.locator('.cvsay .nvsayacts button', { hasText: 'Guias' }).click(); await d.waitForTimeout(900);
+  ok(!(await d.evaluate(() => document.body.dataset.zone)) && !(await d.locator('#isleWorld').count()) && /Guias/.test(await d.locator('main').innerText()),
+    '«Guias» sai da conversa do mundo e abre os guias');
+  ok(!d.errs.length, 'tira-dúvidas: sem erros ' + d.errs.join(' | '));
+  await d.context().close();
+
+  // 4. Pergunta do dia: no mundo é o primeiro cartão de «Para ti hoje» (a linha da gaveta mostra-a); três respostas de um toque;
+  // a nuvem guarda a resposta e lembra-se dela no dia seguinte.
+  const day = n => new Date(Date.now() - n * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+  const row = q => q.evaluate(() => (document.querySelector('.foryou .rname') || {}).textContent || '');
+  const forYou = async q => {
+    for (let i = 0; i < 3 && await q.evaluate(() => document.querySelector('.wdock').dataset.state) !== 'max'; i++) {
+      await q.locator('.whandle').focus(); await q.keyboard.press('ArrowUp'); await q.waitForTimeout(450);
+    }
+    await q.locator('.foryou').click(); await q.waitForTimeout(600);
+  };
+  const c = await open(browser, base, { st: state({ nuvemVoice: true }, 3), init: FAKE_AUDIO + NOON });
+  ok(/^Como estás hoje\?$/.test(await row(c)), '«Para ti hoje» abre com a pergunta da nuvem: «Como estás hoje?»');
+  await forYou(c);
+  ok(await c.locator('#sheet .nvcheckin .ciopts button').count() === 3, 'na folha, três respostas de um toque');
+  await c.locator('#sheet .nvcheckin .ciopts button').nth(1).click(); await c.waitForTimeout(500);
+  const me = await c.evaluate(() => JSON.parse(localStorage.getItem('pn-nuvem-me')));
+  ok(me.checkin === day(0) && me.moods[day(0)] === 'tired' && /mais simples/.test(await c.locator('#sheet .nvcheckin').innerText()), 'um toque em «Cansada»: a nuvem responde e guarda em pn-nuvem-me');
+  ok(await c.evaluate(() => window.__aud.includes('checkin-cansada.mp3')), 'a resposta fala com a gravação dela (checkin-cansada.mp3)');
+  await c.reload(); await c.waitForTimeout(1500);
+  ok(!/Como estás/.test(await row(c)) && !(await c.locator('.nvcheckin').count()), 'depois de responder, a pergunta não volta nesse dia');
+  ok(!c.errs.length, 'pergunta do dia: sem erros ' + c.errs.join(' | '));
+  await c.context().close();
+  const c2 = await open(browser, base, { st: state({}, 3), init: FAKE_AUDIO + NOON + `localStorage.setItem('pn-nuvem-me', JSON.stringify({ checkin: '${day(1)}', days: ['${day(1)}'], moods: { '${day(1)}': 'tired' } }));` });
+  ok(/Ontem estavas cansada\. E hoje\?/.test(await row(c2)), 'no dia seguinte lembra-se: «Ontem estavas cansada. E hoje?»');
+  await c2.locator('#isleWorld button.islenv').dispatchEvent('click'); await c2.waitForTimeout(2600);
+  ok(/disseste-me que estavas cansada/.test(await c2.locator('.cvsay p').first().innerText()), 'e ao abrir a conversa a nuvem também se lembra');
+  await c2.context().close();
+  const c3 = await open(browser, base, { st: state({ lang: 'en' }, 3), init: NOON });
+  ok(!(await c3.locator('.nvcheckin').count()) && !/today\?|hoje\?/i.test(await row(c3)), 'noutros idiomas não há pergunta (a nuvem só fala português)');
+  await c3.context().close();
+  const c4 = await open(browser, base, { st: state({}, 3) });
+  ok(await c4.evaluate(() => { const r = document.scrollingElement; return r.scrollHeight <= r.clientHeight; }), 'com a pergunta do dia, o «Hoje» continua numa só tela');
+  await c4.context().close();
+
+  // A semana contada pela nuvem (em português): a folha abre com a observação dela sobre a mãe.
+  const s1 = await open(browser, base, { st: state({ nuvemVoice: true }, 9), init: FAKE_AUDIO + NOON });
+  await s1.locator('.tabs button').nth(3).click(); await s1.waitForTimeout(400);
+  await s1.getByRole('button', { name: /últimos 7 dias/ }).click(); await s1.waitForTimeout(900);
+  ok(/Esta semana estiveste cá quase todos os dias/.test(await s1.locator('#sheet .weeknv.told').innerText()), 'a nuvem conta a semana: semana com muitos dias de registo');
+  await s1.context().close();
+  const s2 = await open(browser, base, { st: state({}, 9), init: FAKE_AUDIO + NOON + `localStorage.setItem('pn-nuvem-me', JSON.stringify({ days: ['${day(2)}'], moods: { '${day(2)}': 'tired' } }));` });
+  await s2.locator('.tabs button').nth(3).click(); await s2.waitForTimeout(400);
+  await s2.getByRole('button', { name: /últimos 7 dias/ }).click(); await s2.waitForTimeout(900);
+  ok(/dias pesados/.test(await s2.locator('#sheet .weeknv.told').innerText()), 'se a mãe lhe contou que estava cansada, a nuvem reconhece a semana pesada');
+  ok(!s2.errs.length, 'sem erros ' + s2.errs.join(' | '));
+  await s2.context().close();
 
   // Reduzir movimento: a nuvem fica parada.
   const q = await open(browser, base, { st: state({}, 3), init: FAKE_AUDIO, ctx: { reducedMotion: 'reduce' } });

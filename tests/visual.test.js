@@ -44,8 +44,11 @@ module.exports = async ({ browser, base }) => {
   await m.context().close();
 
   // «Hoje» numa só tela: cabe sem deslizar no iPhone 13 (Safari e ecrã inteiro) e no iPhone SE, com e sem registos de hoje,
-  // nos 4 idiomas, com a frase mais comprida da nuvem e com dois bebés.
+  // nos 4 idiomas, com a pergunta do dia ou a frase mais comprida da nuvem, e com dois bebés.
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+  const yesterday = new Date(Date.now() - 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+  const NOON = `{ const D = Date, off = new D().setHours(12, 0, 0, 0) - D.now();
+    window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off); } static now() { return D.now() + off; } }; }`;
   const withToday = (extra, n) => {
     const st = state(extra, 9);
     ['carrot', 'banana', 'oats', 'pear', 'broccoli'].slice(0, n).forEach((f, i) => st.babies[0].log.push({ id: 't' + i, food: f, date: today, like: 1,
@@ -62,7 +65,12 @@ module.exports = async ({ browser, base }) => {
   for (const [w, h] of [[390, 844], [390, 664], [375, 667]]) for (const lang of ['pt', 'en', 'es', 'fr']) for (const n of [0, 5]) {
     const st = withToday({ lang }, n);
     if (n) st.babies.push(Object.assign(JSON.parse(JSON.stringify(st.babies[0])), { id: 'b2', name: 'Maria Leonor' }));
-    const q = await open(browser, base, { st, wait: 700, ctx: { viewport: { width: w, height: h } } });
+    // Em português: sem registos há a pergunta do dia (com a lembrança de ontem, que é a mais comprida); com registos, já respondida.
+    const me = n ? { checkin: today } : { checkin: yesterday, days: [yesterday], moods: { [yesterday]: 'sad' } };
+    const q = await open(browser, base, { st, wait: 700, init: NOON + `localStorage.setItem('pn-nuvem-me', '${JSON.stringify(me)}');`, ctx: { viewport: { width: w, height: h } } });
+    // No mundo a pergunta do dia é o primeiro cartão de «Para ti hoje» (a linha da gaveta mostra-a), nunca no ecrã por cima do mapa.
+    if (lang === 'pt') ok(await q.evaluate(() => /E hoje\?/.test((document.querySelector('.foryou .rname') || {}).textContent || '')) === !n,
+      n ? 'pt: a pergunta do dia já respondida não aparece' : 'pt: a pergunta do dia (com a lembrança de ontem) é a linha de «Para ti hoje»');
     const r = await fits(q);
     ok(r.tall <= 0 && r.wide <= 0 && !q.errs.length, `«Hoje» sem deslizar a ${w}×${h}, ${lang}, ${n ? 'com registos de hoje e dois bebés' : 'sem registos de hoje'}` + (r.tall > 0 ? ` (sobram ${r.tall} px)` : '') + q.errs.join(' | '));
     await q.context().close();
