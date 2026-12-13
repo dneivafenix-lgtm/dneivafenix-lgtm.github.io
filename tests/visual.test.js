@@ -63,12 +63,12 @@ module.exports = async ({ browser, base }) => {
     return { tall: e.scrollHeight - e.clientHeight + (document.getElementById('isleWorld') ? 0 : 999), wide: document.documentElement.scrollWidth - innerWidth };
   });
   for (const [w, h] of [[390, 844], [390, 664], [375, 667]]) for (const lang of ['pt', 'en', 'es', 'fr']) for (const n of [0, 5]) {
-    const st = withToday({ lang }, n);
+    const st = withToday({ lang, syncAsk: Date.now() }, n); // syncAsk: sem o pedido de conta, que vem à frente da pergunta do dia
     if (n) st.babies.push(Object.assign(JSON.parse(JSON.stringify(st.babies[0])), { id: 'b2', name: 'Maria Leonor' }));
     // Em português: sem registos há a pergunta do dia (com a lembrança de ontem, que é a mais comprida); com registos, já respondida.
     const me = n ? { checkin: today } : { checkin: yesterday, days: [yesterday], moods: { [yesterday]: 'sad' } };
     const q = await open(browser, base, { st, wait: 700, init: NOON + `localStorage.setItem('pn-nuvem-me', '${JSON.stringify(me)}');`, ctx: { viewport: { width: w, height: h } } });
-    // No mundo a pergunta do dia é o primeiro cartão de «Para ti hoje» (a linha da gaveta mostra-a), nunca no ecrã por cima do mapa.
+    // No mundo a pergunta do dia é o primeiro cartão de «Para ti hoje» quando não há pedido de conta (a linha da gaveta mostra-a), nunca no ecrã por cima do mapa.
     if (lang === 'pt') ok(await q.evaluate(() => /E hoje\?/.test((document.querySelector('.foryou .rname') || {}).textContent || '')) === !n,
       n ? 'pt: a pergunta do dia já respondida não aparece' : 'pt: a pergunta do dia (com a lembrança de ontem) é a linha de «Para ti hoje»');
     const r = await fits(q);

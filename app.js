@@ -5314,7 +5314,10 @@
         el('div', { class: 'btnrow' },
           el('button', { class: 'ghost', onclick: () => answer(e, false) }, t().checkNone),
           el('button', { class: 'danger', onclick: () => answer(e, true) }, t().checkYes)))),
-      day === todayIso() ? checkinCard() : null, // a pergunta do dia da nuvem (depois das reações a confirmar, que vêm primeiro)
+      // Depois das reações a confirmar: o arranque e o pedido de conta (guardar o diário), a pergunta do dia da nuvem e a semana.
+      startCard(),
+      syncCard(),
+      day === todayIso() ? checkinCard() : null,
       weekCardToday()].flat(Infinity).filter(Boolean);
     const dayCard = el('div', { class: 'card dayfull' },
         el('p', { class: 'eyebrow daytitle' }, long(day)),
@@ -5339,8 +5342,6 @@
           el('span', {}, e.title || e.text.slice(0, 140) || t().voiceNote))),
         );
     forYou.push(...[
-      startCard(),
-      syncCard(),
       due.length ? el('button', { class: 'card nudge', onclick: () => { tab = 'allergens'; render(); window.scrollTo(0, 0); } },
         el('span', { class: 'eyebrow' }, t().algTitle), el('span', { class: 'rname' }, t().algDueCard(due.length)),
         el('span', { class: 'muted' }, due.map(x => t().allergenName[x.id]).join(', '))) : null,
