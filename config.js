@@ -3,7 +3,7 @@ window.DiaryConfig = {
   // Marca: nome, logótipo (imagem; se não carregar aparece a nuvem com o nome) e ligação ao tocar.
   brand: {
     name: 'Petit Nuvem',
-    logo: 'https://cdn.shopify.com/s/files/1/1092/3832/1484/files/pn-logo-horizontal-texto.png?v=1792060811&width=685',
+    logo: '', // Símbolo e nome locais. Não carregar imagens da loja ao abrir.
     url: 'https://petitnuvem.com/'
   },
   // Idiomas disponíveis (a ordem define o menu). Para adicionar um país,
@@ -45,14 +45,13 @@ window.DiaryConfig = {
   // checkout: ligação de compra de cada plano. Pagamentos ainda por decidir (hipótese mais provável: Premium anual
   // vendido na loja da Shopify, sem renovação automática). Não montar Stripe sem o Diogo confirmar.
   subscription: {
-    // Decisão de 12/11: só plano anual, compra única, sem teste grátis (trialDays: 0) e sem plano mensal (monthly: 0).
+    // Compra única com escolha da duração, sem teste grátis nem renovação automática.
     enabled: true, enforce: true, currency: 'EUR', trialDays: 0,
     monthly: 0, yearly: 29.99, // 2/12: anual a 29,99 € (sem preço de lançamento)
     launch: { yearly: 0, until: '' }, // 2/12: sem preço de lançamento (só se anuncia com data real)
     autoRenew: false,
-    // showPrice: false esconde os preços no ecrã do Premium (regra de 29/11: não mostrar preços enquanto a venda não abrir).
-    // Passar a true quando o artigo for publicado na loja.
-    showPrice: true, // 30/11: venda aberta (artigo publicado na loja)
+    // A app apresenta as durações disponíveis. Os valores ficam na loja.
+    showPrice: false,
     // Quando o artigo for publicado na loja: yearly: 'https://petitnuvem.com/products/petit-nuvem-premium-anual'
     // Ligação direta ao checkout com o artigo «Petit Nuvem Premium: 1 ano» (variante única) no saco.
     // Planos curtos (30/11): compra única de 1 e 3 meses, ao lado do anual. months: duração; price: preço; best: plano em destaque
@@ -69,16 +68,9 @@ window.DiaryConfig = {
     // As semanas gratuitas do plano guiado estão em plan.freeWeeks.
   },
   // Sobre o conteúdo: quem reviu (vazio até haver um profissional), quando, e as fontes usadas como base.
-  content: { reviewedBy: '', reviewedOn: '', sources: ['SPP', 'OMS', 'NHS', 'HSE'] },
+  content: { reviewedBy: '', reviewedOn: '' },
   // Páginas legais: entidade responsável, contacto e data da última atualização (AAAA-MM-DD).
-  // Medição dos anúncios (pixel da Meta, o mesmo da loja). Só carrega depois de a pessoa aceitar no aviso.
-  // Conta apenas: visita, conta criada (CompleteRegistration) e Premium aberto (ViewContent, sem preços).
-  pixel: { enabled: true, id: '1644241814093984' },
-  legal: { controller: 'Bárbara Simão Lopes (Petit Nuvem), NIF 262889609, Rua Padre Cabanita 9A, Fonte de Boliqueime, 8100-069 Boliqueime', contact: 'ola.petitnuvem@gmail.com', updated: '2026-12-11' },
-  // Programa de alergénios. A REVER POR PROFISSIONAL DE SAÚDE
-  // introducedAfter: número de vezes sem reação para a app dar o alergénio como introduzido.
-  // remindAfterDays: dias sem oferecer um alergénio já introduzido até a app lembrar.
-  allergens: { introducedAfter: 3, remindAfterDays: 7 },
+  legal: { controller: 'Bárbara Simão Lopes (Petit Nuvem), NIF 262889609, Rua Padre Cabanita 9A, Fonte de Boliqueime, 8100-069 Boliqueime', contact: 'ola.petitnuvem@gmail.com', updated: '2026-12-31' },
   // Plano guiado. A REVER POR PROFISSIONAL DE SAÚDE
   // perWeek: alimentos novos sugeridos por semana. allergensFromWeek: semana a partir da qual o plano inclui alergénios
   // (nunca mais do que um grupo novo por semana). freeWeeks: semanas abertas a quem não tem subscrição.
@@ -110,24 +102,7 @@ window.DiaryConfig = {
     },
     // Fim do plano da semana (cozinhar de uma vez e guardar).
     plan: ['molde-para-congelar-comida', 'potinho-para-snacks', 'planeador-de-refeicoes-do-bebe-pdf'],
-    utm: 'utm_source=app&utm_medium=sugestao',
-    images: {
-      'prato-de-silicone-com-ventosa': 'Ivory_SiliconePlate_Top_333f823c-0fe5-450e-b9aa-2a3b13316ac0.jpg?v=1791842900',
-      'tigela-com-ventosa-mushie': 'cambridge_bowl_suction_bowl_side-2.jpg?v=1791842949',
-      'pack-de-2-colheres-de-silicone': 'Blush_ShiftingSand_SiliconeSpoon_3a1f5eca-1576-443b-a080-0258bf54f0f4.jpg?v=1791843060',
-      'copinho-de-aprendizagem': 'Blush_TrainerSippyCup.jpg?v=1791843708',
-      'babete-com-bolsinho': 'FairyMice_SiliconeBib_dc8ade68-9a32-4341-ab5f-7b8045a6aa69.jpg?v=1791842699',
-      'kit-primeiras-refeicoes-petit-nuvem': 'blush_silicone_bib_44fef9be-df4e-4e70-9f93-d0f9b17ef0ea.jpg?v=1791882254',
-      'garfo-e-colher-mushie': 'Dinnerware_20Fork_20and_20Spoon_20Set_Blush.jpg?v=1792958406',
-      'bola-giratoria-com-ventosa': 'Round_20Ball_20Suction_20Spinner.jpg?v=1792958405',
-      'copos-de-empilhar-mushie': 'Original_Stacking_20Cups_Nested.jpg?v=1792958293',
-      'copo-de-treino-com-palhinha': 'SiliconeTrainingCupandStraw_Whales.jpg?v=1792431027',
-      'potinho-para-snacks': 'Whales_SnackCup.jpg?v=1792431038',
-      'escova-de-dentes-flor': 'Flower_20Toothbrush_Blush_300968135.jpg?v=1792958407',
-      'molde-para-congelar-comida': 'BabyFoodFreezerTray_Blush.jpg?v=1791843167',
-      'planeador-de-refeicoes-do-bebe-pdf': 'petit-nuvem-digital-planeador.jpg?v=1793647072'
-    },
-    imageBase: 'https://cdn.shopify.com/s/files/1/1092/3832/1484/files/',
+    // As imagens locais de img/loja cobrem os artigos destas fases.
     names: {
       'copo-de-treino-com-palhinha': 'Copo de treino com palhinha', 'copinho-de-aprendizagem': 'Copinho de aprendizagem',
       'prato-de-silicone-com-ventosa': 'Prato de silicone com ventosa', 'tigela-com-ventosa-mushie': 'Tigela com ventosa',
@@ -141,9 +116,10 @@ window.DiaryConfig = {
   // Conta: a conta da app é a conta de cliente da loja Shopify (Customer Account API, cliente público com PKCE).
   // O clientId não é secreto. redirect tem de ser igual ao «Callback URI» configurado na loja.
   // graphql: endereço da API; vazio = descoberto em <shop>/.well-known/customer-account-api.
-  // premium: artigos que dão o Premium e durante quantos dias depois da compra (cada compra soma a partir da data da compra).
+  // premium: artigos que dão o Premium e durante quantos dias depois da compra (prevalece a data final mais distante desde o processamento).
   // Na loja, a Customer Account API precisa das permissões de leitura de clientes e de encomendas.
   account: {
+    diaryUpload: false, // Apenas consultar, recuperar e eliminar cópias anteriores a pedido.
     enabled: true,
     clientId: '085d7fb3-85f2-4b8e-905f-c656e07f615e',
     authorize: 'https://account.petitnuvem.com/authentication/oauth/authorize',

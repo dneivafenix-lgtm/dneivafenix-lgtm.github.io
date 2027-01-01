@@ -15,73 +15,76 @@ window.DiaryLegal.en = {
    {
     "h": "What data there is and where it is kept",
     "p": [
-     "The app records what you enter: your baby's first name (optional), date of birth, the foods tried, whether your baby liked them, suspected reactions, free-text notes, your journal entries, with any voice recordings and photos you add there, the weekly meal plan and the shopping list.",
-     "All of this is stored in your browser's local storage, on your own device. Without an account, your records are not sent to any server: we cannot see or recover them. If you sign in and agree to save your journal to your account, a copy is also kept in your shop customer record (see “Account and Premium”)."
+     "You can save each baby’s profile, the foods they have tried, any reactions you have noticed, notes, meal plans, shopping lists, milestones and island decorations. Both the baby’s and the parents’ journals can include text, photos and voice recordings. With your permission, sleep periods appear in the diary on this device and in files you export. You can withdraw permission in the sleep diary.",
+     "Your diary stays in this browser. We no longer send new copies to the shop. Exports can contain sensitive data, pictures and recordings. Keep them private and check that you can open them. You can select planned dishes and items still to buy, review the text and then copy or share it. If you ask for help, the text includes the selected task and the local date and time of your request. You can mark a request as an update. Sent copies do not update automatically. Frozen portions and their use are saved in each baby’s diary and in backups you export. Requests do not include the portion inventory. The diary and exported backups also record whether a meal is provided by the nursery or brought from home. This detail stays out of requests. The shopping split is temporary. Check the items in the preview before sharing. The preview excludes the baby’s name, diary and conversations. The recipient, the app you choose or anyone with clipboard access may keep a copy."
     ]
    },
    {
     "h": "Account and Premium",
     "p": [
-     "You can use the app without an account. If you choose to sign in, you do so with your Petit Nuvem shop customer account, a service provided by Shopify: you are taken to the shop's sign-in page, you receive a code by email and you return to the app.",
-     "Once you are signed in, the app reads your email address and your shop orders from that account, only to recognise whether you bought Premium and until when it is active.",
-     "Your email, the date until which Premium is active and the session keys are stored on your device. The app only sends your diary records to the shop if you agree to save your journal to your account (see the next paragraph).",
-     "Journal saved to your account: if you agree (the app asks after you sign in), the app keeps a copy of the journal in your Petit Nuvem shop customer record, a service provided by Shopify. The copy includes your baby's profile (name, date of birth and the options you chose), the foods logged, the reactions you noted, your notes, the plan, the shopping list and the texts of the baby journal. Photos and voice recordings are not included. The copy is updated when you change something and is used only so you can restore the journal on another phone by signing in with the same account: we do not use it for anything else, including marketing. The legal basis is your explicit consent, which you can withdraw at any time by turning off “Save a copy of the journal to my account” in Settings, which deletes the copy from your account.",
+     "You can use the app without an account. If you choose to sign in, Shopify handles sign-in for your Petit Nuvem shop account. You receive a code by email and return to the app.",
+     "The app checks your email address, communication preferences and shop orders to identify your account, show your choices and check Premium access.",
+     "This browser stores your email, session, Premium status and preferences. Checking Premium does not require sending the diary.",
+     "If you used an earlier version, a copy may remain in your Shopify account. It can include profiles, prematurity, eczema, restrictions, reactions, meals, plans, lists, progress, text and moods. It excludes photos, audio and the Notebook.",
+     "In Settings, sign into the same account to look for the copy, restore it on this device or request deletion. Check the result and retry if needed. Update your other devices as earlier versions may still send data.",
      "If you tick the box \"I want to receive tips and news from Petit Nuvem by email\", the app records that consent in your shop customer account, and the shop may then send you marketing emails. The box is unticked by default. You can withdraw your consent at any time, in the app's Settings or through the link included in every email. Marketing emails do not use your baby's age or your diary records.",
-     "Account and order data are processed by the Petit Nuvem shop under the shop's privacy policy. To end the session, use “Sign out” in Settings."
+     "The shop’s privacy policy applies to your account and orders. After you sign out, the journal and files may remain on this device and be accessible to someone using the same browser. If you share the device, check what is still available before handing it over."
     ]
    },
    {
     "h": "The cloud and voice",
     "p": [
-     "The cloud is an assistant inside the app, available in Portuguese only. It is at an early stage. It answers with phrases prepared by us: it does not use artificial intelligence, and what you say or type to it is not sent to any server of ours.",
-     "If you use the «Falar» (speak) button, your voice is turned into text by the speech recognition service of your phone or browser (for example, Apple's or Google's), under that service's terms. The app does not record or keep the audio; it only keeps the text, on your device, to fill in the entry you confirm.",
-     "The cloud remembers, only on your device, the name you gave it, the days you talked, how you were feeling and any food your baby refused, so it can ask about you the next day. You can see, correct and erase all of this in «O caderno da nuvem» (the cloud’s notebook, on the cloud screen or in Settings), or switch its memory off.",
+     "The Cloud is a virtual companion. It replies automatically in European Portuguese and Spanish using local rules, without relying on external AI services. On the website, conversations in Spanish are text only. Your Spanish conversation, including anything you share about your feelings, is not saved in the diary or Notebook. Dictation and conversation memory are only available in European Portuguese. You can open the Notebook separately. The daily summary is only shown when you tap the button to view it. Talking about your feelings is always free. No human monitors the conversation in real time.",
+     "Dictation requires microphone permission and compatible on-device recognition. You can type if unavailable. The app does not save conversation audio. You can keep entries you confirm and recordings you attach to the diary.",
+     "Memory is off by default. You can enable it in the Notebook to personalise conversations with memories and moods. Turning it off stops new memories. Review and remove older memories, chosen names and diary data separately. Family memory is optional and separate from personal memory. For each baby you can choose a greeting and a routine, allow the last sleep entry to be read on request, and review, pause or delete these preferences. Backups exclude them. Restoring a journal pauses memory. If names or moods are saved here, you choose whether to keep or delete them. The journal file does not include the notebook.",
      "The cloud keeps you company and helps you log. It does not give health advice and does not replace your paediatrician or psychological support."
     ]
    },
    {
     "h": "What we do not do",
     "p": [
-     "We do not show ads inside the app. We only use the Meta pixel if you allow it in the “Ad measurement” notice (see “Ad measurement” below); without that permission there are no tracking cookies, and the only count is the anonymous GoatCounter one described below.",
-     "We do not receive, sell or share the records you enter in the app."
+     "This version does not display third-party ads or load the Meta pixel or visit counter.",
+     "We do not sell diary, conversation or Notebook content or use it for advertising."
     ]
    },
    {
-    "h": "Third parties contacted when the app loads",
+    "h": "External services",
     "p": [
-     "To open the app, your browser sends technical requests to third parties, who may log your IP address: the hosting provider that serves the app's files and the Shopify content network (the brand logo image).",
-     "If you sign in with your account, your browser also contacts the shop's customer account service (account.petitnuvem.com), provided by Shopify.",
-     "The app uses GoatCounter, an anonymous cookieless visit counter that stores no personal data or diary content, only to count visits.",
-     "Ad measurement: if you accept the “Ad measurement” notice, the app loads the Meta pixel (Meta Platforms Ireland), the same one used by the petitnuvem.com shop, which uses cookies and your IP address. It only sends five events: the visit, finishing the setup (baby profile created), the first food logged, account creation and opening the Premium screen. Each one carries only the event name: it never sends your baby's name or age, the foods or your diary entries. The legal basis is your consent, which you can withdraw at any time in Settings › Ad measurement. If you decline, the pixel is not loaded.",
-     "Visit source: when you arrive through a link with campaign tags (utm_source, utm_medium and utm_campaign, for example from an ad or an invitation), the app stores them on your device. If you sign in with your account, it saves them, with the date, in your customer record at the shop, so we know which campaigns bring new accounts. It does not include your diary data.",
-     "These requests do not include your diary data."
+     "The host receives technical requests that may include your IP address and the link used to access the app.",
+     "When signing in or maintaining a session, the browser contacts Shopify account services including account.petitnuvem.com.",
+     "When you open the shop its privacy rules apply. Product links in this version do not include the baby’s stage or the campaign.",
+     "This update does not erase data already sent to the shop or measurement services by previous versions.",
+     "We use browser storage for the diary, your choices, offline use, sessions and access checks."
     ]
    },
    {
     "h": "Children's and health data",
     "p": [
-     "The data concerns a child and includes health-related information (suspected food reactions), entered by the parent or carer.",
-     "Without an account, this data never leaves the device and we do not process it. If you agree to save your journal to your account, the copy (which includes the reactions you noted) is kept in your shop customer record, only so you can restore it, based on your explicit consent, which you can withdraw in Settings."
+     "Use the app as an adult authorised to represent the child. Reactions, restrictions, eczema and prematurity may reveal health data. Avoid sensitive information in free text or attachments.",
+     "Permission is optional. Withdrawing it in the profile stops new health entries and suggestions based on this data. Past entries stay in the journal and backups you make. Restrictions remain flagged until removed. You can review or remove restrictions in the profile and edit reactions in the journal. Importing does not renew permissions."
     ]
    },
    {
     "h": "Your rights and how to exercise them",
     "p": [
-     "In Settings you can export a backup, import it and delete everything. Clearing your browser data or uninstalling the app also deletes it.",
-     "To exercise your data protection rights, write to {contact}. As we do not hold your diary records, we cannot look them up, correct them or delete them for you. Your shop account and order data can be accessed, corrected or deleted through this contact.",
-     "You also have the right to complain to your data protection authority; in Portugal, this is the CNPD."
+     "You can export, import and erase data in Settings. Clearing browser data may destroy your only local copy. Remove exports and the old account copy separately. After removing that copy, a random code remains to block stale uploads.",
+     "To request access to, correction or deletion of data we process, including an account copy, or to exercise other rights, email {contact}. We cannot access records stored only on your device. Please avoid emailing journal files, photos or recordings.",
+     "For support, we use the address and message to answer questions necessary to provide the service. We handle requests to exercise rights to meet legal obligations. You can withdraw consent at any time without affecting the lawfulness of earlier processing.",
+     "In Settings you can export, import and erase local data. For data we process, you can request access, correction, erasure, restriction and, where applicable, portability or the right to object. Write to {contact}. We may ask only for what is needed to verify your identity or authority to represent the child.",
+     "We normally respond within one month. If the number or complexity of requests requires more time, we will explain why within that month and may take up to two more months. You can complain to the competent authority, including the CNPD in Portugal or the AEPD in Spain."
     ]
    },
    {
     "h": "Changes to this policy",
     "p": [
-     "Before any future feature (for example, cloud backup) sends your diary records to a server, we will update this policy and ask for your consent."
+     "If we change how we use your data, we will update this policy and ask for your consent again where required."
     ]
    },
    {
-    "h": "Contact",
+    "h": "Support and retention",
     "p": [
-     "If you have questions about this policy, write to {contact}."
+     "The Petit Nuvem support team manages {contact}. When you email us, the team processes your address, message and the information needed to reply. The email provider also processes these communications. Do not send journals, photographs, health information, identity documents or passwords.",
+     "The Petit Nuvem support team plans to delete ordinary support messages 30 days after the request is resolved. If a legal duty or dispute justifies keeping some information longer, we limit access and retention to what is needed. Separate retention periods apply to rights requests and tax records."
     ]
    }
   ]
@@ -92,9 +95,7 @@ window.DiaryLegal.en = {
    {
     "h": "What the app is",
     "p": [
-     "These terms were last updated on {date}.",
-     "This baby food diary is a web app (PWA) by the Petit Nuvem brand, provided by {controller}. It is for recording your baby's first foods, planning the week's meals and preparing the shopping list.",
-     "By using the app, you accept these terms."
+     "Version dated {date}. {controller} provides this app for adults in Portugal and Spain to organise their baby’s day. Use it for personal and family purposes and respect the privacy of the child and others. Optional privacy choices are separate from these terms."
     ]
    },
    {
@@ -107,14 +108,14 @@ window.DiaryLegal.en = {
    {
     "h": "Content and intellectual property",
     "p": [
-     "What you write in the diary is yours. It stays on your device and, if you ask for it, in a copy in your account.",
+     "You retain your content. Respect the privacy of the child and of anyone mentioned or shown in notes or attachments.",
      "The app, its text and design, and the Petit Nuvem name and logo belong to {controller} or its licensors. You may not copy, redistribute or commercially use them without permission."
     ]
    },
    {
     "h": "No medical advice",
     "p": [
-     "The app is not a medical device and gives general information only. It does not replace your paediatrician or any other health professional.",
+     "The app organises information and can adapt suggestions to your entries. It does not diagnose or replace a healthcare professional.",
      "Please read the Medical notice, which forms part of these terms."
     ]
    },
@@ -122,15 +123,15 @@ window.DiaryLegal.en = {
     "h": "Availability and keeping your data",
     "p": [
      "We do not guarantee that the app will always be available or free of errors.",
-     "Without the copy in your account, the data exists only on your device: we do not guarantee that it will be preserved and we cannot recover it. Clearing your browser data or uninstalling the app deletes it. The copy in your account does not include photos or recordings and does not replace backups: export them regularly."
+     "Clearing browser data, removing the app or losing your device may lead to lost records. Export regularly and check attachments. Restoring Premium does not restore the diary."
     ]
    },
    {
     "h": "Account and Premium",
     "p": [
      "You can use the app without an account. To activate Premium, you sign in with your Petit Nuvem shop customer account, and the app reads that account's orders to recognise it.",
-     "Premium is bought in the Petit Nuvem shop (petitnuvem.com). It is a one-off purchase that gives access for one year from the date of purchase, with no automatic renewal. The price and the payment, return and withdrawal terms are those shown in the shop at the time of purchase and are governed by the shop's terms.",
-     "Until Premium goes on sale, all features are available at no cost."
+     "Sign in to verify access before opening checkout. Each purchase from the Petit Nuvem shop grants 30, 90 or 365 days from the paid order’s processing date. There is no automatic renewal. Periods do not stack. The latest end date among eligible purchases applies. Check price and terms in the shop. You retain your statutory rights, including withdrawal where applicable.",
+     "To restore your remaining access, sign in to the app with the account linked to the email address used for your purchase and check Premium. Restoring access is separate from restoring a diary backup."
     ]
    },
    {
@@ -141,10 +142,10 @@ window.DiaryLegal.en = {
     ]
    },
    {
-    "h": "Governing law and contact",
+    "h": "If something goes wrong",
     "p": [
-     "These terms are governed by Portuguese law. If you are a consumer in the European Union, you keep the protection of the mandatory rules of your own country.",
-     "Contact: {contact}."
+     "If the service does not match the contract, you may ask for it to be brought into conformity and, where the law provides, for a price reduction or termination. You keep your mandatory consumer rights, including those of your country of habitual residence. These terms do not exclude statutory liability or restrict access to the competent courts.",
+     "For support or complaints, write to {contact}. Describe the problem without sharing the baby’s personal details. You can use the appropriate alternative dispute resolution services for consumer disputes."
     ]
    }
   ]
@@ -153,35 +154,64 @@ window.DiaryLegal.en = {
   "title": "Medical notice",
   "sections": [
    {
-    "h": "General information only",
+    "h": "Information for caregivers",
     "p": [
-     "This notice was last updated on {date}.",
-     "The app gives general information only about introducing foods and helps you record what your baby tries. It is not a medical device. It does not diagnose, does not assess reactions and does not give advice tailored to your baby."
+     "Version dated {date}. Petit Nuvem helps organise your day. It does not diagnose, treat, cure or prevent disease. Suggestions may reflect profiles and entries. The app cannot determine whether your baby is ready for a food or assess the severity of a reaction."
     ]
    },
    {
-    "h": "Always follow your paediatrician",
+    "h": "Feeding and allergies",
     "p": [
-     "Every baby is different. When to start, which foods to offer and how to offer them are decisions to make with your paediatrician or the health professional who looks after your baby.",
-     "If information in the app differs from what that professional tells you, follow the professional.",
-     "Your records of suspected reactions are your own notes: they neither confirm nor rule out an allergy. Show them to your paediatrician."
+     "Ask your paediatrician or healthcare professional when to start and how to adapt foods, especially if your baby was born prematurely, has eczema or may have an allergy. Follow their guidance. Check ingredients and labels, including for substitutions.",
+     "The number of times a food has been tried does not prove it is safe. An entry or the absence of an alert cannot confirm or rule out an allergy. Share observations with your healthcare professional. Stay with your baby and supervise them throughout every meal.",
+     "No app replaces practice: take an in-person paediatric first-aid course with hands-on training, so you know what to do if your baby chokes."
     ]
    },
    {
-    "h": "Allergens and choking",
+    "h": "Sleep and companionship",
     "p": [
-     "Introducing allergenic foods and preventing choking need professional guidance. Talk to your paediatrician before introducing allergens, especially if your baby has eczema, known allergies or relatives with allergies.",
-     "No app replaces practice: take an in-person paediatric first-aid course with hands-on training, so you know what to do if your baby chokes.",
-     "Never leave your baby alone while eating."
+     "The sleep journal records what you enter. It does not monitor the baby or detect changes in breathing. Nuvem is a virtual companion. It cannot replace medical or psychological support or call for help."
     ]
    },
    {
-    "h": "In an emergency",
+    "h": "Emergencies",
     "p": [
-     "If your baby has difficulty breathing, swelling of the face or lips, becomes very pale or unresponsive, or is choking and cannot breathe, call your local emergency number immediately (112 in the EU, 999 in the UK, 911 in the US).",
-     "Do not use the app to decide whether a situation is urgent. If in doubt, get help."
+     "If your baby has difficulty breathing, sudden swelling of the mouth or tongue, becomes unresponsive or is choking and cannot breathe, call 112 immediately in Portugal or Spain. In any emergency, get help without waiting for the app to respond."
     ]
    }
   ]
- }
+ },
+ "support": {
+  "title": "Support",
+  "sections": [
+   {
+    "h": "How can we help?",
+    "p": [
+     "Email the Petit Nuvem support team. For a technical issue, include the operating system, app version and steps that led to the problem.",
+     "{contact}"
+    ]
+   },
+   {
+    "h": "Protect your family’s privacy",
+    "p": [
+     "Do not send baby details, photographs, health information, diary backups, documents or passwords. The team cannot open your diary remotely."
+    ]
+   },
+   {
+    "h": "Privacy and your rights",
+    "p": [
+     "For access, correction or deletion requests, tell us only what you need. We can guide you through the controls on your device. See the policy for time limits and your rights.",
+     "The Petit Nuvem support team plans to delete ordinary support messages 30 days after the request is resolved. If a legal duty or dispute justifies keeping some information longer, we limit access and retention to what is needed. Separate retention periods apply to rights requests and tax records."
+    ]
+   },
+   {
+    "h": "Emergencies",
+    "p": [
+     "Email support cannot provide emergency assistance. In Portugal and Spain, call 112 in an emergency."
+    ]
+   }
+  ]
+ },
+ "review": "Draft pending legal and clinical review.",
+ "contents": "Jump to a section"
 };

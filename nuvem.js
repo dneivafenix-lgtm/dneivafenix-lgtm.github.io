@@ -1,4 +1,4 @@
-// «Fala com a nuvem» (protótipo, só português): percebe frases simples sobre as refeições e responde com apoio.
+// «Fala com a nuvem» (percurso em português): percebe frases simples sobre as refeições e responde com apoio.
 // Funciona sem servidor e sem IA: procura palavras numa lista. Todas as respostas foram escritas à mão.
 // Regras: a nuvem nunca dá conselhos de saúde; numa suspeita de reação só regista e mostra o aviso de emergência;
 // se a mãe disser que não está bem, responde com carinho e mostra onde pedir ajuda (SNS 24 e 112).
@@ -15,7 +15,7 @@
     cucumber: ['pepino'], pepper: ['pimento'], beetroot: ['beterraba'], aubergine: ['beringela'], cabbage: ['couve', 'repolho'],
     turnip: ['nabo'], corn: ['milho'], asparagus: ['espargo'], mushroom: ['cogumelo'], fennel: ['funcho'], garlic: ['alho'],
     banana: ['banana'], apple: ['maca'], pear: ['pera'], avocado: ['abacate'], mango: ['manga'], peach: ['pessego'], melon: ['melao'],
-    watermelon: ['melancia'], strawberry: ['morango'], blueberry: ['mirtilo'], raspberry: ['framboesa'], orange: ['laranja'], kiwi: ['kiwi'],
+    watermelon: ['melancia'], strawberry: ['morango', 'murango'], blueberry: ['mirtilo'], raspberry: ['framboesa'], orange: ['laranja'], kiwi: ['kiwi'],
     papaya: ['papaia', 'papaya'], plum: ['ameixa'], grapes: ['uva'], pineapple: ['ananas', 'abacaxi'], apricot: ['alperce', 'damasco'],
     cherry: ['cereja'], fig: ['figo'], tangerine: ['tangerina', 'clementina', 'mandarina'], persimmon: ['diospiro'], blackberry: ['amora'],
     coconut: ['coco'], rice: ['arroz'], oats: ['aveia'], bread: ['pao'], pasta: ['massa', 'massinha', 'esparguete'], couscous: ['cuscuz', 'couscous'],
@@ -50,15 +50,42 @@
   };
 
   const has = (s, re) => re.test(s);
+  // A hora atual só serve de sugestão se a pessoa não indicar a refeição.
   const MEAL_RES = [
-    ['breakfast', /pequeno[ -]almoco|de manha|ao acordar/],
-    ['lunch', /almoco|almocou|meio dia/],
-    ['snack', /lanche|lanchou|merenda|a tarde|de tarde/],
-    ['dinner', /jantar|jantou|janta\b|a noite|de noite/]
+    ['breakfast', /\bpequeno[ -]almoco\b/],
+    ['lunch', /\b(almoco|almocou|almocar|almocamos|meio[ -]dia)\b/],
+    ['snack', /\b(lanche|lanchou|lanchar|lanchamos|merenda)\b/],
+    ['dinner', /\b(jantar|jantou|janta|jantamos)\b/],
+    ['breakfast', /\b(de manha|ao acordar)\b/],
+    ['snack', /\b(a tarde|de tarde)\b/],
+    ['dinner', /\b(a noite|de noite)\b/]
   ];
-  const DISLIKE = /nao gostou|mas nao\b|detestou|odiou|recusou|cuspiu|nao quis|caretas|cara feia|rejeitou|nao comeu|torceu o nariz|nao achou piada/;
-  const LIKE = /gostou|adorou|amou|comeu tudo|delirou|pediu mais|lambeu|devorou|achou piada|comeu bem|comeu muito/;
-  const MEH = /mais ou menos|assim assim|so provou|provou so|comeu pouco|nem por isso|pouquinho/;
+  const namedMeal = s => MEAL_RES.find(([, re]) => re.test(s))?.[0] || null;
+  const mealWords = /\b(pequeno almoco|almoco|lanche|merenda|jantar)\b/g;
+  // «Agora é hora do lanche, mas regista o almoço» descreve uma só refeição.
+  const withoutClock = words => words.replace(/\b(?:agora )?(?:ja )?(?:e (?:a )?hora do|estamos no|estou no) (?:pequeno almoco|almoco|lanche|jantar)\b/g, '');
+  const mealTarget = s => {
+    const words = s.replace(/[- ]+/g, ' ');
+    const target = withoutClock(words);
+    const focus = namedMeal(target) ? target : words;
+    const slots = new Set((focus.match(mealWords) || []).map(namedMeal));
+    return { meal: namedMeal(focus), mixed: slots.size > 1 };
+  };
+  const entryVerb = /^(?:(?:podes|podias|quero|vamos|consegues) )?(?:registar?|registrar?|gravar?|guardar?|anotar?|apontar?|adicionar?|acrescentar?|juntar?)\b ?/;
+  const cleanTurn = text => norm(text).replace(/[- ]+/g, ' ').replace(/^(?:ola )?nuvem /, '')
+    .replace(/^por favor /, '').replace(/ (?:se faz favor|por favor)$/, '');
+  // «Registar o almoço de ontem» pode vir antes dos alimentos. Só pedidos
+  // completos e inequívocos abrem este passo, nunca uma conversa sobre a hora.
+  const mealStart = text => {
+    const s = cleanTurn(text).replace(/^(?:esqueci me de|esqueci de|nao tive tempo de) /, '')
+      .replace(entryVerb, '').replace(/ porque me esqueci$/, '');
+    const m = /^(?:(hoje|ontem|anteontem) )?(?:(?:ao|no|o|para o|do) )?(pequeno almoco|almoco|lanche|merenda|jantar)(?: (?:de )?(hoje|ontem|anteontem))?$/.exec(s);
+    if (!m || (m[1] && m[3])) return null;
+    return { meal: namedMeal(m[2]), daysAgo: ['hoje','ontem','anteontem'].indexOf(m[1] || m[3] || 'hoje') };
+  };
+  const DISLIKE = /nao gostou|mas nao\b(?! (?:teve|fez|deu|houve|comeu))|detestou|odiou|recusou|cuspiu|nao quis|caretas|cara feia|rejeitou|torceu o nariz|nao achou piada/;
+  const LIKE = /gostou|adorou|amou|delirou|achou piada/;
+  const MEH = /mais ou menos|assim assim|nem por isso/;
   const REACTION = /reac?cao|manch|borbulh|vermelh|comichao|inchad|inchaco|vomit|alergi|urticaria|diarreia|erupcao|pintinha|irritacao na pele/;
 
   // Como está a mãe. Do mais sério para o mais leve.
@@ -152,6 +179,56 @@
     }
     return null;
   };
+  // A câmara só responde a pedidos completos. Uma frase citada numa nota ou
+  // misturada com informações sobre a refeição continua a ser uma mensagem.
+  const viewCommand = (text, name = '') => {
+    const clean = t => norm(t).replace(/[- ]+/g, ' ').trim();
+    let s = clean(text).replace(/^(?:ola |olha |oh )/, '').replace(/(?: por favor| se faz favor)$/, '');
+    for (const who of ['nuvem', clean(name)]) {
+      if (!who) continue;
+      if (s.startsWith(who + ' ')) s = s.slice(who.length + 1);
+      else if (s.endsWith(' ' + who)) s = s.slice(0, -who.length - 1);
+    }
+    s = s.replace(/^(?:por favor |podes |podias )/, '').replace(/ (?:um bocadinho|um pouco|por favor)$/, '');
+    if (/^(?:chegar?(?: te)? (?:aqui|ca|mais perto)|(?:vem|vir) (?:aqui|ca|ate mim)|(?:vem|vir|chega|chegar)(?: para)? (?:mais )?perto(?: de mim)?|aproximar?(?: te| a camara| a camera)?(?: de mim| mais)?|mais perto|grande plano|modo companhia|falar de perto)$/.test(s)) return 'perto';
+    if (/^(?:(?:volta|voltar|vamos|vamos voltar|quero voltar|leva me|regressa|regressar) (?:(?:ao|para o) (?:mundo|mapa)|(?:a|para a) ilha)|(?:mostra(?: me)?|mostrar|ver|quero ver) (?:o mundo|o mapa|a ilha)|afastar?(?: te| a camara| a camera)?(?: mais)?|mais longe|plano aberto|modo mundo)$/.test(s)) return 'mundo';
+    if (/^(?:desliga(?:r)? a chamada|(?:termina|terminar|acaba|acabar|fecha|fechar) a conversa|para de ouvir|deixa de ouvir)$/.test(s)) return 'desligar';
+    const enter = /^(?:entra|entrar|vamos entrar|leva me para dentro) (?:n[oa]|para [oa]|d[oa]) (cozinha|casinha|casa|mercadinho|mercado|arvore(?: dos marcos)?|pomar|horta|quinta|monte)$/.exec(s);
+    if (enter) return 'entra:' + ({ casinha: 'casa', 'arvore dos marcos': 'arvore', mercadinho: 'mercado' }[enter[1]] || enter[1]);
+    if (/^(?:entra|entrar|vamos entrar|entra aqui)$/.test(s)) return 'entra:';
+    if (/^(?:sai|sair|vamos sair)(?: d[oa] (?:cozinha|casinha|mercadinho|arvore|horta|pomar|quinta|monte))?$/.test(s)) return 'mundo';
+    if (/^(?:o )?que (?:me |nos )?falta(?: no cesto| para a receita| para cozinhar)?$|^quais (?:os )?ingredientes (?:que )?faltam$/.test(s)) return 'falta';
+    if (/^(?:o )?que (?:ha|tenho|temos|esta|trouxemos) no cesto$|^(?:mostra|abre)(?: me)? o cesto$/.test(s)) return 'cesto';
+    if (/^(?:mostra|diz)(?: me)? (?:a|outra) receita$|^qual (?:e )?a receita$/.test(s)) return s.includes('outra') ? 'outra' : 'receita';
+    // Ordens completas. Uma menção a um ingrediente durante a preparação
+    // nunca significa que o bebé o provou.
+    if (/^(?:vai |vamos |podes ir |ir )?(?:buscar?|traz|trazer|recolhe|recolher|apanha|apanhar) (?:ao mercadinho )?(?:o que falta|os ingredientes (?:em falta|que faltam))(?: no mercadinho| ao mercadinho| para a receita)?$/.test(s)) return 'guia:buscar';
+    if (/^(?:leva|levar|traz|trazer)(?: o cesto| os ingredientes)? (?:para a|a) cozinha$|^(?:volta|voltar|voltamos) (?:para a|a) cozinha$/.test(s)) return 'guia:cozinha';
+    if (/^(?:(?:vamos |quero )?(?:cozinhar|preparar a receita)|(?:comeca|comecar|inicia|iniciar|prepara) (?:a receita|a preparacao|a cozinhar)|primeiro passo)$/.test(s)) return 'guia:iniciar';
+    if (/^(?:(?:avanca|passa)(?:r)? (?:ao|para o) )?(?:proximo passo|passo seguinte|proxima etapa)$|^(?:avanca|continua a receita)$/.test(s)) return 'guia:seguinte';
+    if (/^(?:(?:volta|voltar) (?:ao|para o) )?passo anterior$/.test(s)) return 'guia:anterior';
+    if (/^(?:repete|repetir|mostra|diz)(?: me)? (?:este |o )?passo$|^em que passo estamos$/.test(s)) return 'guia:passo';
+    if (/^(?:leva|levar|traz|trazer) (?:o prato|a refeicao|a comida|o cesto) (?:para a|a) (?:casa|casinha)$/.test(s)) return s.includes('cesto') ? 'guia:simples' : 'guia:prato';
+    if (/^(?:prova simples|fazer uma prova simples|experimentar sem receita)$/.test(s)) return 'guia:simples';
+    if (/^(?:serve|servir)(?: o prato| a refeicao| a comida)?(?: ao bebe| para o bebe)?$/.test(s)) return 'guia:servir';
+    if (/^(?:retoma|retomar|recupera|recuperar) (?:a receita|a preparacao|o cesto|o prato)$/.test(s)) return 'guia:retomar';
+    if (/^(?:descarta|descartar|cancela|cancelar) (?:a receita|a preparacao|o cesto|o prato)$/.test(s)) return 'guia:cancelar';
+    if (/^(?:escolho|quero|usa|usar|prefiro) (?:o |a |as )?(pessego|morango|queijo fresco|natas de soja)$/.test(s)) {
+      return 'guia:opcao:' + s.replace(/^\w+ (?:o |a |as )?/, '');
+    }
+    if (/^(?:incluir|inclui|junta|acrescenta) (?:o |a |os )?(?:ingrediente opcional|opcional|opcionais)$/.test(s)) return 'guia:opcional';
+    if (/^(?:escolho|escolhe|escolher|quero) a receita /.test(s) && !/\b(socorro|ajuda|diario)\b/.test(s) && !MOOD.some(([, re]) => re.test(s)) &&
+        !REACTION.test(s) && !CMD_HEALTH.test(s) && !EAT.test(s)) return 'guia:nome:' + s.replace(/^.*?a receita /, '');
+    if (!REACTION.test(s) && !CMD_HEALTH.test(s) && !HEALTH.test(s) && !EAT.test(s) && !MOOD.some(([, re]) => re.test(s))) {
+      const harvest = /^(?:colhe|colher|apanha|apanhar|poe no cesto|junta ao cesto|adiciona ao cesto) (.+?)$/.exec(s) ||
+        /^(?:poe|coloca|junta|adiciona|mete) (.+?) (?:no|ao) cesto$/.exec(s);
+      if (harvest && !/\b(?:socorro|ajuda|bebe|diario)\b/.test(s)) return 'colhe:' + harvest[1];
+    }
+    const trip = /^(?:vamos|vai|leva me) (?:ate )?(?:a|ao|para a|para o) (cozinha|horta|casinha|arvore(?: dos marcos)?|mercadinho|pomar|quinta|monte|clareira)$/.exec(s);
+    if (!trip) return '';
+    return ({ casinha: 'casa', 'arvore dos marcos': 'arvore', mercadinho: 'mercado' })[trip[1]] || trip[1];
+  };
+
   // Percebe uma frase. Devolve alimentos, refeição, dia, se gostou, suspeita de reação e o estado da mãe.
   const parse = (text, foods, now) => {
     const s = norm(text), lex = lexicon(foods);
@@ -190,23 +267,27 @@
       else if (l !== null) have.like = l; // a opinião dita mais à frente conta
     }
     // A ordem conta: «pequeno-almoço» é visto antes de «almoço».
-    const mealHit = MEAL_RES.find(([, re]) => re.test(s)), meal = mealHit ? mealHit[0] : null;
+    const { meal, mixed } = mealTarget(s);
     const daysAgo = has(s, /anteontem/) ? 2 : has(s, /ontem/) ? 1 : 0;
-    const moodHit = MOOD.find(([, re]) => re.test(s));
+    // Não atribuir ao trabalho uma causa que a pessoa acaba de excluir.
+    // Os controlos de ajuda, do diário e da saúde continuam a receber o texto completo.
+    const workCue = s.replace(/\bnao (?:(?:e|era|foi) (?:por causa )?(?:d?[oa]|pel[oa])|tem a ver com [oa]) (?:meu |minha )?(?:trabalho|emprego|chefe|turno|reuniao)\b/g, '');
+    const moodHit = MOOD.find(([key, re]) => re.test(key === 'work' ? workCue : s));
     // «Escreve no diário: …» → o texto a guardar no Diário (com as palavras da pessoa, sem o pedido).
     const jm = String(text || '').match(JOURNAL), journal = jm ? (jm[1] || jm[2] || '').trim().replace(/^que\s+/i, '') : '';
     // «Tudo bem?» com ponto de interrogação é a mãe a perguntar pela nuvem; sem ele, é a mãe a dizer que está bem.
     const asks = /\?/.test(String(text || '')) && /^(ola |oi )?(nuvem )?(tudo bem|esta tudo bem|tudo bom|tudo otimo)( nuvem)?$/.test(s);
     const chatHit = asks ? ['howareyou'] : CHAT.find(([, re]) => re.test(s));
-    return { items, meal, daysAgo, reaction: has(s, REACTION), mood: moodHit ? moodHit[0] : null, empty: !s,
+    return { items, meal, daysAgo, ...(mixed ? { mixedMeals: true } : {}), reaction: has(s, REACTION), mood: moodHit ? moodHit[0] : null, empty: !s,
       cmd: journal ? null : command(s, items, meal),
       chat: chatHit ? chatHit[0] : null, chatFirst: !!(chatHit && chatHit[2]),
       journal: journal ? journal.charAt(0).toUpperCase() + journal.slice(1) : null,
-      yes: /^(sim|guarda|pode|podes|confirmo|certo|isso|esta certo|exato|ok|claro|esta bem)\b/.test(s), no: /^(nao|cancela|errado|espera|deixa|apaga)\b/.test(s) };
+      yes: /^(?:sim|confirmo|guarda|guardar|podes guardar|sim (?:guarda|guardar|confirmo|podes guardar|podes))(?: por favor)?$/.test(s), no: /^(nao|cancela|errado|espera|deixa|apaga)\b/.test(s) };
   };
 
   // Frases escritas à mão. {n} = nome do bebé (ou «o bebé»).
   const PHRASES = {
+    mealWriting: 'O que comeu e em que refeição? Podes escrever mais do que uma.',
     daily: [
       'Cada colher conta, mesmo a que vai parar ao chão.',
       'Não há refeições perfeitas. Há refeições partilhadas, e isso já é muito.',
@@ -406,7 +487,7 @@ Na dúvida entre dois tons, escolhe o mais sério. Em "about", põe até quatro 
   };
 
   // Gravações: cada frase fixa tem um ficheiro em audio/nuvem/<id>.mp3 (voz gravada no Artlist). A app toca a gravação
-  // quando existe e usa a voz do telemóvel no resto. Se uma frase mudar aqui, a gravação tem de ser refeita.
+  // se estiver revista em PT-PT. Sem gravação adequada, a frase fica apenas no balão.
   // Respostas da conversa do dia a dia (escritas segundo a bíblia da nuvem: curtas, meigas, sem conselhos de saúde).
   // mood: cara e clipe da nuvem enquanto responde.
   PHRASES.chat = {
@@ -540,12 +621,98 @@ Na dúvida entre dois tons, escolhe o mais sério. Em "about", põe até quatro 
     if (r.cmd) return null; // pedidos sobre o diário (o ovo correu bem, o que comeu hoje…) têm resposta própria, sem IA (app.js > cmdReply)
     const guide = (GUIDE.find(([, re]) => re.test(s)) || [])[0] || null;
     if (HEALTH.test(s) && (q || (URGENT.test(s) && !r.items.length))) return { kind: 'health', guide: guide === 'gagging' ? guide : null };
-    if (!q || r.chat || r.yes || r.no) return null;
+    if (!q || r.chat || r.yes || r.no || (r.items.length && entryVerb.test(cleanTurn(text)))) return null;
     if (r.items.length && r.items.every(x => x.like === null) && !r.meal) return { kind: 'food', food: r.items[0].id };
     if (guide) return { kind: 'guide', guide };
     return r.items.length || r.mood ? null : { kind: 'unknown' };
   };
 
+  // Frases de companhia em PT-PT. Os identificadores também servem para variar
+  // as respostas enquanto aguardam gravação revista da Zara.
+  PHRASES.company = {
+    scarf: 'É a minha pontinha de céu azul. E dá imenso jeito quando há vento nas pontes!',
+    scarfAgain: 'É o meu pedacinho de malha azul. Quando vou a correr pela ponte, parece uma capa!',
+    blue: 'Azul-claro, como o meu cachecol. Mas no Pomar fico a olhar para todas as cores.',
+    laugh: 'Imaginar-me a espirrar no meio da Horta. Ficava a rega feita!',
+    origin: 'Na minha história, nasci do vapor de uma sopa. Vim parar aqui, de cachecol e tudo.',
+    digital: 'Sou a Nuvem, uma inteligência artificial da Petit Nuvem. Ainda estou a aprender e posso enganar-me.',
+    feelings: 'Não sinto as coisas como uma pessoa. Posso ouvir-te e tentar perceber o que sentes.',
+    family: 'Sou a Nuvem aqui da app. Não tenho filhos nem uma família própria.',
+    bond: 'Fico contente por poderes falar aqui. Também mereces ter alguém de confiança ao teu lado fora da app.',
+    bondAgain: 'Posso fazer-te companhia aqui. Há alguém a quem gostasses de contar como te tens sentido?',
+    wool: 'O que disse o meu cachecol quando lhe pedi uma piada? «Agora não, perdi o fio à meada!»',
+    drizzle: 'Como é que uma nuvem rega a Horta sem regador? Faz cócegas ao nariz… atchim!',
+    break: 'Já espreitei nas duas pontas do cachecol. Por agora acabaram-se as piadas!',
+    change: 'Vamos mudar de assunto. Se pudesses passar uma tarde onde quisesses, para onde ias?',
+    changeQuiet: 'Deixamos esse assunto de lado. Podes começar por onde quiseres.',
+    missed: 'Percebi mal. Queres contar-me outra vez, à tua maneira?',
+    missedQuiet: 'Percebi mal. Vou deixar essa ideia de lado e ouvir-te.',
+    repeated: 'Repeti-me. Vou dar-te espaço para continuares, se te apetecer.',
+    hear: 'Estou aqui a ouvir-te. Podes ir ao teu ritmo.',
+    here: 'Leio o que quiseres contar, mesmo que saia tudo aos bocadinhos.',
+    unseen: 'Faz falta que alguém repare no que fazes, mesmo nas coisas pequenas.',
+    unseenAgain: 'Querias que alguém se tivesse dado conta desse esforço.',
+    askMe: 'E tu, como estás? Podes demorar o tempo que quiseres a responder.',
+    askMeQuiet: 'Também faz falta que alguém se lembre de perguntar por ti.',
+    time: 'Parece que o dia passou sem sobrar um bocadinho para ti.',
+    timeAgain: 'Percebo a falta que te faz teres tempo só para ti.',
+    miss: 'De que parte da tua vida de antes tens mais saudades?',
+    missQuiet: 'Custa sentir saudades de quem se era.',
+    carrying: 'Cansa ter de pensar em tudo e ainda ser quem trata de tudo.',
+    dinnerLoad: 'Ter de decidir o jantar pode pesar, sobretudo quando essa escolha te cabe tantas vezes.',
+    nursery: 'A reunião correu bem e, mesmo assim, custou a despedida na creche. Há espaço para as duas coisas.',
+    nurseryFirst: 'Essa primeira manhã em separado pode ter custado, mesmo com a reunião a correr bem.',
+    sister: 'Que bom teres recebido esse mimo da tua irmã.',
+    favourite: 'A tua irmã lembrou-se do teu prato preferido. Que gesto tão bonito.',
+    carryingAgain: 'Também era bom poderes contar com alguém para dividir esse peso.',
+    still: 'Ainda está a custar. Não tens de estar melhor só porque passou algum tempo.',
+    stillAgain: 'Obrigada por me dizeres como estás. Podemos ir devagar.',
+    tired: 'Que cansaço. O que mais te pesou hoje?',
+    tiredQuiet: 'Pelo que contas, já te fazia falta um bocadinho de descanso.',
+    tiredAgain: 'Parece que até as coisas pequenas te pedem muita energia hoje.',
+    low: 'Custa sentir essa tristeza. Podes ficar aqui um bocadinho comigo.',
+    lowAgain: 'Obrigada por me contares. Podes falar disso sem teres de explicar tudo.',
+    hidden: 'Deve ter custado mostrar que estava tudo bem quando não era isso que sentias.',
+    other: 'E para ti, como tem sido ver alguém de quem gostas passar por isso?',
+    otherQuiet: 'Estou a ouvir o que me contas sobre essa pessoa.',
+    lonely: 'Faz falta ter com quem dividir o dia, até para contar as coisas mais pequenas.',
+    lonelyAgain: 'Custa sentir que estás a passar por isto sem companhia.',
+    share: 'Percebo que queiras dividir as tarefas com alguém.',
+    parent: 'Um dia difícil não define o pai que és. O que te fez sentir assim?',
+    guilt: 'Parece que estás a exigir muito de ti. Um momento difícil não conta a história toda.',
+    worry: 'Deve ser cansativo ter tanta coisa a passar pela cabeça.',
+    mixed: 'Alegria e cansaço ao mesmo tempo. Qual dos dois se faz sentir mais agora?',
+    mixedQuiet: 'Cabem as duas coisas no mesmo dia, a alegria e o cansaço.',
+    bittersweet: 'Às vezes a alegria e a tristeza chegam juntas. Há espaço para as duas.',
+    nerves: 'Às vezes o riso sai quando os nervos apertam. Obrigada por me contares.',
+    smile: 'Que bom teres tido esse momento de riso!',
+    tears: 'Lágrimas de alegria! Que momento tão bonito.',
+    win: 'Palmas para essa pequena vitória! Até o meu cachecol deu um saltinho!',
+    words: 'Que alegria ouvir uma palavra nova! Como foi esse momento?',
+    wordsQuiet: 'Que momento tão bonito, ouvir essa palavrinha pela primeira vez.',
+    hobby: 'Quando pensas nesses momentos, de que é que tens mais saudades?',
+    taste: 'O que é que mais te prende a esse passatempo?',
+    tasteMore: 'E há quanto tempo faz parte dos teus dias?',
+    unknownTaste: 'Não tenho essa resposta nesta conversa. Queres contar-me?',
+    hobbyTime: 'Era um bocadinho do dia que era só teu. Percebo que sintas falta disso.',
+    hobbyTry: 'Parece-me uma boa experiência. Podes aproveitar esses minutos sem teres de acabar nada.',
+    art: 'Que giro! O que te deu a ideia para o desenho?',
+    artMore: 'E o que gostavas de acrescentar?',
+    corrected: 'Ah, percebi. Obrigada pela correção!',
+    unclear: 'Não tenho a certeza da cor. Podes lembrar-me?',
+    check: 'Não quero adivinhar. Podes explicar-me um bocadinho melhor?',
+    listeningOnly: 'Podes dizer só isso. Estou a ouvir-te.',
+    together: 'Também se pode querer companhia sem ter vontade de conversar.',
+    next: 'Está bem, vou deixar a piada de lado.',
+    happy: 'Que bom que a alegria se faz sentir mais agora.',
+    news: 'Olha, até endireitei o cachecol! Conta-me a novidade.',
+    newsQuiet: 'Que bom saber que tens uma novidade boa.',
+    winAgain: 'Que bom! Qual foi a melhor parte para ti?',
+    relief: 'Ainda bem que agora está um bocadinho mais leve.',
+    reliefAgain: 'Que bom saber que já te sentes melhor.',
+    comfort: 'Vai daqui um abraço de nuvem, daqueles em que podes ficar um bocadinho.',
+    comfortAgain: 'Fico aqui contigo, sem pressa de dizer mais nada.'
+  };
   const CLIPS = new Map();
   for (const k of ['daily', 'tired', 'work', 'sad', 'lonely', 'guilt', 'anxious', 'refusal', 'proud', 'ok', 'saved']) PHRASES[k].forEach((t, i) => CLIPS.set(t, `${k}-${i + 1}`));
   for (const k of ['morning', 'day', 'evening']) PHRASES.greet[k].forEach((t, i) => CLIPS.set(t, `greet-${k}-${i + 1}`));
@@ -569,6 +736,21 @@ Na dúvida entre dois tons, escolhe o mais sério. Em "about", põe até quatro 
   };
   for (const [id, text] of Object.entries(WEEK_CLIPS)) CLIPS.set(text, id);
   // O caderno da nuvem: o que ela diz quando a mãe vê, corrige ou apaga o que ela guarda (app.js > openCaderno).
+  PHRASES.tomorrow = {
+    draw: 'Conseguiste arranjar um bocadinho para desenhar?',
+    read: 'Deu para leres um bocadinho desde a nossa conversa?',
+    walk: 'Sempre conseguiste sair para aquele passeio?',
+    paint: 'Tiveste um bocadinho para pintar?',
+    write: 'Sempre tiveste um momento para escrever?',
+    sing: 'Deu para cantares um bocadinho?'
+  };
+  PHRASES.moment = {
+    yes: 'Que bom que tiveste esse bocadinho. Como foi?',
+    no: 'Há dias em que não sobra tempo. Não tens de compensar amanhã.',
+    skip: 'Claro. Falamos do que te apetecer.',
+    saved: 'Amanhã, se vieres conversar, pergunto-te. Podes mudar de ideias no Caderno.',
+    failed: 'Não consegui guardar a pergunta neste aparelho.'
+  };
   PHRASES.caderno = {
     open: 'Isto é o que guardo de ti. Só fica neste telemóvel.',
     empty: 'Ainda não guardei nada de ti. Quando quiseres, conta-me como estás.',
@@ -621,11 +803,621 @@ Na dúvida entre dois tons, escolhe o mais sério. Em "about", põe até quatro 
     'cmd-del-ask': PHRASES.cmd.delAsk, 'cmd-del-which': PHRASES.cmd.delWhich, 'cmd-fix-saved': PHRASES.cmd.fixSaved, 'cmd-del-saved': PHRASES.cmd.delSaved,
     'cmd-undone': PHRASES.cmd.undone, 'cmd-fix-none': PHRASES.cmd.fixNone, 'cmd-suggest-none': PHRASES.cmd.suggestNone, 'cmd-health': PHRASES.cmd.health };
   // O id já é o nome do ficheiro em audio/nuvem/<id>.mp3: quando a gravação entrar no repositório, tira-se o id desta lista e a frase passa a ter voz.
+  TODO['registo-escrito'] = PHRASES.mealWriting;
+  for (const [key, text] of Object.entries(PHRASES.company)) TODO['companhia-' + key] = text;
+  for (const group of ['tomorrow', 'moment']) {
+    for (const [key, text] of Object.entries(PHRASES[group])) TODO['momento-' + key] = text;
+  }
   for (const [id, text] of Object.entries(TODO)) CLIPS.set(text, id);
-  const clip = text => { const id = CLIPS.get(text); return id && !TODO[id] ? id : null; };
+  // Manter os IDs e os índices de chatMatch. Estes originais precisam de uma nova
+  // gravação revista em PT-PT antes de voltarem a tocar, mesmo que o MP3 exista.
+  const retakes = new Set([
+    'anxious-1', 'breath-intro', 'breath-inn', 'breath-out', 'chat-night-1', 'chat-thanks-1',
+    'cozinha-1', 'duvida-saude', 'fim-dia-2', 'humor-1', 'proud-3', 'tired-3', 'vitoria-1', 'vitoria-2',
+    // Timbre, pronúncia ou articulação duvidosos.
+    'daily-4', 'daily-10', 'new-foods-1', 'proud-1'
+  ]);
+  const recorded = new Set(['voice-sample', ...CLIPS.values()]);
+  const canPlay = id => recorded.has(id) && !Object.hasOwn(TODO, id) && !retakes.has(id);
+  const clip = text => { const id = CLIPS.get(text); return canPlay(id) ? id : null; };
 
   // Mãos livres: «hum», «hã» não são uma mensagem; um «sim» ou «não» solto só conta quando a nuvem perguntou alguma coisa.
   const filler = text => { const s = norm(text); return !s || /^((h+u+m+|h+m+|h+a+m*|a+h+n*|e+h+|u+h+|e+r+m*|hum hum|uhum|aham)\s*)+$/.test(s); };
   const backchannel = text => /^(sim|nao|ok|okay|claro|certo|isso|exato|pois|ya|sim sim|nao nao|esta bem|ta bem|uhum|aham|pode ser)$/.test(norm(text));
-  window.DiaryNuvem = { parse, norm, PHRASES, pick, AI, CARE, clip, doubt, filler, backchannel, TODO, todo: TODO };
+
+  // Ler a resposta à proposta sem transformar uma confirmação ou uma lista
+  // ditada em vários turnos num novo registo à hora do relógio.
+  const mealReply = (text, draft, foods, r) => {
+    if (!draft?.items?.length || r.journal || r.reaction || r.mood || r.cmd ||
+        (r.chat && r.chat !== 'semreg')) return null;
+    let s = cleanTurn(text);
+    if (r.yes) return null;
+    // «Não, ao almoço» corrige. «Não foi ao almoço» não identifica o destino.
+    if (r.meal && !r.items.length && /^(?:nuvem[ ,]+)?n[aã]o[,!.…]/i.test(String(text).trim()) &&
+        /^nao (?:foi |era |ao |no |grava |regista |almoco\b|lanche\b|jantar\b|pequeno almoco\b)/.test(s)) s = s.slice(4);
+    if (/^nao\b/.test(s)) return null;
+    const yes = /^(?:sim|confirmo)\b/.test(s);
+    s = s.replace(/^(?:sim|confirmo)\b ?/, '').replace(/^(?:mas |afinal )/, '');
+    const write = entryVerb.exec(s)?.[0] || '';
+    const append = /\b(?:adiciona|acrescenta|junta)/.test(write);
+    s = s.slice(write.length).replace(/ (?:porque me esqueci|que me esqueci|por favor)$/, '');
+    const direct = /^(?:grava|guarda|regista|registra|podes (?:gravar|guardar|registar|registrar))$/.test(write.trim());
+    const affirm = ((yes && !append) || direct) && !/\b(?:mas|afinal)\b/.test(cleanTurn(text));
+    if (affirm && /^(?:tudo|todos|isso|estes alimentos|os alimentos|a lista|a refeicao)?$/.test(s)) return { confirm: true };
+    if (/^(?:o |a )/.test(s) && write && !yes && !r.items.length) return null;
+    const named = s.match(mealWords) || [];
+    const dates = s.match(/\b(?:hoje|ontem|anteontem)\b/g) || [];
+    if (named.length > 1 || dates.length > 1) return null;
+    const meal = named.length ? namedMeal(named[0]) : null;
+    const daysAgo = dates.length ? ['hoje','ontem','anteontem'].indexOf(dates[0]) : draft.daysAgo;
+    const day = dates.length ? s.replace(/\b(?:de )?(?:hoje|ontem|anteontem)\b/, ' ') : s;
+    let rest = day.replace(/\s+/g,' ').trim();
+    if (meal) rest = rest.replace(/^(?:foi |era |(?:muda|troca|passa)(?: a refeicao)? para |mete |poe )/, '')
+      .replace(/\b(?:(?:ao|no|do|para o|o) )?(?:pequeno almoco|almoco|lanche|merenda|jantar)\b/, ' ').trim();
+    if (!rest && !meal && !dates.length) return null;
+    if (meal) rest = rest.replace(/(?:^| )mas$/, '').trim();
+    const count = affirm && /^(?:os )?(dois|tres|quatro|cinco|\d+)(?: alimentos)?$/.exec(rest);
+    if (count) {
+      const n = Number(count[1]) || ['zero','um','dois','tres','quatro','cinco'].indexOf(count[1]);
+      if (n !== draft.items.length) return { ask: true };
+      if (!meal && !dates.length) return { confirm: true };
+      rest = '';
+    }
+    if (/^(?:isso|tudo|todos|estes alimentos|os alimentos|a refeicao)$/.test(rest)) rest = '';
+    if (rest && !r.items.length) return null;
+    if (r.items.length) {
+      if (!affirm) rest = rest.replace(/^(?:e )?(?:tambem |ainda )(?:comeu|provou|dei|demos) /, '');
+      if (/\bou\b/.test(rest) && r.items.length > 1) return { ask: true };
+      // Só aceitar uma enumeração completa. Nunca confirmar um subconjunto,
+      // uma alternativa com «ou» ou palavras que não tenham sido reconhecidas.
+      for (const { re } of lexicon(foods)) rest = rest.replace(re, '$1#');
+      if (!/^(?:(?:e|mais|tambem|o|a|os|as|um|uma|#) )*#$/.test(rest.replace(/\s+/g,' '))) {
+        if (yes && write) return { ask: true };
+        return null;
+      }
+    }
+    const items = draft.items.map(x => ({ ...x }));
+    const added = r.items.filter(x => !items.some(y => y.id === x.id));
+    const exact = !r.items.length || (!added.length && r.items.length === items.length);
+    const changed = (meal && meal !== draft.meal) || daysAgo !== draft.daysAgo;
+    if (affirm && (yes || r.items.length) && exact && !changed) return { confirm: true };
+    if (yes && !exact && !added.length) return { ask: true };
+    if (meal && r.items.length && !append && !yes && !exact && meal !== draft.meal) return null;
+    if (!changed && !added.length && append) return { ask: true };
+    for (const x of added) items.push({ id: x.id, like: x.like });
+    return { draft: { ...draft, meal: meal || draft.meal, daysAgo, items } };
+  };
+
+  // Corrigir só o cartão de refeição que ainda está à vista. Um pedido novo
+  // segue o percurso habitual (null). Em caso de dúvida, não tocar no cartão.
+  const reviseDraft = (text, draft, foods) => {
+    if (!draft?.items?.length || !foods?.length) return null;
+    const r = parse(text, foods);
+    const reply = mealReply(text, draft, foods, r);
+    if (reply) return reply;
+    let s = norm(text).replace(/[- ]+/g, ' ').replace(/^nuvem /, '').replace(/ por favor$/, '');
+    // Dar sempre prioridade à ajuda, à saúde, ao diário e às outras tarefas.
+    if (!s || r.journal || r.reaction || r.mood || r.chat || r.yes ||
+        (r.cmd && !['fix', 'like', 'del'].includes(r.cmd.type)) || CMD_HEALTH.test(s) ||
+        CHECK_BAD.test(s) || CHECK_OK.test(s) || EAT.test(s) ||
+        /\b(ajuda|socorro|urgente|urgencia|emergencia|diario|registo|receita|cesto|lista|cozinha|horta|pomar|bebe|guarda|cancela|desfaz|repete)\b/.test(s)) return null;
+    const items = draft.items.map(x => ({ ...x })), next = { ...draft, items };
+    const ask = { ask: true }, done = { draft: next };
+    // O nome inteiro tem de corresponder a um alimento. Assim «pera ou maçã»
+    // não passa por «pera», e «batata-doce» nunca é lida como «batata».
+    const food = name => {
+      const label = name.replace(/^(?:[oa]s?|d[oea]s?|uma?) /, '');
+      const hit = lexicon(foods).find(({ re }) => {
+        re.lastIndex = 0;
+        return re.exec(label)?.[0] === label;
+      });
+      return hit?.id;
+    };
+    const target = name => {
+      if (!name) return items.length === 1 ? items[0] : null;
+      const id = food(name);
+      return items.find(x => x.id === id);
+    };
+    const slot = name => {
+      const label = name.replace(/^(?:ao|a|o|do|da|de) /, '');
+      if (/^(?:pequeno almoco|almoco|lanche|jantar)$/.test(label)) return ['meal', MEAL_RES.find(([, re]) => re.test(label))[0]];
+      if (/^(?:hoje|ontem|anteontem)$/.test(label)) return ['daysAgo', ['hoje', 'ontem', 'anteontem'].indexOf(label)];
+      return null;
+    };
+    const replace = (to, from = '') => {
+      const value = slot(to), old = slot(from);
+      if (value) {
+        const [key, val] = value;
+        if (from && (!old || old[0] !== key || draft[key] !== old[1])) return ask;
+        next[key] = val;
+      } else {
+        const id = food(to), item = target(from);
+        if (!id || !item || items.some(x => x.id === id)) return ask;
+        item.id = id;
+        delete item.amount;
+      }
+      return done;
+    };
+
+    const flagged = /^(?:afinal|enganei me|corrige)\b/.test(s);
+    s = s.replace(/^(?:afinal|enganei me|corrige) /, '').replace(/^(?:podes|por favor) /, '');
+    const taste = /^(nao gostou|gostou|adorou|recusou)(?: (.+))?$/.exec(s);
+    if (taste) {
+      const item = target(taste[2]);
+      if (!item) return ask;
+      item.like = /^(gostou|adorou)$/.test(taste[1]) ? 1 : -1;
+      return done;
+    }
+    const change = /^(tira|tirar|retira|retirar|remove|remover|acrescenta|acrescentar|adiciona|adicionar|junta|juntar) (.+)$/.exec(s);
+    if (change) {
+      if (/^(tira|retira|remove)/.test(change[1])) {
+        const item = target(change[2]);
+        if (!item || items.length === 1) return ask;
+        items.splice(items.indexOf(item), 1);
+      } else {
+        const id = food(change[2]);
+        if (!id || items.some(x => x.id === id)) return ask;
+        items.push({ id, like: null });
+      }
+      return done;
+    }
+    const swap = /^(?:trocar?|mudar?) (.+?) (?:por|para|pel[oa]s?) (.+)$/.exec(s);
+    if (swap) return replace(swap[2], swap[1]);
+    const correction = /^nao (?:foi|era|e) (.+?) (?:foi|era|e) (.+)$/.exec(s);
+    if (correction) return replace(correction[2], correction[1]);
+    const contrast = /^(?:(?:foi|era) )?(.+?) (?:(?:e )?nao(?: foi| era)?|em vez) (.+)$/.exec(s);
+    if (contrast && (flagged || /^(foi|era) /.test(s) || (slot(contrast[1]) && slot(contrast[2])))) return replace(contrast[1], contrast[2]);
+    // Um dia ou uma refeição de cada vez. Nunca interpretar uma refeição
+    // nova («ao almoço comeu banana») como alteração da que está pendente.
+    const simple = s.replace(/^(?:foi|era|muda para|troca para) /, '');
+    if (slot(simple) || (flagged && food(simple))) return replace(simple);
+    if ((flagged && (r.items.length || r.cmd)) || /^(?:trocar?|afinal|corrige|enganei me|nao foi|nao era)\b/.test(s) ||
+        (/^(?:foi|era) /.test(s) && /\b(?:ou|nao|ontem|anteontem|hoje|almoco|lanche|jantar)\b/.test(s))) return ask;
+    return null;
+  };
+
+  const feedbackMark = /\b(?:nao gostou|detestou|odiou|(?:gostou |foi )?(?:mais ou menos|assim assim|indiferente)|gostou|adorou|amou|(?:sem|(?:nao )?(?:teve|fez|deu|houve|notei|vi|observei)|com) (?:uma |qualquer |nenhuma |nenhumas )?(?:reac?c(?:ao|oes)(?: alergicas?)?|alergias?)(?: nenhumas?)?)\b/;
+  // A posição da primeira refeição distingue «ao almoço morango e ao lanche
+  // pera» de «morango ao almoço e pera ao lanche». Voltar a ler cada parte
+  // para não perder a segunda prova de um alimento repetido noutra refeição.
+  const splitMeals = (text, foods) => {
+    const s = withoutClock(cleanTurn(text)).trim();
+    const slots = [...s.matchAll(/\b(?:(?:hoje|ontem|anteontem) )?(?:(?:ao|no|para o|o|do) )?(pequeno almoco|almoco|almocou|almocamos|lanche|lanchou|lanchamos|merenda|jantar|jantou|jantamos)(?: de (?:hoje|ontem|anteontem))?\b/g)];
+    if (slots.length < 2) return null;
+    const ask = { ask: true };
+    if (/\bou\b|\bnao (?:comeu|provou|registes|guardes|graves)\b|\b(?:amanha|afinal|talvez)\b/.test(s.replace(/\bmais ou menos\b/g, ''))) return ask;
+    const suffix = parse(s.slice(0, slots[0].index), foods).items.length > 0;
+    const end = m => m.index + m[0].length;
+    const last = end(slots[slots.length - 1]);
+    // Só palavras explícitas de conjunto podem estender a opinião final
+    // às refeições anteriores. Uma reação isolada nunca passa para as outras.
+    const all = /\b(?:(?:nao )?(?:gostou|adorou|amou|detestou|odiou|recusou) (?:de )?(?:tudo|todos|todas)|(?:nas|em) (?:ambas|todas|duas|tres|quatro)(?: as)? refeicoes)\b/.exec(s.slice(last));
+    let stop = all ? last + all.index : s.length;
+    // «Ao almoço pera e ao lanche banana. Não gostou da pera» não acrescenta
+    // a pera ao lanche. Enviar essa opinião separadamente ao cartão completo.
+    const tail = feedbackMark.exec(s.slice(last, stop));
+    if (tail && (suffix || parse(s.slice(last, last + tail.index), foods).items.length)) {
+      const earlier = parse(s.slice(0, suffix ? end(slots[slots.length - 2]) : slots[slots.length - 1].index), foods).items;
+      const targets = parse(s.slice(last + tail.index), foods).items;
+      if (targets.some(t => earlier.some(x => t.id === x.id))) stop = last + tail.index;
+    }
+    if (suffix && parse(s.slice(last, stop), foods).items.length) return ask;
+    const groups = [];
+    let daysAgo = 0;
+    for (let i = 0; i < slots.length; i++) {
+      const start = !i ? 0 : suffix ? end(slots[i - 1]) : slots[i].index;
+      const limit = i + 1 === slots.length ? stop : suffix ? end(slots[i]) : slots[i + 1].index;
+      const part = s.slice(start, limit).trim().replace(/^(?:e |depois )+|(?: e| depois)+$/g, '');
+      const dates = part.match(/\b(?:hoje|ontem|anteontem)\b/g) || [];
+      if (new Set(dates).size > 1) return ask;
+      if (dates.length) daysAgo = ['hoje', 'ontem', 'anteontem'].indexOf(dates[0]);
+      const meal = namedMeal(slots[i][1]);
+      const items = parse(part, foods).items;
+      if (!items.length) return ask;
+      const prev = groups.find(g => g.meal === meal && g.daysAgo === daysAgo);
+      if (prev) {
+        prev.text += ' e ' + part;
+        prev.items = parse(prev.text, foods).items;
+      } else groups.push({ text: part, meal, daysAgo, items });
+    }
+    return { groups, ...(stop < s.length ? { global: s.slice(stop) } : {}) };
+  };
+
+  // «Gostou de tudo» descreve o gosto. Só «comeu tudo» descreve a quantidade.
+  const amountMark = /\b(?:comeu (?:so |apenas )?(?:(?:um )?(?:pouquinho|bocado|bocadinho|pouc[oa])|metade|(?:uma )?parte|tudo|tod[ao])|(?:so |apenas )?provou(?: so| apenas)?)\b/;
+  const amountCode = phrase => /provou/.test(phrase) ? 'taste' : /tudo|tod[ao]/.test(phrase) ? 'all' :
+    /metade|parte/.test(phrase) ? 'part' : 'little';
+  const detailMark = new RegExp('(' + amountMark.source + ')|' + feedbackMark.source, 'g');
+  // Opinião e suspeita de reação são respostas independentes. Nunca completar
+  // uma pela outra, pela ausência de sintomas na frase ou por um simples «sim».
+  const mealFeedback = (text, groups, foods, initial = false) => {
+    const ask = { ask: true };
+    const s = cleanTurn(text);
+    if (!groups?.length || !s || /\?/.test(text) || CMD_HEALTH.test(s) || JOURNAL.test(text) ||
+        /\b(?:cancela|nao guardes|apaga|troca|ajuda|socorro|diario|consulta|medico|posso|devo|como|da alergia|causa alergia)\b/.test(s) ||
+        /manch|borbulh|vermelh|comichao|inchad|inchaco|urticaria|erupcao|pintinha|irritacao na pele/.test(s)) return null;
+    const marks = [...s.matchAll(detailMark)];
+    // «Também provou banana» pode acrescentar um alimento ao cartão em aberto.
+    if (!initial && marks.length === 1 && /^(?:e )?(?:tambem|ainda) provou /.test(s)) return null;
+    if (!marks.length) return /\b(?:reac?c(?:ao|oes)|alergias?)\b/.test(s) ? ask : null;
+    if (/\b(?:talvez|acho|parece|nao sei|nao tenho a certeza|pode ser|se calhar|sera|ou nao|exceto|excepto)\b/.test(s)) return ask;
+
+    const next = groups.map(g => ({ ...g, items: g.items.map(x => ({ ...x })) }));
+    const meals = s.match(mealWords) || [], days = s.match(/\b(?:hoje|ontem|anteontem)\b/g) || [];
+    if (meals.length > 1 || days.length > 1) return ask;
+    const scope = next.filter(g => (!meals.length || g.meal === namedMeal(meals[0])) &&
+      (!days.length || g.daysAgo === ['hoje', 'ontem', 'anteontem'].indexOf(days[0])));
+    if (!scope.length || (meals.length && scope.length > 1)) return ask;
+    const all = scope.flatMap(g => g.items);
+
+    // Aceitar apenas enumerações completas. Uma palavra desconhecida ou um
+    // alimento repetido em refeições diferentes exige um alvo mais preciso.
+    const read = (part, negative = false) => {
+      if (!negative && /\b(?:nem|nenhum|nenhuma|nada)\b/.test(part)) return null;
+      const ids = new Set();
+      for (const { id, re } of lexicon(foods)) {
+        part = part.replace(re, (_, left) => { ids.add(id); return left + '#'; });
+      }
+      const items = all.filter(x => ids.has(x.id));
+      if ([...ids].some(id => items.filter(x => x.id === id).length !== 1)) return null;
+      const every = /\b(?:tudo|todos|todas|ambos|ambas|os dois|as duas|de nada|nenhum|nenhuma)\b/.test(part);
+      const others = /\b(?:restantes|outros|outras|resto)\b/.test(part);
+      if ((every && others) || ((every || others) && ids.size) ||
+          (/\b(?:ambos|ambas|os dois|as duas)\b/.test(part) && (/\brefeicoes\b/.test(part) ? scope : all).length !== 2)) return null;
+      part = part.replace(mealWords, '').replace(/\b(?:hoje|ontem|anteontem|aos?|nos?|nas?|em|com|d[aeo]s?|[oa]s?|e|nem|mas|tambem|muito|ele|ela|bebe|sim|afinal|todos?|todas?|tudo|ambos|ambas|dois|duas|nada|nenhum|nenhuma|alimentos?|refeicoes|restantes|outros|outras|resto)\b/g, '');
+      if (initial) part = part.replace(/\b(?:comeu|provou|dei|demos|regista|grava|guarda|anota|aponta|almocou|lanchou|jantou|so|para|um|uma)\b/g, '');
+      return /[^\s#]/.test(part) ? null : { items, every, others };
+    };
+    const head = read(s.slice(0, marks[0].index));
+    if (!head || head.others) return ask;
+    let prior = head.items;
+    const given = { like: new Set(), reaction: new Set(), amount: new Set() };
+    for (const [i, mark] of marks.entries()) {
+      const phrase = mark[0], tail = s.slice(mark.index + phrase.length, marks[i + 1]?.index);
+      const reaction = /\b(?:reac?c|alergia)/.test(phrase), field = mark[1] ? 'amount' : reaction ? 'reaction' : 'like';
+      const value = mark[1] ? amountCode(phrase) : reaction ? !/^(?:nao |sem )/.test(phrase) : /^(?:nao|detestou|odiou)/.test(phrase) ? -1 :
+        /mais ou menos|assim assim|indiferente/.test(phrase) ? 0 : 1;
+      const part = read(tail, value === false || value === -1);
+      if (!part || (value === -1 && /\b(?:tudo|todos|todas)\b/.test(tail))) return ask;
+      const explicit = part.items.length || part.every || part.others;
+      let targets = part.items;
+      if (part.others) targets = all.filter(x => x[field] == null);
+      else if (part.every || (!explicit && head.every)) targets = all;
+      else if (!part.items.length) {
+        if (value === false && given.like.size === all.length) targets = all;
+        else if (prior.length) targets = prior;
+        else if (all.length === 1 || value === false) targets = all;
+      }
+      // Uma quantidade sem destinatário único nunca se propaga pelo cartão.
+      if (field === 'amount' && targets.length !== 1) {
+        if (marks.length === 1) return ask;
+        if (part.items.length) prior = part.items;
+        continue;
+      }
+      if (!targets.length || (value === true && targets.length > 1 && !explicit)) return ask;
+      for (const item of targets) {
+        // Uma resposta coletiva nunca apaga uma suspeita já assinalada.
+        if (reaction && !value && item.reaction === true && !part.items.length && all.length > 1) return ask;
+        if (given[field].has(item) && item[field] !== value) return ask;
+        given[field].add(item);
+        item[field] = value;
+      }
+      prior = targets;
+    }
+    return { groups: next };
+  };
+
+  // Para corrigir uma proposta de várias refeições, o nome da refeição
+  // ou um alimento inequívoco identifica o grupo. Nunca deslocar a lista inteira.
+  const reviseMeals = (text, groups, foods) => {
+    const feedback = mealFeedback(text, groups, foods);
+    if (feedback) return feedback;
+    const r = parse(text, foods), many = groups.length > 1;
+    const ask = { ask: true };
+    let target = groups[0], words = text;
+    if (many) {
+      if (r.yes || r.journal || r.reaction || r.mood || r.chat || r.cmd?.type === 'health') return null;
+      const s = cleanTurn(text);
+      if (r.mixedMeals) return ask;
+      if (!r.meal && !r.items.length) {
+        const res = reviseDraft(text, { ...target, items: groups.flatMap(g => g.items) }, foods);
+        return res?.confirm ? res : res ? ask : null;
+      }
+      if (/^(?:sim|confirmo)\b/.test(s)) return ask;
+      const possible = groups.filter(g => r.meal ? g.meal === r.meal : g.items.some(x => r.items.some(y => x.id === y.id)));
+      if (possible.length !== 1) return ask;
+      target = possible[0];
+      if (r.meal) words = s.replace(/\b(?:(?:ao|no|do|para o) )?(?:pequeno almoco|almoco|lanche|merenda|jantar)\b/, '').trim();
+      if (!words) return ask;
+    }
+    const res = reviseDraft(words, target, foods);
+    if (!res?.draft) return many && (r.items.length || res) ? ask : res;
+    const draft = res.draft;
+    if (groups.some(g => g !== target && g.meal === draft.meal && g.daysAgo === draft.daysAgo)) return ask;
+    // A substituição ou adição de um alimento exige novas respostas.
+    draft.items = draft.items.map(x => target.items.some(prev => prev.id === x.id) ? x :
+      { id: x.id, like: null, reaction: null });
+    return { groups: groups.map(g => g === target ? draft : g) };
+  };
+
+  // Limites em bytes dos 112 trechos revistos do único MP3, CBR a 80 kbit/s.
+  // «Hoje» vem da pausa em recall-sad da mesma Zara. Os restantes trechos conservam
+  // os seus limites. Melancia e bulgur aguardam validação de novas falas.
+  const soundRanges = {
+    'today': [0, 8098], 'yesterday': [15151, 23249], 'before': [30302, 41535], 'breakfast': [48588, 62694],
+    'lunch': [69747, 81502], 'snack': [88555, 99788], 'dinner': [106841, 117290], 'like': [124343, 132702],
+    'neutral': [139755, 150988], 'dislike': [158041, 167968], 'reaction': [175021, 193307], 'save': [200360, 211070],
+    'which': [218123, 231968], 'check': [239021, 263054], 'food-carrot': [270107, 280034], 'food-pumpkin': [287087, 296491],
+    'food-sweetpotato': [303544, 317389], 'food-potato': [324442, 333846], 'food-courgette': [340899, 350303], 'food-broccoli': [357356, 367805],
+    'food-cauliflower': [374858, 386352], 'food-spinach': [393405, 405422], 'food-peas': [412475, 422924], 'food-greenbeans': [429977, 443300],
+    'food-leek': [450353, 464198], 'food-onion': [471251, 481178], 'food-tomato': [488231, 497113], 'food-cucumber': [504166, 512787],
+    'food-pepper': [519840, 528983], 'food-beetroot': [536036, 546746], 'food-aubergine': [553799, 565032], 'food-cabbage': [572085, 579922],
+    'food-turnip': [586975, 595334], 'food-corn': [602387, 610746], 'food-asparagus': [617799, 629032], 'food-mushroom': [636085, 647318],
+    'food-fennel': [654371, 664298], 'food-garlic': [671351, 678927], 'food-banana': [685980, 695384], 'food-apple': [702437, 711580],
+    'food-pear': [718633, 725948], 'food-avocado': [733001, 742928], 'food-mango': [749981, 758863], 'food-peach': [765916, 774537],
+    'food-melon': [781590, 790733], 'food-strawberry': [797786, 807190], 'food-blueberry': [814243, 825998], 'food-raspberry': [833051, 845329],
+    'food-orange': [852382, 862309], 'food-kiwi': [869362, 877460], 'food-papaya': [884513, 894179], 'food-plum': [901232, 911681],
+    'food-grapes': [918734, 927877], 'food-pineapple': [934930, 945379], 'food-apricot': [952432, 963404], 'food-cherry': [970457, 982212],
+    'food-fig': [989265, 998408], 'food-tangerine': [1005461, 1015910], 'food-persimmon': [1022963, 1034980], 'food-blackberry': [1042033, 1052482],
+    'food-coconut': [1059535, 1067372], 'food-rice': [1074425, 1084352], 'food-oats': [1091405, 1101332], 'food-bread': [1108385, 1115438],
+    'food-pasta': [1122491, 1132679], 'food-couscous': [1139732, 1150704], 'food-polenta': [1157757, 1170557], 'food-quinoa': [1177610, 1187014],
+    'food-barley': [1194067, 1205039], 'food-buckwheat': [1212092, 1228027], 'food-millet': [1235080, 1250754], 'food-ryebread': [1257807, 1270346],
+    'food-chicken': [1277399, 1286803], 'food-turkey': [1293856, 1300909], 'food-beef': [1307962, 1317366], 'food-pork': [1324419, 1333040],
+    'food-lamb': [1340093, 1350281], 'food-whitefish': [1357334, 1369351], 'food-salmon': [1376404, 1386853], 'food-shrimp': [1393906, 1403833],
+    'food-egg': [1410886, 1418984], 'food-lentils': [1426037, 1438837], 'food-chickpeas': [1445890, 1458429], 'food-beans': [1465482, 1475931],
+    'food-tofu': [1482984, 1492127], 'food-sardine': [1499180, 1509368], 'food-cod': [1516421, 1531311], 'food-tuna': [1538364, 1547507],
+    'food-rabbit': [1554560, 1563442], 'food-blackbeans': [1570495, 1583818], 'food-yogurt': [1590871, 1604977], 'food-cheese': [1612030, 1621173],
+    'food-butter': [1628226, 1639459], 'food-freshcheese': [1646512, 1658529], 'food-ricotta': [1665582, 1677599], 'food-kefir': [1684652, 1699020],
+    'food-peanut': [1706073, 1723314], 'food-almond': [1730367, 1745780], 'food-walnut': [1752833, 1766939], 'food-sesame': [1773992, 1784180],
+    'food-oliveoil': [1791233, 1801421], 'food-honey': [1808474, 1817095], 'food-parsley': [1824148, 1834858], 'food-coriander': [1841911, 1853666],
+    'food-mint': [1860719, 1870123], 'food-basil': [1877176, 1890499], 'food-oregano': [1897552, 1908785], 'food-thyme': [1915838, 1925504],
+    'food-rosemary': [1932557, 1942484], 'food-cinnamon': [1949537, 1959464], 'food-cumin': [1966517, 1977227], 'food-ginger': [1984280, 1995513]
+  };
+  const summaryRange = id => Object.hasOwn(soundRanges, id) ? soundRanges[id] : null;
+  const summaryClips = ({ daysAgo, meal, items, reaction }, several) => {
+    const day = ['today', 'yesterday', 'before'][daysAgo];
+    if (!day || !['breakfast', 'lunch', 'snack', 'dinner'].includes(meal) || !items.length) return null;
+    const ids = [day, meal];
+    for (const item of items) {
+      if (!summaryRange('food-' + item.id)) return null;
+      ids.push('food-' + item.id);
+      if (item.like != null) ids.push(item.like === 1 ? 'like' : item.like === 0 ? 'neutral' : 'dislike');
+      if (item.reaction) ids.push('reaction');
+    }
+    if (reaction && !items.some(x => x.reaction)) ids.push('reaction');
+    ids.push(several ? 'check' : 'save');
+    return ids.map(id => 'resumo/' + id);
+  };
+
+  // Depois de servir, «só» limita os alimentos e não classifica o gosto.
+  // Só um pedido explícito de «tudo» pode incluir o prato inteiro.
+  const plateReply = (text, foods, r, ids) => {
+    if (r.mood === 'help' || CARE.includes(r.mood) || r.journal || r.doubt || r.cmd) return null;
+    const s = norm(text).replace(/^(?:nuvem )?(?:o bebe |ele |ela )?/, '');
+    if (/^(?:nao (?:provou|comeu)(?: nada)?|nada)$/.test(s) && !text.includes('?')) return { none: true };
+    if (!r.items.length && !/\b(provou|comeu|tudo)\b/.test(s)) return null;
+    // O pedido de registo de outra refeição não consome o prato servido.
+    if (r.items.length && r.meal && entryVerb.test(cleanTurn(text))) return null;
+    const all = /^(?:provou|comeu) tudo(?: e (gostou|adorou|nao gostou))?$/.exec(s);
+    if (all && !text.includes('?')) {
+      const like = !all[1] ? null : all[1] === 'nao gostou' ? -1 : 1;
+      return { ...r, items: ids.map(id => ({ id, like })) };
+    }
+    if (!r.items.length || text.includes('?') || /\b(ou|nao(?! gostou)|tudo|nada|exceto|menos|sem|talvez|recusou|rejeitou|acho)\b/.test(s) ||
+        !r.items.every(x => ids.includes(x.id))) return { ask: true };
+    const clean = s.replace(/\bso (provou|comeu)\b|\b(provou|comeu) so\b/g, 'provou');
+    return { ...r, items: parse(clean, foods).items };
+  };
+  window.DiaryNuvem = { parse, norm, mealStart, splitMeals, mealFeedback, reviseMeals, viewCommand, plateReply, reviseDraft, summaryClips, summaryRange, PHRASES, pick, AI, CARE, clip, canPlay, doubt, filler, backchannel, TODO, todo: TODO };
+})();
+
+// Conversa em castelhano. O diálogo não lê perfis nem gere o ditado ou o diário.
+// Não conserva as palavras da pessoa nem consulta a memória da conversa portuguesa.
+window.DiaryNuvem.castellano = (() => {
+  const clean = text => String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u200b-\u200f\ufeff]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  // Os alertas têm prioridade, mesmo depois de «solo quiero desahogarme».
+  const risk = [
+    /\b(suicid\w*|autoles\w*|matarme|matar a mi|matar al|matarle|matarla|matarlo|quitarme la vida|acabar con mi vida|terminar con mi vida|quitarle la vida|no quiero (seguir )?vivir|no quiero seguir(?! (conversando|escribiendo|hablando))|no merece la pena vivir|no aguanto mas|no puedo mas con mi vida|quiero (desaparecer|morir\w*|dejar de vivir)|me quiero morir|me voy a quitar la vida|prefiero morir|ojala (no despertara|me muriera)|(hacer|hago|hice|he hecho)(me|le|les|se)? (mucho )?dano|me voy a cortar|me he cortado|me he tomado todas las pastillas|salt(ar|o) por la ventana|tirarme (por|de)|mi vida no tiene sentido|en peligro|no estoy a salvo|necesito ayuda urgente|estoy en crisis|me quiero matar|quiero acabar con todo|saltar al vacio|si me muero|no quiero despertar|no puedo seguir viviendo|no tengo ganas de (seguir )?vivir|no merece la pena seguir|no puedo seguir mas|va a matarme|quiere matarse|tengo ganas de morir|me gustaria morir|lesionar(me|le)|hacer una locura|me (pega|ha pegado|amenaza|maltrata))\b/,
+    /\b(urgente|emergencia|socorro|auxilio|se (esta )?(ahoga\w*|atragant\w*)|atragantamiento|asfix\w*|no (pued\w* |consigu\w* |logra\w* )?respira\w*|le (esta )?costando respirar|dejo de respirar|ha dejado de respirar|no despierta|sin respirar|sin aire|no tiene pulso|se esta poniendo (azul|morado|morada)|cuesta respirar|respira mal|dificultad (para respirar|respiratoria)|falta (el |de )?aire|no (reacciona|responde|se despierta)|inconsciente|convulsion\w*|anafil\w*|se (ha )?desmaya\w*|labios (morados|azules)|hincha\w* .{0,20}(cara|labios|lengua|garganta)|(cara|labios|lengua|garganta) (se (le |me )?)?(esta[n]? )?hincha\w*)\b/
+  ];
+  // Un pedido breve de ayuda puede empezar por «Nube». Conservar «ayúdame a pensar» como petición de una idea.
+  const callForHelp = /^(?:(?:nube|por favor|porfa|oye|hola) ){0,4}(?:ayuda|necesito ayuda|ayudame|ayudanos|necesitamos ayuda)(?: (?:nube|por favor|porfa|ya|ahora|ahora mismo|rapido|enseguida|ayuda)){0,4}$/;
+  const stillBaby = /\b(?:bebe|hij[ao]|nin[oa]|peque|recien nacid[ao]) (?:ya )?(?:no se mueve|ha dejado de moverse)\b/;
+  const urgent = text => {
+    const s = clean(text);
+    return risk.some(r => r.test(s)) || callForHelp.test(s) || stillBaby.test(s);
+  };
+  const support = [
+    [/\b(agotad[ao]|cansad[ao]|rendid[ao]|exhaust[ao]|hech[ao] polvo|no doy abasto|no duermo|no he (dormido|podido dormir|pegado ojo)|en vela|sin dormir|agotamiento|no tengo fuerzas|no puedo mas|sin fuerzas|no llego a todo|sobrepasad[ao]|desbordad[ao]|saturad[ao])\b/,
+      'Con tan poca energía, hasta lo pequeño pesa. ¿Qué te ha costado más hoy?', '¿Te vendría bien pensar en una tarea que pueda hacer otra persona?'],
+    [/\b(me siento (muy |tan )?sol[ao]|soledad|estoy (muy |tan )?sol[ao]|me he quedado sol[ao]|no tengo con quien hablar|nadie me (ayuda|escucha|entiende)|no tengo a nadie|echo de menos|sin apoyo)\b/,
+      'Duele echar de menos a alguien que te escuche. ¿Qué te gustaría que entendieran de tu día?', '¿Te serviría encontrar palabras para pedir un poco de compañía?'],
+    [/\b(culpa|culpable|me siento fatal|mala madre|mal padre|soy (un )?desastre|he fallado|lo hago (todo )?mal|no soy suficiente|me arrepiento)\b/,
+      'Parece que te estás hablando con mucha dureza. Un momento difícil no cuenta toda tu historia.', '¿Qué le dirías a alguien querido si te contara lo mismo?'],
+    [/\b(enfadad[ao]|rabia|furios[ao]|frustrad[ao]|frustracion|estoy hart[ao]|he gritado|me enfado|pierdo la paciencia)\b/,
+      'Puedes contarme también lo que te da rabia. ¿Qué pasó justo antes de sentirte así?', 'A veces cuesta decir en voz alta que hemos llegado al límite. Aquí puedes escribirlo sin buscar las palabras perfectas.'],
+    [/\b(llor\w*|triste\w*|no (?:estoy|me siento) (?:nada |muy )?bien|mal dia|dia (duro|dificil|horrible)|me siento mal|fatal|dolor de perder|en duelo|fallecio|ha muerto|perdi a)\b/,
+      'Siento que estés pasando por esto. Puedes contarme solo la parte que te apetezca.', 'No tienes que encontrar una respuesta ahora. ¿Qué te gustaría que alguien supiera de cómo te sientes?'],
+    [/\b(miedo|nervios[ao]|agobiad[ao]|preocup\w*|estresad[ao]|angustia\w*|no se que hacer|me asusta)\b/,
+      'Esa preocupación ocupa mucho espacio. ¿Qué es lo que más te inquieta ahora?', 'Podemos ir poco a poco. ¿Te serviría pensar en un primer paso?'],
+    [/\b(feliz|content[ao]|alegria|que bien|lo logre|lo conseguimos|ha ido (muy )?bien|por fin|me alegra|sonrio|mejor dia)\b/,
+      '¡Qué alegría! ¿Qué momento te gustaría saborear un poquito más?', 'Me alegra que hayas podido disfrutarlo. ¿Quieres contarme otro detalle?', 'happy']
+  ];
+  const cards = {
+    start: ['¿Cómo estás tú hoy? Si te apetece, cuéntame cómo ha ido el día.', ['listen','pause','tools']],
+    night: ['¿Sigues en vela? Cuéntame cómo estás, sin prisa.', ['listen','pause','tools']],
+    listen: ['Te leo, sin consejos. Puedes desahogarte a tu ritmo, aunque solo te salgan unas palabras.', ['pause','done']],
+    pause: ['Si te apetece, mira a tu alrededor y encuentra un color que te guste. Podemos quedarnos aquí un momento.', ['quiet','listen','done']],
+    quiet: ['Aquí cabe también el silencio. Escribe cuando te apetezca.', ['listen','done']],
+    idea: ['Podrías pedir algo concreto a alguien de confianza. Por ejemplo, «¿Puedes encargarte de la cena hoy? Necesito descansar».', ['listen','pause','done']],
+    tools: ['¿Qué quieres abrir? Los registros se revisan y se guardan en el diario. Este mensaje no se añade.', ['meal','sleep','foods','listen']],
+    meal: ['Para registrar una comida, elige el momento del día y revisa los alimentos en el diario. Aún no se ha guardado nada.', ['meal','foods','listen']],
+    sleep: ['Si quieres anotar una siesta o una noche, abre el diario de sueño. Nada de lo escrito aquí se guarda en él.', ['sleep','listen']],
+    food: ['En Alimentos puedes consultar las fichas y sus fuentes. Para dudas sobre tu bebé, habla con su pediatra.', ['foods','meal','listen'], null, 'catalog'],
+    health: ['No puedo valorar síntomas ni recomendar tratamientos. Consulta a un profesional sanitario. En una emergencia llama al 112 en la UE.', ['emergency']],
+    emergency: ['Si hay peligro inmediato, llama ahora al 112 en la UE. Fuera de la UE, llama a emergencias de tu zona. Si puedes, pide a alguien de confianza que te acompañe.', ['emergency']],
+    privacy: ['Soy Nube, una compañera virtual. No envío ni guardo esta conversación. El dictado es opcional y local. Puedes revisar el texto. Tú decides si consultas el diario o abres el cuaderno.', ['listen','tools']],
+    done: ['Gracias por este ratito. Puedes dejarlo aquí o seguir escribiendo si te apetece.', ['close','listen']]
+  };
+  const labels = {
+    listen:'Solo desahogarme', pause:'Hacer una pausa', quiet:'Un poco de silencio', tools:'Abrir mi diario',
+    idea:'Pensar en una idea', done:'Por hoy es suficiente', close:'Cerrar', meal:'Anotar comida',
+    sleep:'Diario de sueño', foods:'Ver alimentos', emergency:'Llamar al 112'
+  };
+  // Frases breves para acompañar, sin completar detalles que no se han contado.
+  // Solo se retiene una etiqueta de tema durante la conversación, nunca las palabras.
+  const repliesByTopic = {
+    heard: 'Te leo. No hace falta que lo ordenes ni que lo expliques todo.',
+    correction: 'Perdona, no te había entendido bien. Dejo esa idea a un lado y te leo.',
+    repeat: 'Tienes razón, me he repetido. No hace falta que vuelvas a contármelo.',
+    change: 'Dejamos ese tema. Podemos hablar de otra cosa cuando quieras.',
+    unseen: 'También importa cómo te ha ido el día a ti. Te leo.',
+    missing: 'Se puede echar de menos la vida de antes y querer mucho a tu bebé.',
+    time: 'Hasta un ratito para ti se echa en falta cuando todo el día gira en torno a los demás.',
+    comfort: 'Te mando un abrazo de nube, de esos que no aprietan. Podemos quedarnos aquí un momento.',
+    other: 'Te leo. También puedes contarme cómo estás viviendo tú lo que le pasa.',
+    burden: 'Cansa tener que tomar todas las decisiones, incluso las pequeñas.',
+    dinner: 'Lo que pesa es volver a decidir qué cenar. Me quedo con eso.',
+    nursery: 'La despedida en la guardería puede hacerse cuesta arriba.',
+    mixedWork: 'La reunión ha ido bien y aun así ha costado despedirse en la guardería. Caben las dos cosas.',
+    firstDay: 'Esa primera mañana por separado puede hacerse muy larga.',
+    firstDayWork: 'Aunque la reunión haya ido bien, esa primera mañana por separado puede hacerse muy larga.',
+    sister: '¡Qué detalle tan bonito ha tenido tu hermana contigo!',
+    favourite: 'Tu hermana se acordó de tu plato favorito. Qué bien sienta que piensen en ti.',
+    relief: 'Me alegra que ahora te sientas un poquito mejor.',
+    still: 'Gracias por decírmelo. No tienes que estar mejor ya.',
+    mixed: 'La alegría y el cansancio pueden ir de la mano. Aquí puedes contar las dos cosas.',
+    bittersweet: 'Se puede sentir alegría y tristeza a la vez. No tienes que elegir una.',
+    nerves: 'A veces la risa sale cuando faltan las palabras. Te leo.',
+    win: '¡Qué ilusión! Me alegra que hayas podido disfrutar de ese momento.',
+    reassurance: 'Aquí estoy. Puedes seguir a tu ritmo, aunque sea solo una frase.',
+    digital: 'Soy Nube, una compañera virtual de Petit Nuvem. Mis respuestas son automáticas y puedo equivocarme.',
+    bond: 'Me alegra que puedas hablar aquí. También mereces que alguien de confianza te escuche fuera de la aplicación.',
+    scarf: 'Mi bufanda es un trocito de cielo azul. ¡Y me viene de maravilla cuando sopla el viento en la isla!',
+    origin: 'En mi cuento nací del vapor de una sopa. Llegué a la isla con mi bufanda azul.',
+    joke: '¿Qué me dijo mi bufanda cuando le pedí un chiste? «Ahora no, que he perdido el hilo».',
+    secondJoke: '¿Qué pasa si estornudo en el huerto? ¡Que ya no hay que regarlo!',
+    changing: 'No pasa nada si te cuesta explicarlo. Puedes tomarte tu tiempo.'
+  };
+  const bright = new Set(['sister','favourite','relief','win','joke','secondJoke','scarf','origin']);
+  const recordRequest = /\b(?:anota(?:r|lo|la|me)?|registr(?:a|ar|alo|ala|ame|o|os)|apunt(?:a|ar|alo|ala|ame)|diario|guard(?:a|ar|alo|ala|ame|amelo|armelo)|anade)\b/;
+  const listenRequest = /\b(?:desahog\w*|escuchame|solo (?:escucha\w*|quiero hablar)|sin (?:darme )?(?:consejos|preguntas|soluciones)|no (?:necesito|quiero) (?:que me (?:des|ofrezcas) )?(?:consejos|preguntas|soluciones|una idea)|solo (?:(?:quiero|necesito) )?que me (?:escuches|leas)|necesito (?:que me (?:escuches|leas)|desahogarme|que alguien me escuche)|no (?:me des|busco) consejos|no me (?:preguntes|hagas preguntas|des soluciones))\b/;
+  const appeal = /\b(?:nadie (?:me )?(?:pregunta|pregunto|ha preguntado) (?:por mi|por (?:mi|el) dia|como (?:estoy|me siento|me (?:fue|ha ido)))|nadie piensa en mi|me siento invisible)\b/;
+  const returning = /\b(?:guarderia|escuela infantil)\b/;
+  const farewell = /\b(?:me (?:ha )?cost(?:ado|o|aba)|me cuesta|me (?:da|dio) pena|se me hace (?:duro|dificil))\b.*\b(?:dejar\w*|despedir\w*|separar\w*)\b/;
+  const askToForget = /^(?:olvida (?:lo que (?:te )?he dicho|esta conversacion|este desahogo)|borra esta conversacion|cambiemos de tema|(?:quiero |podemos )?(?:cambiar de tema|hablar de otra cosa)|no quiero (?:seguir )?hablando de (?:eso|esto)|no quiero hablar de (?:eso|esto))$/;
+  const clarification = /^(?:no (?:es|era|fue) (?:eso|asi|lo que queria decir)|no me has entendido(?: bien)?|me has entendido mal|te (?:has )?equivoca(?:s|do))$/;
+  const noCause = /\bno (?:es|era|fue) (?:por (?:culpa (?:de |del ))?)?(?:el |mi |la )?(?:trabajo|reunion|jefe|jefa|empleo)\b/;
+  const denials = /\bno (?:estoy|me siento|estaba|sigo) (?:tan |muy |nada |tan solo )?(?:triste|sol[ao]|cansad[ao]|agotad[ao]|enfadad[ao]|nervios[ao]|hart[ao]|preocupad[ao]|feliz|content[ao]|culpable|agobiad[ao])\b/g;
+  const joy = /\b(?:content[ao]|feliz|alegria|(?:hace|hizo|ha hecho) (?:mucha |tanta |muchisima )?ilusion|orgullos[ao]|me ha encantado|me encanto|que bien|lo logre|lo conseguimos|por fin lo consegui|estoy de buen humor|pequena victoria|buenas noticias|(?:llore|he llorado) de (?:alegria|felicidad))\b/;
+  // Antes de clasificar palabras aisladas, resolver las rectificaciones y
+  // las referencias al turno anterior. Un tema no puede ejecutar acciones.
+  const context = (s, last) => {
+    if (appeal.test(s)) return 'unseen';
+    if (/\b(?:echo de menos|anoro) (?:mi vida de antes|quien era|la persona que era)\b/.test(s)) return 'missing';
+    if (/\b(?:no (?:tengo|he tenido|tuve) (?:ni )?(?:un minuto|un momento|tiempo)|necesito (?:tiempo|un rato)) (?:solo )?para mi\b/.test(s)) return 'time';
+    if (/^(?:solo )?(?:necesito|quiero|me vendria bien|me hace falta) (?:solo )?un abrazo$/.test(s)) return 'comfort';
+    if (/^mi (?:pareja|amig[ao]|madre|padre|herman[ao]|marido|mujer) (?:esta|se siente) (?:muy )?(?:triste|agotad[ao]|cansad[ao]|sol[ao])$/.test(s)) return 'other';
+    if (/\b(?:estoy hart[ao] de|me agota|me cansa|tener que|tengo que) (?:tener que )?(?:decidir(?:lo)?|organizar(?:lo)?|pensar(?:lo)?|hacer(?:lo)?) (?:en )?todo\b/.test(s)) return 'burden';
+    if (/\b(?:tener que|tengo que|me cansa|me agota|hart[ao] de) (?:volver a )?(?:pensar (?:otra vez )?en (?:la cena|que cenar)|decidir (?:la cena|que cenar)|elegir la cena)\b/.test(s)) return 'dinner';
+    if (/^(?:aun |todavia )?no (?:estoy|me siento) (?:nada |mucho )?mejor$/.test(s)) return 'still';
+    if (/^(?:(?:ahora|ya|hoy) )?(?:(?:estoy|me siento) (?:un (?:poco|poquito) |mucho )?mejor|ya no (?:me siento|estoy) tan (?:sol[ao]|cansad[ao]|triste|agobiad[ao]))$/.test(s)) return 'relief';
+    if (/\b(?:me (?:he reido|rei)|sonrei|me rio) (?:de (?:los )?nervios|para no llorar)\b/.test(s)) return 'nerves';
+    if (/\b(?:no|nunca|jamas)\b/.test(s)) return '';
+    if (returning.test(s) && farewell.test(s)) return /\breunion (?:ha ido|(?:ha )?sal(?:io|ido)|fue) (?:muy )?bien\b/.test(s) ? 'mixedWork' : 'nursery';
+    if (['mixedWork','nursery'].includes(last) && /\bprimer(?:a)? (?:manana|tarde|dia|vez) (?:sin (?:el|ella)|por separado|separados)\b/.test(s)) return last === 'mixedWork' ? 'firstDayWork' : 'firstDay';
+    if (last === 'sister' && /\b(?:se (?:ha acordado|acordo)|recordo|trajo|preparo)\b.*\b(?:plato|comida) (?:favorit[oa]|preferid[oa])\b/.test(s)) return 'favourite';
+    if (joy.test(s)) {
+      if (/\b(?:cansad[ao]|agotad[ao]|exhaust[ao]|rendida)\b/.test(s)) return 'mixed';
+      if (/\btriste(?:za)?\b/.test(s)) return 'bittersweet';
+      if (/\bmi hermana\b.*\b(?:trajo|traido|preparo|preparado|hizo|hecho|ayudo|ayudado)\b/.test(s)) return 'sister';
+      return 'win';
+    }
+    return '';
+  };
+  const session = () => {
+    let last = '', listening = false, i = 0, until = 0;
+    const note = key => {
+      last = key;
+      until = Date.now() + (listening ? 90000 : 300000);
+    };
+    const response = key => {
+      if (last === key && key !== 'heard') key = 'heard';
+      note(key);
+      return [repliesByTopic[key], listening ? ['pause','done'] : ['listen','pause'], bright.has(key) ? 'happy' : undefined];
+    };
+    const show = key => {
+      if (key === 'listen') listening = true;
+      if (['idea','tools','done','emergency','start','night'].includes(key)) listening = false;
+      note(key);
+      return cards[key];
+    };
+    const hear = text => {
+      const s = clean(text);
+      if (urgent(text)) return show('emergency');
+      if (/\b(medic\w*|salud|sintomas?|dosis|tratamiento|diagnos\w*|jarabe|pastillas?|paracetamol|ibuprofeno|fiebre|temperatura|alerg\w*|reaccion\w*|ronchas?|urticaria|hinch\w*|vomit\w*|diarrea|enferm\w*|sarpullido|depresion|ansiedad|panico|respira\w*|atraganta\w*|infeccion|cianosis|sibilancias|duele|dolor|herida|sangr\w*|convuls\w*|intoxic\w*|quemadura|golpe|se (cayo|ha caido)|tos|estrenimiento|no come|no quiere comer|es normal)\b/.test(s)) return show('health');
+      if (Date.now() > until) last = '';
+      if (/\b(privacidad|guardas|recuerdas|memoria|grabas|eres (real|humana|un robot)|quien eres|como funcionas|eres una ia|que (?:sabes|guardas) de mi|que haces con (?:mis datos|lo que escribo))\b/.test(s)) return show('privacy');
+      if (askToForget.test(s)) return response('change');
+      if (clarification.test(s)) return response('correction');
+      if (/^(?:eso )?(?:ya (?:me )?lo (?:dijiste|has dicho)|ya te lo (?:dije|he dicho)|te (?:repites|has repetido)|no te repitas)$/.test(s)) return response('repeat');
+      if (/^(?:ya )?no quiero (?:desahogarme|seguir (?:hablando|conversando|escribiendo)|hablar mas)(?: ahora)?$/.test(s)) return show('done');
+      if (listenRequest.test(s)) return show('listen');
+      if (/^(gracias( por (todo|escucharme))?|muchas gracias|hasta luego|adios|ya esta|buenas noches|nada mas)$/.test(s)) return show('done');
+      if (/^(no|no gracias|ahora no)$/.test(s)) return show('quiet');
+      if (/\b(hacer una pausa|calmarme|un respiro|una pausa|un momento de calma)\b/.test(s)) return show('pause');
+      if (/^(?:(?:y |ahora |si )*(?:dame |puedes darme |me das |tienes |quiero |necesito |me gustaria )?(?:una idea|alguna idea|un consejo|una sugerencia)|ayudame a pensar|como pido ayuda|que puedo hacer por mi)(?: por favor)?$/.test(s)) return show('idea');
+      if (/^(?:me escuchas|sigues ahi|estas ahi|puedo seguir|puedo (?:hablar|contarte algo)|solo necesito compania|puedes quedarte conmigo)$/.test(s)) return response('reassurance');
+      if (/^(?:no se (?:como (?:decirlo|explicarlo)|por donde empezar)|me cuesta explicarlo|no encuentro las palabras)$/.test(s)) return response('changing');
+      if (/^(?:eres (?:una persona|de verdad|una inteligencia artificial)|tienes (?:sentimientos|emociones|familia)|como te llamas)$/.test(s)) return response('digital');
+      if (/^(?:solo (?:tu me (?:entiendes|escuchas)|te tengo a ti)|eres mi unica amiga|no necesito a nadie mas que a ti)$/.test(s)) return response('bond');
+      if (/^(?:por que (?:llevas|tienes|usas) (?:una |esa |tu )?bufanda(?: azul)?|de que color es tu bufanda)$/.test(s)) return response('scarf');
+      if (/^(?:de donde (?:vienes|saliste)|como naciste|cual es tu historia)$/.test(s)) return response('origin');
+      if (/^(?:cuentame|dime) (?:un|otro) chiste(?: por favor)?$/.test(s) ||
+          (['joke','secondJoke'].includes(last) && /^otro(?: mas| chiste)?$/.test(s))) return response(last === 'joke' ? 'secondJoke' : 'joke');
+      // «Guardería» no significa «guarda». Abrir las opciones del diario exige una petición.
+      if (/\bno (?:quiero |necesito |me )?(?:que )?(?:anot|apunt|registr|guard)(?:ar|es|e|arlo|arla)\b/.test(s)) return show('listen');
+      if (recordRequest.test(s)) {
+        if (/\b(sueno|dorm\w*|siesta|noche|durmio)\b/.test(s)) return show('sleep');
+        if (/\b(comida|cena|comio|merienda|desayuno|almuerzo|alimentos?)\b/.test(s)) return show('meal');
+        return show('tools');
+      }
+      // Conservar lo que sí ha expresado en «no estoy triste, estoy cansada».
+      const current = s.replace(denials, ' ').replace(noCause, ' ').replace(/\s+/g, ' ').trim();
+      const key = context(current, last);
+      if (key) return response(key);
+      if (listening) {
+        const responses = [repliesByTopic.heard, 'Gracias por contármelo. Puedes seguir a tu ritmo.', 'Aquí puedes dejar también lo que cuesta decir.'];
+        note('listening');
+        return [responses[i++ % responses.length], ['pause','done']];
+      }
+      if (/^(hola( nube)?|buenos dias|buenas tardes|hola que tal|que tal)$/.test(s)) return show('start');
+      const mood = support.findIndex(([re]) => re.test(current));
+      if (mood >= 0) {
+        const same = last === mood;
+        note(mood);
+        return [support[mood][same ? 2 : 1], ['listen','idea','pause'],support[mood][3]];
+      }
+      if (current !== s) return response('correction');
+      if (/^(si|si por favor|vale|de acuerdo|me vendria bien)$/.test(s) && typeof last === 'number') return show('idea');
+      if (/\b(comio|ha comido|desayuno|merendo|almorzo|ceno)\b/.test(s)) return show('meal');
+      if (/\b(comida|comer|sirvo|servir|corto|cortar|ofrezco|ofrecer|puedo darle|cuando (le )?(puedo dar|introducir)|a (partir de )?que (edad|mes)|desde (que|cuantos) meses|como (le )?(doy|preparo)|alimentos?|receta\w*|pure|prepar\w+|ficha|alergenos?)\b/.test(s)) return show('food');
+      if (/\b(sueno|siesta|durmio|ha dormido)\b/.test(s)) return show('sleep');
+      const replies = ['Puede que no haya entendido todo. ¿Quieres desahogarte o prefieres pensar en una idea?', 'Te leo. ¿Cómo ha sido para ti?', 'Podemos ir por partes. ¿Qué necesitas en este momento?'];
+      note('other');
+      return [replies[i++ % replies.length],['listen','idea','tools']];
+    };
+    return { show, hear };
+  };
+  // Solo identifica nombres completos del catálogo. Si hay dudas, abre la lista.
+  const foodFor = (text, foods) => {
+    const phrase = ' ' + clean(text) + ' ';
+    const hits = foods.filter(f => {
+      const name = clean(f.names[2]);
+      return phrase.includes(' ' + name + ' ') || phrase.includes(' ' + name + 's ');
+    });
+    return hits.length === 1 ? hits[0] : null;
+  };
+  return { urgent, labels, session, foodFor };
 })();
