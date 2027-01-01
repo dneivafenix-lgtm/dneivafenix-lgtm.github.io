@@ -38,6 +38,17 @@ module.exports = async () => {
   [3, 7, 14, 21, 30].forEach(n => texts.add(nv.PHRASES.streak(n)));
   texts.add(nv.PHRASES.newFoods(1));
   const clips = [...texts].map(nv.clip).filter(Boolean);
+  // Rever por escuta antes de voltar a admitir uma destas gravações, incluindo
+  // as sequências pedidas por ID (respiração e primeira prova).
+  const pendingVoice = ['anxious-1', 'breath-intro', 'breath-inn', 'breath-out', 'chat-night-1', 'chat-thanks-1',
+    'cozinha-1', 'duvida-saude', 'fim-dia-2', 'humor-1', 'proud-3', 'tired-3', 'vitoria-1', 'vitoria-2',
+    'daily-4', 'daily-10', 'new-foods-1', 'proud-1'];
+  ok(pendingVoice.every(id => !nv.canPlay(id) && !clips.includes(id)), 'Zara · as 18 gravações em revisão ficam fora da reprodução');
+  ok(nv.canPlay('voice-sample') && !nv.canPlay('desconhecida') && !nv.canPlay('resumo.pt') &&
+    !Object.keys(nv.todo).some(nv.canPlay), 'Zara · a amostra está disponível, sem leitura de ficheiros desconhecidos ou do resumo inteiro');
+  const sound = fs.readFileSync(path.join(ROOT, 'audio/nuvem/resumo.pt.mp3'));
+  ok(require('node:crypto').createHash('sha256').update(sound).digest('hex') ===
+    'fca2f511f241a8c019826bdbeaf632f268b276c6aff46bfcea514023c4aee08a', 'Zara · MP3 do resumo revisto com «Hoje» em PT-PT');
   const noAudio = clips.filter(c => !exists(`audio/nuvem/${c}.mp3`));
   ok(clips.length > 100 && !noAudio.length, `nuvem: ${clips.length} frases com gravação, todas com .mp3 ${noAudio.join(' ')}`);
 

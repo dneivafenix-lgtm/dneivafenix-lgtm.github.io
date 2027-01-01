@@ -9,15 +9,24 @@ const remoteCopy = (st, at = Date.now() - 864e5) => JSON.stringify({ v: 1, at, d
   z: zlib.gzipSync(Buffer.from(JSON.stringify(st))).toString('base64') });
 const decode = value => { const p = JSON.parse(value); return Object.assign(p, { st: JSON.parse(zlib.gunzipSync(Buffer.from(p.z, 'base64')).toString()) }); };
 
+const isMarker = value => /^\{"revoked":"[A-Za-z0-9_-]{22}"\}$/.test(value);
 // Simula a conta: devolve a cópia `remote` (ou nada) e guarda o que a app grava ou apaga.
 const fakeAccount = async (p, remote) => {
-  const calls = { set: [], del: [] };
+  const calls = { set: [], del: [], current: () => remote };
+  let compareDigest = remote ? 'v0' : null;
   await p.context().route('https://contas.teste/graphql', async r => {
     const { query, variables } = JSON.parse(r.request().postData() || '{}');
     let data = { customer: { id: 'gid://shopify/Customer/1', emailAddress: { emailAddress: 'teste@exemplo.pt' }, orders: { nodes: [] } } };
-    if (query.includes('key: "diario"')) data = { customer: { id: 'gid://shopify/Customer/1', metafield: remote ? { value: remote } : null } };
-    if (query.includes('metafieldsSet')) { calls.set.push(variables.m[0]); data = { metafieldsSet: { userErrors: [] } }; }
-    if (query.includes('metafieldsDelete')) { calls.del.push(variables.m[0]); data = { metafieldsDelete: { userErrors: [] } }; }
+    if (query.includes('key: "diario"')) data = { customer: { id: 'gid://shopify/Customer/1', metafield: remote ? { value: remote, compareDigest } : null } };
+    if (query.includes('metafieldsSet')) {
+      const field = variables.m[0];
+      if (field.compareDigest !== compareDigest) data = { metafieldsSet: { userErrors: [{ code: 'STALE_OBJECT' }] } };
+      else {
+        (isMarker(field.value) ? calls.del : calls.set).push(field);
+        remote = field.value; compareDigest = 'v' + (calls.set.length + calls.del.length);
+        data = { metafieldsSet: { userErrors: [], metafields: [{ compareDigest }] } };
+      }
+    }
     await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
   });
   return calls;
@@ -31,7 +40,12 @@ const logFood = async p => {
   await p.locator('#sheet .primary').last().click(); await p.waitForTimeout(300);
 };
 
-module.exports = async ({ browser, base }) => {
+module.exports = async ({ browser: engine, base }) => {
+  const browser = { newContext: async opts => {
+    const ctx = await engine.newContext(opts);
+    await require('./conta-simulada')(ctx);
+    return ctx;
+  } };
   // 1. Já tinha conta e registos: pergunta uma vez antes de guardar.
   let p = await open(browser, base, { init: SIGNED(), wait: 100 });
   let calls = await fakeAccount(p);
@@ -53,7 +67,8 @@ module.exports = async ({ browser, base }) => {
   const box = p.locator('label.check', { hasText: 'Guardar uma cópia do diário' }).locator('input');
   ok(await box.isChecked() && /Última cópia na conta/.test(await p.locator('main').innerText()), 'Definições: cópia ligada, com a data da última');
   await box.uncheck(); await p.waitForTimeout(800);
-  ok(calls.del.length === 1 && calls.del[0].key === 'diario', 'desligar apaga a cópia da conta');
+  ok(calls.del.length === 1 && calls.del[0].key === 'diario' && calls.del[0].compareDigest === 'v2' &&
+    isMarker(calls.current()), 'desligar remove todo o diário da conta e só deixa a marca aleatória na revisão autorizada');
   ok(await p.evaluate(() => JSON.parse(localStorage.getItem('pn-account')).sync === false), 'fica desligada');
   ok(!p.errs.length, 'sem erros ' + p.errs.join(' | '));
   await p.context().close();

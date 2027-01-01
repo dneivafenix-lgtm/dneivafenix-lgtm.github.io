@@ -165,7 +165,8 @@ module.exports = async ({ browser, base }) => {
   });
   v = await lifeNow();
   ok(v.regador === 1 && v.flores === 3 && v.cesto === 1 && v.bug === 1 && v.gift === 1 && v.flakes > 0 && v.flakes <= 8 && v.pas === 'islespin' && v.peek, `vida: regador, flores, cesto, joaninha, presente, neve e moinho a rodar (${JSON.stringify(v)})`);
-  await q.waitForTimeout(4200);
+  // A primeira borboleta surge entre 2500 e 5000 ms, não num instante fixo.
+  await q.waitForSelector('#sheet .isle .isleflyer', { state: 'attached', timeout: 6500 });
   v = await lifeNow();
   ok(v.rain && v.fly && !v.bad.length, `vida: a chuva passa por cima da horta e a borboleta atravessa a ilha, só com transform/opacity (${JSON.stringify(v)})`);
   await q.waitForTimeout(4200);
@@ -175,7 +176,7 @@ module.exports = async ({ browser, base }) => {
   // Num dia sem chuva e sem marco, com poucos grupos: nada de chuva, presente, cesto, joaninha nem coelhinho; uma só flor.
   st = isleState(['carrot', 'banana', 'apple']);
   q = await open(browser, base, { st, init: fixDate.replace('2026-12-02', '2026-12-11') });
-  await openIt(q); await q.waitForTimeout(5400);
+  await openIt(q); await q.waitForSelector('#sheet .isle .isleflyer', { state: 'attached', timeout: 6500 });
   v = await lifeNow();
   ok(!v.rain && !v.gift && !v.cesto && !v.bug && !v.peek && v.flores === 1 && !v.pas && v.fly, `vida: com 3 grupos só a borboleta, o regador e uma flor (${JSON.stringify(v)})`);
   await q.context().close();

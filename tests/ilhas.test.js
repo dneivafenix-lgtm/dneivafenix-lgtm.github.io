@@ -1,4 +1,4 @@
-// O arquipélago: três ilhas pequenas à volta da ilha grande (a cozinha à esquerda, a árvore dos marcos em cima, o mercadinho à direita),
+// O arquipélago: quatro ilhas à volta da ilha grande (a cozinha à esquerda, a árvore dos marcos em cima, o mercadinho à direita e o pomar em baixo),
 // ligadas por pontes de nuvem. Ficam fora do quadrado do mapa, as imagens só se pedem quando a câmara chega perto, a câmara vai até elas
 // (arrastar e afastar com dois dedos), tocar numa ilha ou na placa abre a sua cena (a cozinha com as receitas, a árvore com os marcos
 // pendurados, o mercadinho com as sugestões da loja nos cestos, sem preços) e «‹ Ilha» ou Esc voltam ao mundo. 4 idiomas, iPhone 13 e SE,
@@ -21,20 +21,23 @@ module.exports = async ({ browser, base }) => {
   for (const f of ['foods.js', 'ilha.js', 'i18n.js']) new Function('window', fs.readFileSync(path.join(ROOT, f), 'utf8'))(global.window);
   const { DiaryIsle: I, DiaryI18n: L } = global.window;
   delete global.window;
-  const K = ['cozinha', 'arvore', 'mercado'];
-  ok(K.every(k => I.ISLANDS[k] && I.BRIDGES[k] && I.ZONES[k] && I.SIGNS[k] && I.ROOMS[k]), 'há três ilhas pequenas, cada uma com ponte, zona, placa e cena');
+  const rooms = ['cozinha', 'arvore', 'mercado'], K = [...rooms, 'pomar'];
+  ok(K.every(k => I.ISLANDS[k] && I.BRIDGES[k] && I.ZONES[k] && I.SIGNS[k]) &&
+    rooms.every(k => I.ROOMS[k]) && I.GARDEN_WALK, 'há quatro ilhas exteriores, cada uma com ponte, zona, placa e cena');
   const out = ([x0, y0, x1, y1]) => x1 < 0 || x0 > 1 || y1 < 0 || y0 > 1;
   ok(K.every(k => out(I.isleBox(k))), 'as ilhas ficam fora do quadrado do mapa ' + K.map(k => k + ':' + I.isleBox(k).map(v => v.toFixed(2))).join(' '));
   const inBox = ([x, y], [x0, y0, x1, y1], m = 0) => x >= x0 - m && x <= x1 + m && y >= y0 - m && y <= y1 + m;
   ok(K.every(k => { const { a, b } = I.BRIDGES[k], ends = [a, b]; return ends.some(p => inBox(p, [0, 0, 1, 1])) && ends.some(p => inBox(p, I.isleBox(k))); }),
     'cada ponte vai da borda do mapa até à sua ilha');
-  ok(K.every(k => { const [x0, y0, x1, y1] = I.WORLD, b = I.isleBox(k); return b[0] >= x0 && b[2] <= x1 && b[1] >= y0 && b[3] <= I.WORLD[3] + 1; }) && I.WORLD[3] === .98, 'a câmara chega às três ilhas (WORLD); em baixo pára na borda do mapa, como antes');
-  const art = Object.entries(I.ISLES_ART).map(([k, d]) => [k, d, webpSize(path.join(ROOT, I.isleFile(k)))]);
+  ok(K.every(k => { const [x0, y0, x1, y1] = I.WORLD, b = I.isleBox(k); return b[0] >= x0 && b[2] <= x1 && b[1] >= y0 && b[3] <= y1; }) &&
+    I.isleBox('pomar')[1] > 1 && inBox(I.DOORS.pomar, I.isleBox('pomar')), 'a câmara chega às quatro ilhas inteiras, incluindo a entrada a sul');
+  // O Pomar é uma composição de várias peças de feltro. A sua proporção e as peças são verificadas no ecrã.
+  const art = Object.entries(I.ISLES_ART).filter(([k]) => k !== 'ilha-pomar').map(([k, d]) => [k, d, webpSize(path.join(ROOT, I.isleFile(k)))]);
   ok(art.every(([, d, s]) => d[0] === s[0] && d[1] === s[1]), 'ISLES_ART bate com o tamanho de cada imagem ' + art.map(([k, d, s]) => `${k}:${d}/${s}`).join(' '));
-  ok(K.every(k => fs.existsSync(path.join(ROOT, I.isleFile(I.ROOMS[k].img)))) && K.every(k => { const [w, h] = webpSize(path.join(ROOT, I.isleFile(I.ROOMS[k].img))); return w === I.ROOMS[k].size[0] && h === I.ROOMS[k].size[1]; }),
+  ok(rooms.every(k => fs.existsSync(path.join(ROOT, I.isleFile(I.ROOMS[k].img)))) && rooms.every(k => { const [w, h] = webpSize(path.join(ROOT, I.isleFile(I.ROOMS[k].img))); return w === I.ROOMS[k].size[0] && h === I.ROOMS[k].size[1]; }),
     'as cenas grandes existem e têm o tamanho de ROOMS');
   ok(!/ilhas\//.test(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8')), 'as imagens das ilhas não se pré-carregam no sw.js (vão para a cache quando se veem)');
-  const names = { pt: ['Cozinha', 'Árvore dos marcos', 'Mercadinho'], en: ['Kitchen', 'Milestone tree', 'Little market'], es: ['Cocina', 'Árbol de los hitos', 'Mercadillo'], fr: ['Cuisine', 'Arbre des étapes', 'Petit marché'] };
+  const names = { pt: ['Cozinha', 'Árvore dos marcos', 'Mercadinho', 'Pomar'], en: ['Kitchen', 'Milestone tree', 'Little market', 'Orchard'], es: ['Cocina', 'Árbol de los hitos', 'Mercadillo', 'Frutales'], fr: ['Cuisine', 'Arbre des étapes', 'Petit marché', 'Verger'] };
   ok(Object.entries(names).every(([l, n]) => K.every((k, i) => L[l].signs[k][0] === n[i] && L[l].signs[k][1])), 'os nomes das placas nos 4 idiomas');
 
   // ---------- No browser ----------
@@ -70,61 +73,98 @@ module.exports = async ({ browser, base }) => {
       bridge: [(g.left - M.left) / M.width, (g.top - M.top) / M.height, (g.right - M.left) / M.width, (g.bottom - M.top) / M.height], W: innerWidth, H: innerHeight };
   }, k);
   const onScreen = v => v.cx > 0 && v.cx < v.W && v.cy > 0 && v.cy < v.H;
-  const zoneOf = q => q.evaluate(() => document.body.dataset.zone || '');
+  const zoneOf = q => q.evaluate(() => {
+    const zone = document.body.dataset.zone;
+    return zone === 'horta' && document.querySelector('.inside[data-place=pomar][data-garden=pomar]') ? 'pomar' : zone || '';
+  });
   const back = async q => { await q.locator('.zback').click(); await q.waitForTimeout(1300); };
-  // A bússola: ao abrir, cada placa das ilhas está à borda mais perto da ilha, com a seta, inteira no ecrã, abaixo do topo (nome, ♪, ✎),
-  // acima da gaveta, sem tapar o + nem as outras placas.
+  const explore = async q => {
+    await q.locator('.walkStart').click();
+    await q.waitForSelector('body.exploring #isleWorld .isignx .isignb');
+    await q.waitForTimeout(900); // aproximação à clareira
+  };
+  const clearMap = q => q.evaluate(() => {
+    const signs = [...document.querySelectorAll('#isleWorld :is(.isign,.isignx,.islesign)')];
+    return signs.length === 8 && signs.every(s => getComputedStyle(s).visibility === 'hidden');
+  });
+  // A bússola aparece em Explorar, com uma seta para cada ilha, sem tapar outros comandos.
   const compass = q => q.evaluate(() => {
     const R = e => e.getBoundingClientRect(), hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    const top = R(document.querySelector('.wtop')), bar = [...document.querySelectorAll('.wtop .wpill, .wtop button')].map(R);
-    const add = R(document.querySelector('.wadd')), drawer = R(document.querySelector('.wdock').firstChild).top, main = [...document.querySelectorAll('#isleWorld .isign:not(.under)')].map(s => R(s.firstChild));
+    const top = R(document.querySelector('.wtop')), bar = [...document.querySelectorAll('.wtop .wpill, .wtop button, #isleWorld .walkBar > *')].filter(s => s.offsetWidth).map(R);
+    const main = [...document.querySelectorAll('#isleWorld .isign:not(.under)')].map(s => R(s.firstChild));
+    const cloud = R(document.querySelector('#isleWorld .islenv'));
     return [...document.querySelectorAll('#isleWorld .isignx')].map(s => {
-      const r = R(s.firstChild), b = s.firstChild, arrow = ['::before', '::after'].map(p => getComputedStyle(b, p)).find(c => /‹|›/.test(c.content) || c.rotate === '45deg');
+      const r = R(s.firstChild), b = s.firstChild, arrow = ['::before', '::after'].map(p => getComputedStyle(b, p)).find(c => /‹|›|⌄|↓/.test(c.content) || /^(?:45|225|-135)deg$/.test(c.rotate));
       return { k: s.dataset.z, c: s.className, arrow: !!arrow, l: r.left, r: r.right, t: r.top, b: r.bottom, cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2,
-        safe: r.left >= 0 && r.right <= innerWidth && r.top >= top.bottom && r.bottom <= drawer && !bar.some(x => hit(r, x)) && !hit(r, add) && !main.some(x => hit(r, x)),
+        safe: getComputedStyle(b).visibility === 'visible' && r.left >= 0 && r.right <= innerWidth && r.top >= top.bottom && r.bottom <= innerHeight &&
+          !bar.some(x => hit(r, x)) && !main.some(x => hit(r, x)) && (s.dataset.z !== 'pomar' || !hit(r, cloud)),
         sub: getComputedStyle(b.querySelector('span')).display === 'none', W: innerWidth };
     });
   });
   const compassOk = c => {
     const g = Object.fromEntries(c.map(s => [s.k, s]));
-    return c.length === 3 && c.every(s => s.safe && s.arrow && s.sub && /\bcmp\b/.test(s.c)) && /edgeL/.test(g.cozinha.c) && /edgeR/.test(g.mercado.c) && /edgeT/.test(g.arvore.c)
-      && g.cozinha.l < 20 && g.mercado.r > g.mercado.W - 20 && g.arvore.cy < Math.min(g.cozinha.cy, g.mercado.cy);
+    return c.length === 4 && c.every(s => s.safe && s.arrow && s.sub && /\bcmp\b/.test(s.c)) &&
+      /edgeL/.test(g.cozinha.c) && /edgeR/.test(g.mercado.c) && /edgeT/.test(g.arvore.c) && /edgeB/.test(g.pomar.c) &&
+      g.cozinha.l < 20 && g.mercado.r > g.mercado.W - 20 && g.arvore.cy < Math.min(g.cozinha.cy, g.mercado.cy) &&
+      g.pomar.cy > Math.max(g.cozinha.cy, g.mercado.cy) && c.every(s => s === g.pomar || s.b <= g.pomar.t || s.l >= g.pomar.r || s.r <= g.pomar.l);
   };
   const cpTxt = c => JSON.stringify(c.map(s => [s.k, s.c.replace('isignx ', ''), Math.round(s.l), Math.round(s.t), Math.round(s.r), Math.round(s.b), s.safe]));
 
   for (const device of ['iPhone 13', 'iPhone SE']) {
-    // 1. Ao abrir: a câmara na clareira como antes; nenhuma imagem das ilhas pedida; as ilhas e as pontes fora do mapa.
+    // 1. Ao abrir: a câmara na clareira a 0,60×, com a Árvore e o Pomar próximos.
     const asked = [];
     let q = await open(browser, base, { device, st: st(), init: at(11), wait: 0 });
     q.on('request', r => { if (/img\/ilha\/ilhas\//.test(r.url())) asked.push(r.url()); });
     await q.waitForTimeout(2200);
     const home = await q.evaluate(() => { const M = document.querySelector('#isleWorld .islebox').getBoundingClientRect(), n = document.querySelector('#isleWorld .islenv').getBoundingClientRect();
       return { l: M.left, w: M.width, nx: n.left + n.width / 2, W: innerWidth, zoom: +document.getElementById('isleWorld').dataset.zoom }; });
-    ok(home.zoom === 1 && Math.abs(home.l - (home.W / 2 - .5 * home.w)) < 2 && Math.abs(home.nx - home.W / 2) < 4, `${device}: ao abrir, a câmara na clareira, como antes (×${home.zoom})`);
-    ok(!asked.length && await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isleout img')].every(i => !i.getAttribute('src') && i.dataset.src && i.loading === 'lazy')),
-      `${device}: ao abrir, as imagens das ilhas e das pontes ainda não se pedem ${asked.join(' ')}`);
+    ok(home.zoom === .6 && Math.abs(home.l - (home.W / 2 - .5 * home.w)) < 2 && Math.abs(home.nx - home.W / 2) < 4, `${device}: ao abrir, a câmara na clareira (×${home.zoom})`);
+    ok(asked.every(url => /ilha-arvore|ponte-v/.test(url)) && await q.evaluate(() =>
+      [...document.querySelectorAll('#isleWorld .isleout img')].every(i =>
+        ['arvore','pomar'].includes(i.closest('[data-i]').dataset.i) ? i.getAttribute('src') && !i.dataset.src :
+          !i.getAttribute('src') && i.dataset.src && i.loading === 'lazy')),
+      `${device}: ao abrir, chegam as ilhas de cima e de baixo e as pontes verticais. As laterais aguardam ${asked.join(' ')}`);
+    ok(await clearMap(q), `${device}: a primeira vista não tem placas nem o letreiro do nome`);
+    await explore(q);
     const cp = await compass(q);
-    ok(compassOk(cp), `${device}: ao abrir, as placas das ilhas ficam à borda com uma seta («‹ Cozinha» à esquerda, «Mercadinho ›» à direita, a árvore em cima), inteiras, abaixo do topo, acima da gaveta e longe do + ${cpTxt(cp)}`);
-    ok(await q.evaluate(() => document.getAnimations().filter(a => a.animationName === 'signnudge').length === 3), `${device}: as setas dão um toquezinho para o lado da ilha (animação de translate)`);
-    await q.locator('#isleWorld .isignx[data-z=cozinha] .isignb').click(); await q.waitForTimeout(1300);
-    ok(await zoneOf(q) === 'cozinha', `${device}: tocar na placa da borda abre a ilha`);
+    ok(compassOk(cp), `${device}: em Explorar as quatro setas cabem no ecrã e deixam os comandos livres ${cpTxt(cp)}`);
+    ok(await q.evaluate(() => document.getAnimations().filter(a => a.animationName === 'signnudge').length === 4), `${device}: as quatro setas indicam a direção da ilha (animação de translate)`);
+    await q.locator('#isleWorld .isignx[data-z=cozinha] .isignb').tap();
+    await q.waitForSelector('body[data-zone=cozinha] .zui.on', { state: 'attached', timeout: 14000 });
+    await q.locator('.zback').waitFor();
+    await q.waitForTimeout(1000);
+    ok(await zoneOf(q) === 'cozinha', `${device}: a Nuvem percorre a ponte até à Cozinha ao tocar na placa`);
     await back(q);
+    await q.locator('#isleWorld .walkExit').click();
+    await q.waitForTimeout(900);
+    ok(await clearMap(q), `${device}: sair de Explorar deixa novamente a ilha sem placas`);
     const pos = {}; for (const k of K) pos[k] = await isle(q, k);
-    ok(K.every(k => out(pos[k].map)) && pos.cozinha.map[2] < 0 && pos.mercado.map[0] > 1 && pos.arvore.map[3] < 0, `${device}: a cozinha à esquerda, o mercadinho à direita e a árvore em cima, fora do mapa`);
-    ok(K.every(k => { const b = pos[k].bridge; return k === 'arvore' ? b[1] < 0 && b[3] > 0 : k === 'cozinha' ? b[0] < 0 && b[2] > 0 : b[0] < 1 && b[2] > 1; }), `${device}: as pontes pousam na borda do mapa`);
+    ok(K.every(k => out(pos[k].map)) && pos.cozinha.map[2] < 0 && pos.mercado.map[0] > 1 && pos.arvore.map[3] < 0 && pos.pomar.map[1] > 1,
+      `${device}: a cozinha à esquerda, o mercadinho à direita, a árvore em cima e o Pomar em baixo, fora do mapa`);
+    ok(K.every(k => { const b = pos[k].bridge; return k === 'pomar' ? b[1] < 1 && b[3] > 1 : k === 'arvore' ? b[1] < 0 && b[3] > 0 : k === 'cozinha' ? b[0] < 0 && b[2] > 0 : b[0] < 1 && b[2] > 1; }), `${device}: as quatro pontes pousam na borda do mapa`);
     // 2. Arrastar chega a cada ilha (e aí a imagem chega); tocar na ilha ou na placa abre a cena; «‹ Ilha» volta.
     for (const k of K) {
-      for (let i = 0, v; i < 5 && !onScreen(v = await isle(q, k)); i++) await drag(q, Math.max(-300, Math.min(300, v.W / 2 - v.cx)), Math.max(-300, Math.min(300, v.H * .4 - v.cy)));
+      // A 0,60× o centro da ilha pode já estar visível com a placa ainda fora do ecrã.
+      for (let i = 0; i < 5; i++) {
+        const v = await isle(q, k);
+        if (Math.abs(v.W / 2 - v.cx) < 70 && Math.abs(v.H * .4 - v.cy) < 70) break;
+        await drag(q, Math.max(-300, Math.min(300, v.W / 2 - v.cx)), Math.max(-300, Math.min(300, v.H * .4 - v.cy)));
+      }
       await q.waitForTimeout(600);
       const v = await isle(q, k);
-      ok(onScreen(v) && /ilhas\/ilha-/.test(v.src) && v.loaded, `${device}: arrastar o mapa chega à ilha «${k}» e a imagem dela chega`);
-      const sg = (await compass(q)).find(s => s.k === k);
-      ok(!/cmp/.test(sg.c) && !sg.sub && sg.l >= 0 && sg.r <= sg.W, `${device}: com a ilha «${k}» à vista, a placa volta ao seu sítio ${cpTxt([sg])}`);
-      if (k === 'mercado') await q.locator(`#isleWorld .isleisle[data-i=${k}]`).dispatchEvent('click');
-      else await q.locator(`#isleWorld .isignx[data-z=${k}]`).dispatchEvent('click');
+      ok(onScreen(v) && (k === 'pomar' ? /img\/ilha\//.test(v.src) : /ilhas\/ilha-/.test(v.src)) && v.loaded, `${device}: arrastar o mapa chega à ilha «${k}» e a imagem dela chega`);
+      if (k === 'pomar') {
+        const parts = await q.locator('.isleisle[data-i=pomar] img').evaluateAll(nodes => nodes.map(n => n.complete && n.naturalWidth > 0));
+        ok(parts.length > 1 && parts.every(Boolean) && v.map.every((edge, i) => Math.abs(edge - I.isleBox(k)[i]) < .01),
+          `${device}: o Pomar tem as peças carregadas e o tamanho previsto no mapa`);
+      }
+      const target = q.locator(`#isleWorld .isleisle[data-i=${k}]`);
+      ok(await clearMap(q) && (await target.getAttribute('aria-label'))?.includes(L.pt.signs[k][0]),
+        `${device}: ao arrastar até «${k}», a ilha conserva o nome acessível sem mostrar a placa`);
+      await target.tap();
       await q.waitForTimeout(1300);
       const z = await q.evaluate(() => { const s = document.querySelector('.zui.on'); return { on: !!s, text: [...document.querySelectorAll('.zui')].map(n => n.innerText).join(' '), wide: document.documentElement.scrollWidth - innerWidth, hid: document.getElementById('isleWorld').classList.contains('zhid') }; });
-      ok(await zoneOf(q) === k && z.on && z.hid && !/undefined|NaN/.test(z.text) && z.wide <= 0, `${device}: tocar ${k === 'mercado' ? 'na ilha' : 'na placa'} abre «${k}» (o mundo fica por baixo), sem deslizar para o lado`);
+      ok(await zoneOf(q) === k && z.on && z.hid && !/undefined|NaN/.test(z.text) && z.wide <= 0, `${device}: tocar na ilha abre «${k}» (o mundo fica por baixo), sem deslizar para o lado`);
       if (k === 'cozinha') {
         const c = await q.evaluate(() => ({ rows: document.querySelectorAll('.casa .roomcard .recipe').length, felt: !!document.querySelector('.casa .roomnv .nvchar.felt'), img: document.querySelector('.casa .casaroomimg').getAttribute('src') }));
         ok(c.rows > 0 && c.felt && /cozinha-grande/.test(c.img), `${device}: a cozinha mostra as receitas da fase (${c.rows}) e a nuvem de feltro no quarto`);
@@ -141,8 +181,8 @@ module.exports = async ({ browser, base }) => {
       if (k === 'mercado') {
         const m = await q.evaluate(() => ({ goods: [...document.querySelectorAll('.casa .mgood')].map(a => ({ href: a.href, r: a.getBoundingClientRect().toJSON() })), text: document.querySelector('.casa').innerText,
           rows: document.querySelectorAll('.casa .mrow').length }));
-        ok(m.goods.length > 0 && m.goods.length <= 6 && m.goods.every(g => /petitnuvem\.com\/products\/.+utm_source=app/.test(g.href)) && m.rows === m.goods.length,
-          `${device}: as sugestões da loja estão nos cestos (${m.goods.length} de 6), com a ligação de sempre`);
+        ok(m.goods.length > 0 && m.goods.length <= 6 && m.goods.every(g => /petitnuvem\.com\/products\/[^?#]+$/.test(g.href)) && m.rows === m.goods.length,
+          `${device}: as sugestões da loja estão nos cestos (${m.goods.length} de 6), sem etiquetas da campanha`);
         ok(!/€|\d+[,.]\d\d/.test(m.text), `${device}: o mercadinho não mostra preços`);
         await q.waitForTimeout(400);
         const cut = await q.evaluate(() => [...document.querySelectorAll('.casa .mgood img')].map(i => ({ cut: i.closest('.mgood').classList.contains('cut'), src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 })));
@@ -161,7 +201,8 @@ module.exports = async ({ browser, base }) => {
       if (k === 'mercado') { await q.keyboard.press('Escape'); await q.waitForTimeout(1300); } else await back(q);
       ok(await zoneOf(q) === '' && !(await q.evaluate(() => document.getElementById('isleWorld').classList.contains('zhid'))), `${device}: ${k === 'mercado' ? 'Esc' : '«‹ Ilha»'} volta ao mundo`);
     }
-    // 3. Dois dedos afastam até se verem as três ilhas; as placas da ilha grande saem, as das ilhas pequenas ficam.
+    // 3. Dois dedos afastam até se verem as quatro ilhas e as placas correspondentes.
+    await explore(q);
     const z = await pinch(q, 150, 5), z2 = await pinch(q, 150, 5);
     const far = {}; for (const k of K) far[k] = await isle(q, k);
     const sg = await q.evaluate(() => ({ main: [...document.querySelectorAll('#isleWorld .isign')].every(s => getComputedStyle(s).opacity === '0'),
@@ -179,12 +220,14 @@ module.exports = async ({ browser, base }) => {
     ok(tx.join() === names[lang].join(), `${lang}: as placas das ilhas ${tx.join(', ')}`);
     for (const device of ['iPhone 13', 'iPhone SE']) {
       const p = device === 'iPhone 13' ? q : await open(browser, base, { device, st: st({ lang }), init: at(11) });
+      await explore(p);
       const c = await compass(p);
       ok(compassOk(c), `${lang}, ${device}: as placas das ilhas à borda, com seta, inteiras e sem tapar nada ${cpTxt(c)}`);
       if (p !== q) await p.context().close();
+      else await q.locator('#isleWorld .walkExit').click();
     }
     for (const k of K) {
-      await q.locator(`#isleWorld .isignx[data-z=${k}]`).dispatchEvent('click'); await q.waitForTimeout(1200);
+      await q.locator(`#isleWorld .isleisle[data-i=${k}]`).press('Enter'); await q.waitForTimeout(1200);
       const t = await q.evaluate(() => [...document.querySelectorAll('.zui')].map(n => n.innerText).join(' '));
       ok(await zoneOf(q) === k && !/undefined|NaN/.test(t) && (k !== 'mercado' || !(await q.locator('.mgood').count())), `${lang}: «${k}» abre traduzida${k === 'mercado' ? ', sem sugestões da loja' : ''}`);
       await back(q);
@@ -203,7 +246,7 @@ module.exports = async ({ browser, base }) => {
   q = await open(browser, base, { st: st(), init: at(11), ctx: { reducedMotion: 'reduce' } });
   ok(await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isleout img')].every(i => !i.getAnimations().length) && !document.getAnimations().some(a => a.animationName === 'signnudge')),
     '«reduzir movimento»: as ilhas e as setas das placas ficam quietas');
-  await q.locator('#isleWorld .isignx[data-z=arvore]').dispatchEvent('click'); await q.waitForTimeout(300);
+  await q.locator('#isleWorld .isleisle[data-i=arvore]').press('Enter'); await q.waitForTimeout(300);
   ok(await zoneOf(q) === 'arvore' && await q.evaluate(() => document.body.dataset.zoneTrip === '0' && !document.querySelector('.arvscroll').getAnimations({ subtree: true }).length), '«reduzir movimento»: a árvore abre sem viagem e os marcos não balançam');
   ok(!q.errs.length, '«reduzir movimento»: sem erros ' + q.errs.join(' | '));
   await q.context().close();

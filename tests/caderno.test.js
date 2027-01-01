@@ -14,7 +14,7 @@ const FAKE_AUDIO = `
 const seed = (me = {}, mem = null) => {
   const st = state({}, 9);
   Object.assign(st.babies[0].log[7], { like: -1, date: ago(2) });
-  const m = Object.assign({ name: 'Nuvi', met: ago(12), days: [ago(12), ago(5), ago(3), ago(2), ago(1)], moods: { [ago(1)]: 'tired', [ago(3)]: 'proud' } }, me);
+  const m = Object.assign({ choice:{version:1,at:1,lang:'pt'}, name: 'Nuvi', met: ago(12), days: [ago(12), ago(5), ago(3), ago(2), ago(1)], moods: { [ago(1)]: 'tired', [ago(3)]: 'proud' } }, me);
   const init = FAKE_AUDIO + `
     if (!sessionStorage.getItem('pn-cd')) { sessionStorage.setItem('pn-cd', '1');
       localStorage.setItem('pn-nuvem-me', ${JSON.stringify(JSON.stringify(m))});
@@ -138,4 +138,70 @@ module.exports = async ({ browser, base }) => {
   ok(await noHScroll(p), 'a corrigir o nome, também sem deslizar de lado');
   ok(!p.errs.length, 'sem erros ' + p.errs.join(' | '));
   await p.context().close();
+
+  // 7. Caderno nas quatro línguas. A conversa e a criação de temas continuam em português de Portugal.
+  const entries = [
+    ['es', 'El cuaderno de Nube', 'Olvidar todo', 'Leer', 'Sentías orgullo.'],
+    ['fr', 'Le carnet de Nuage', 'Tout oublier', 'Lire', 'Tu ressentais de la fierté.'],
+    ['en', 'Cloud’s notebook', 'Forget everything', 'Reading', 'You felt proud.'],
+    ['pt', 'O caderno da nuvem', 'Esquecer tudo', 'Ler', 'Estavas orgulhosa.']
+  ];
+  for (const [lang, title, action, topic, feeling] of entries) {
+    ({ st, init } = seed({ wishes: [{ baby: 'b1', date: ago(0), topic: 'read' }] },
+      { v: 2, profile: { ajuda: 'A' }, notes: [{ t: 'B', d: ago(1) }] }));
+    p = await open(browser, base, { st, init, ctx: { reducedMotion: 'reduce', viewport: { width: 375, height: 667 } } });
+    try {
+      await p.locator('#tabs button').last().click();
+      await p.locator('#langQuick').selectOption(lang);
+      const diaries = JSON.stringify((await saved(p)).babies);
+      const visible = await p.locator('.cdopen .rname').innerText();
+      ok(visible === title && (await me(p)).name === 'Nuvi', lang + ' · mudar de idioma conserva as lembranças e o acesso ao Caderno');
+      await p.locator('.cdopen').click();
+      const book = p.locator('.cdbody'), all = book.locator('.cdall .danger');
+      const text = await book.innerText();
+      ok(text.includes(feeling) && text.includes(topic) && text.includes(action) && !/undefined|\[object Object\]/.test(text) &&
+        (lang === 'pt' || !/Estavas|Quem a ajuda|Chamas-me|Um momento para mim|Esquecer tudo/.test(text)), lang + ' · controlos, sentimentos e temas no idioma escolhido');
+      ok(await book.locator('.cdplan').count() === (lang === 'pt' ? 1 : 0) && !await p.locator('.nvstage:visible,.nvbookbtn:visible').count(),
+        lang + ' · consultar memórias não inicia a conversa nem cria um tema noutra língua');
+      await book.locator('.cdwish .cdbtn').click();
+      ok(!(await me(p)).wishes && (await me(p)).name === 'Nuvi', lang + ' · esquecer só o tema');
+      await book.locator('.cdpart .cdbtn').first().click();
+      await book.locator('.cdinput').fill('Lina');
+      await book.locator('.cdedit .primary').click();
+      ok((await me(p)).name === 'Lina', lang + ' · corrigir o nome');
+      const toggle = book.locator('.cdswitch input');
+      await toggle.uncheck();
+      ok((await me(p)).off && !(await me(p)).choice && (await me(p)).name === 'Lina', lang + ' · pausar não apaga');
+      await toggle.check();
+      ok((await me(p)).choice?.lang === lang, lang + ' · ativação explícita no idioma atual');
+      await all.click(); await book.locator('.cdall .ghost').click();
+      ok((await me(p)).name === 'Lina', lang + ' · cancelar conserva o Caderno');
+      if (lang === 'fr') {
+        await p.evaluate(() => {
+          const set = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (key, value) {
+            if (key === 'pn-nuvem-me') throw Error('Quota');
+            return set.call(this, key, value);
+          };
+          window.__resumeSet = () => { Storage.prototype.setItem = set; };
+        });
+        await all.click(); await all.click();
+        ok((await me(p)).name === 'Lina' && await bubble(p) === await p.evaluate(() => DiaryI18n.fr.saveFail),
+          'fr · uma escrita recusada não apresenta uma confirmação falsa');
+        await p.evaluate(() => window.__resumeSet());
+        await book.locator('.cdall .ghost').click();
+      }
+      await all.click(); await all.click();
+      const empty = await me(p);
+      ok(empty.off && !empty.name && !empty.choice && !empty.moods && !empty.family &&
+        await p.evaluate(() => ['pn-nuvem-mem','pn-nuvem-chat','pn-nuvem-times'].every(k => !localStorage.getItem(k))) &&
+        diaries === JSON.stringify((await saved(p)).babies), lang + ' · confirmação apaga as lembranças e mantém o diário');
+      ok(await noHScroll(p) && !p.errs.length, lang + ' · sem erros nem deslocação horizontal no Caderno');
+      await p.reload();
+      await fromSettings(p);
+      ok(!await toggle.isChecked() && !(await me(p)).name && !await all.count() &&
+        diaries === JSON.stringify((await saved(p)).babies), lang + ' · a eliminação persiste ao reabrir');
+    } finally { await p.context().close(); }
+  }
+
 };

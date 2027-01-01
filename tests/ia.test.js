@@ -7,6 +7,7 @@ const { open, state, saved, ok, iso } = require('./lib');
 // Página sem som, com o teste e a chave ligados, e um fetch falso para api.anthropic.com.
 // window.__reply = { text, meta } (resposta da nuvem); window.__tone = resposta do leitor de tom; window.__tidy = arrumação.
 const FAKE = `
+  localStorage.setItem('pn-nuvem-me',JSON.stringify({choice:{version:1,at:1,lang:'pt'},}));
   window.__aud = [];
   HTMLMediaElement.prototype.play = function () { setTimeout(() => this.dispatchEvent(new Event('ended')), 50); return Promise.resolve(); };
   HTMLMediaElement.prototype.pause = function () {};
@@ -53,7 +54,7 @@ const FAKE = `
 // quando a app chama stop() (depois do silêncio) — como o reconhecimento contínuo do telemóvel.
 const FAKE_SR = `
   window.__sr = []; window.__srStarts = 0;
-  window.SpeechRecognition = window.webkitSpeechRecognition = class {
+  window.SpeechRecognition = window.webkitSpeechRecognition = class { get processLocally(){ return this.local; } set processLocally(v){ this.local = v; }
     start() {
       window.__srStarts++;
       const bits = window.__sr.shift() || [], results = [];
@@ -172,6 +173,8 @@ module.exports = async ({ browser, base }) => {
   const before = (await saved(p)).babies[0].log.length;
   r = await type('ao jantar comeu pera e adorou');
   ok(await p.locator('.nvpanel.up').count() === 1 && r.api.find(b => b.stream).model === 'claude-haiku-5-5', 'registo → modelo rápido; cartão para confirmar');
+  r = await type('Não teve reação', 1200);
+  ok(!r.api.length, 'a resposta sobre reações é tratada localmente');
   r = await type('sim', 1200);
   const log = (await saved(p)).babies[0].log;
   ok(!r.api.length && log.length === before + 1 && log[log.length - 1].food === 'pear' && log[log.length - 1].meal === 'dinner', 'depois do «Guardo?», o «sim» guarda a pera ao jantar');
