@@ -1,7 +1,7 @@
 // A conversa com a nuvem dentro do mundo (zona «conversa»): tocar na nuvem do mapa leva a câmara até ela, o balão fica preso por cima
 // da cabeça dela e o painel de vidro em baixo tem os botões. Falar e escrever, confirmar e guardar, o diário, respirar, a ajuda a sério,
 // a apresentação (acordá-la com o dedo), a conversa no monte, a nuvem do canto noutro separador, voltar, «reduzir movimento» e tamanhos.
-const { open, state, saved, ok } = require('./lib');
+const { open, state, saved, ok, tapMap } = require('./lib');
 
 // Sem som (regista as gravações e termina-as logo) e com um microfone de mentira: cada start() «ouve» a frase seguinte de window.__said.
 const FAKE = `
@@ -10,7 +10,7 @@ const FAKE = `
     setTimeout(() => this.dispatchEvent(new Event('ended')), 200); return Promise.resolve(); };
   HTMLMediaElement.prototype.pause = function () {};
   class FakeSR { start() { const t = window.__said.shift() || ''; setTimeout(() => { if (t && this.onresult) this.onresult({ results: [[{ transcript: t }]] }); if (this.onend) this.onend(); }, 150); } stop() {} }
-  window.SpeechRecognition = window.webkitSpeechRecognition = FakeSR;`;
+  window.SpeechRecognition = window.webkitSpeechRecognition = FakeSR; FakeSR.prototype.processLocally = false;`;
 // A hora do telemóvel (de dia a nuvem está acordada), para os testes não dependerem da hora a que correm.
 const at = h => `(() => { const T = new Date(); T.setHours(${h}, 10, 0, 0); const T0 = T.getTime(), D0 = Date.now(), RD = Date; window.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [T0 + (RD.now() - D0)])); } static now() { return T0 + (RD.now() - D0); } }; })();`;
 
@@ -70,12 +70,16 @@ module.exports = async ({ browser, base }) => {
   v = await write(q, 'ao jantar comeu abóbora e gostou');
   ok(/Percebi/.test(v.text) && !!v.card && placed(v) && v.nv.b <= v.card.t + 8, 'escrever «comeu abóbora»: diz o que percebeu, o cartão sobe e ela (com o balão) fica por cima dele');
   ok((await saved(q)).babies[0].log.length === before, 'ainda não guardou');
+  await q.locator('.cvcard.up .nvreaction button').last().click();
   v = await write(q, 'sim');
   let log = (await saved(q)).babies[0].log;
-  ok(log.length === before + 1 && log[log.length - 1].food === 'pumpkin' && log[log.length - 1].meal === 'dinner' && !v.card, 'depois do «sim» guarda abóbora ao jantar e o cartão desce');
+  ok(log.length === before + 1 && log.at(-1).food === 'pumpkin' && log.at(-1).meal === 'dinner' &&
+    log.at(-1).like === 1 && log.at(-1).checked && !log.at(-1).reaction && !v.card, 'depois do «sim» guarda abóbora ao jantar e o cartão desce');
   ok(v.zone === 'conversa', 'guardar não tira a mãe da conversa');
   v = await write(q, 'ao almoço comeu cenoura');
-  await q.locator('.cvcard.up .btnrow .primary').click(); await q.waitForTimeout(1500);
+  await q.locator('.cvcard.up .nvtaste button').first().click();
+  await q.locator('.cvcard.up .nvreaction button').last().click();
+  await q.locator('.cvcard.up .nvsave').click(); await q.waitForTimeout(1500);
   log = (await saved(q)).babies[0].log;
   ok(log.length === before + 2 && log[log.length - 1].food === 'carrot', 'o botão «Guardar 1 alimento» do cartão também guarda');
   // 4. O diário: «escreve no diário: …» mostra o cartão do diário e guarda com o botão.
@@ -86,10 +90,13 @@ module.exports = async ({ browser, base }) => {
   const jr = (await saved(q)).babies[0].journal;
   ok(jr.length === j0 + 1 && /riu-se muito/.test(jr[jr.length - 1].text) && /diário/.test((await look(q)).text), 'guarda no Diário do bebé e a nuvem diz «Já está no diário.»');
   // 5. Respirar: a nuvem de feltro respira ali mesmo (só transform: scale) com o texto a guiar.
+  await q.evaluate(() => { window.__aud = []; });
   await q.locator('.cvpanel .montebreath').click(); await q.waitForTimeout(3800);
   const br = await q.evaluate(() => { const c = document.querySelector('#isleWorld .islenv .nvchar'), b = c.querySelector('.nvbody'), a = b.getAnimations().find(x => x.animationName === 'nvbreath');
     return { on: c.classList.contains('breath'), text: document.querySelector('.cvsay p').textContent, props: a ? [...new Set(a.effect.getKeyframes().flatMap(k => Object.keys(k)).filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)))] : [] }; });
   ok(br.on && /Inspira|Expira/.test(br.text) && br.props.length && br.props.every(p => p === 'transform'), 'respirar: a nuvem cresce e encolhe no mapa (só transform) e o balão guia ' + JSON.stringify(br));
+  await q.waitForFunction(() => /Expira/.test(document.querySelector('.cvsay p')?.textContent));
+  ok(await q.evaluate(() => !window.__aud.some(id => /^breath-/.test(id))), 'respirar mantém o guia visual sem tocar as três gravações suspensas');
   // 6. Palavras de crise: o SNS 24 e o 112 no balão (e a respiração pára).
   v = await write(q, 'já não aguento, quero morrer');
   ok(v.text.includes('SNS 24') && v.acts.some(a => /tel:808242424/.test(a)) && v.acts.some(a => /tel:112/.test(a)) && placed(v), 'pedido de ajuda a sério: o SNS 24 e o 112 no balão, à vista');
@@ -131,7 +138,7 @@ module.exports = async ({ browser, base }) => {
 
   // 10. O monte: falar com a nuvem fica no monte (a câmara não sai); ela responde num balão lá em cima; a ajuda também.
   q = await open(browser, base, { st: state({ nuvemVoice: true }, 3), init: FAKE + at(12), wait: 1500 });
-  await q.locator('#isleWorld .isign[data-z=monte]').dispatchEvent('click'); await q.waitForTimeout(1600);
+  await tapMap(q, 'monte'); await q.waitForTimeout(1600);
   const m0 = await look(q);
   await q.evaluate(() => { window.__said = ['hoje estou triste']; window.__mheard = [];
     new MutationObserver(() => window.__mheard.push(document.querySelector('.montepanel .nvheard').textContent)).observe(document.querySelector('.montepanel .nvheard'), { childList: true, characterData: true, subtree: true }); });

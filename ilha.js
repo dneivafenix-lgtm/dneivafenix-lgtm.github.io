@@ -232,14 +232,14 @@ window.DiaryIsle = (() => {
   // PLACES = onde se toca no próprio sítio (x0, y0, x1, y1); SIGNS = o topo do poste de cada tabuleta do desenho (o pé da placa de madeira).
   const ZONES = {
     horta: { frame: [.1, .2, .44, .44], nuvem: [.4, .46, 1] },
-    pomar: { frame: [.02, .5, .46, .86], nuvem: [.43, .76, 1] },
+    quinta: { frame: [.02, .5, .46, .86], nuvem: [.43, .76, 1] },
     casa: { frame: [.665, .255, .735, .345], nuvem: [.735, .372, .7] },
     monte: { frame: [.6, .53, .93, .84], nuvem: [.85, .605, .6] },
     // A conversa com a nuvem: a câmara vai até ela, na clareira (o pé em NUVEM), e põe-na na parte de cima do ecrã, por cima do painel
     // (`talk`: o pé a 97 % da altura livre, a ocupar 36 % dela, com aproximação entre 0,7× e 1,7×; ver zoneCam em app.js).
     conversa: { talk: { at: .97, h: .36, min: .7, max: 1.7 }, nuvem: [NUVEM[0], NUVEM[1], 1] }
   };
-  const PLACES = { horta: [.09, .19, .47, .45], casa: [.63, .1, .87, .37], pomar: [.19, .6, .39, .77], monte: [.5, .68, .9, .88] };
+  const PLACES = { horta: [.09, .19, .47, .45], casa: [.63, .1, .87, .37], quinta: [.19, .6, .39, .77], monte: [.5, .68, .9, .88] };
   const SIGNS = { horta: [.288, .447], casa: [.708, .447], monte: [.53, .672] };
   // O monte: o cimo (onde a nuvem se senta) e os sítios do lago onde os peixes saltam e onde cai a pedra.
   const MONTE = { top: [.85, .605], fish: [[.62, .75], [.66, .775], [.7, .765], [.74, .78], [.6, .77]], stone: [.68, .745] };
@@ -258,32 +258,111 @@ window.DiaryIsle = (() => {
     order: ['ervilhas', 'tomate', 'cenoura', 'batata-doce', 'brocolos', 'espinafres', 'courgette', 'abobora', 'morango', 'melancia']
   };
   // ---------- O arquipélago ----------
-  // À volta da ilha grande flutuam três ilhas pequenas (img/ilha/ilhas/), ligadas a ela por pontes de nuvem que saem dos caminhos de
-  // creme: a cozinha à esquerda (receitas), o mercadinho à direita (sugestões da loja) e a árvore dos marcos lá em cima. Tudo em frações
+  // À volta da ilha grande flutuam quatro ilhas, ligadas a ela por pontes de nuvem que saem dos caminhos de creme.
+  // A cozinha fica à esquerda, o mercadinho à direita, a árvore dos marcos em cima e o pomar em baixo. Tudo em frações
   // do lado do mapa (podem ser negativas ou passar de 1: ficam fora do quadrado do mapa). Ilha: [x, y, largura] com (x, y) no meio da
   // imagem. Ponte: as duas pontas, de `a` a `b` (na horizontal ou na vertical; a espessura sai da proporção da própria imagem, por isso
   // basta trocar os ficheiros das pontes). ART = tamanho natural de cada imagem (só para a primeira pintura, antes de a imagem chegar).
-  const ISLES_ART = { 'ilha-cozinha': [1200, 1118], 'ilha-arvore': [1200, 1187], 'ilha-mercado': [1200, 978], 'ponte-h': [1000, 359], 'ponte-v': [300, 765] };
+  // O pomar usa as proporções da composição de peças de feltro.
+  const ISLES_ART = { 'ilha-cozinha': [1200, 1118], 'ilha-arvore': [1200, 1187], 'ilha-mercado': [1200, 978], 'ilha-pomar': [1200, 1000], 'ponte-h': [1000, 359], 'ponte-v': [300, 765] };
   const ISLANDS = {
     cozinha: { img: 'ilha-cozinha', at: [-.42, .5, .55] },
     arvore: { img: 'ilha-arvore', at: [.5, -.42, .55] },
-    mercado: { img: 'ilha-mercado', at: [1.42, .5, .55] }
+    mercado: { img: 'ilha-mercado', at: [1.42, .5, .55] },
+    pomar: { img: 'ilha-pomar', at: [.42, 1.37, .76] }
   };
   // `deck` = a parte da espessura da imagem que assenta no caminho (na ponte em arco, os pés ficam entre 60 e 90 % da altura).
   const BRIDGES = { cozinha: { img: 'ponte-h', a: [-.24, .52], b: [.07, .52], deck: .75 }, arvore: { img: 'ponte-v', a: [.5, -.22], b: [.5, .17], deck: .5 },
-    mercado: { img: 'ponte-h', a: [.93, .5], b: [1.21, .5], deck: .75 } };
+    mercado: { img: 'ponte-h', a: [.93, .5], b: [1.21, .5], deck: .75 },
+    pomar: { img: 'ponte-v', a: [.42, .88], b: [.42, 1.27] } };
+  // Passeio. As coordenadas são sempre os pés da Nuvem, na escala do mapa grande.
+  const DOORS = { horta: [.29, .405], casa: [.71, .39], quinta: [.34, .70], monte: [.545, .69],
+    cozinha: [-.42, .58], arvore: [.5, -.33], mercado: [1.42, .56], pomar: [.42, 1.43] };
+  const PLAZAS = [[-.42, .58, .205, .063], [.5, -.33, .18, .07], [1.42, .56, .208, .064], [...DOORS.pomar, .25, .115]];
+  // A madeira das pontes horizontais sobe ligeiramente a meio. Os acessos prolongam o tabuleiro até à relva.
+  const decks = Object.entries(BRIDGES).map(([k, { a, b }]) => {
+    const axis = a[0] === b[0] ? 1 : 0, lo = a[axis] - .07, hi = b[axis] + .07;
+    const line = v => {
+      if (axis) return a[0];
+      // Desce do tabuleiro até à praça da ilha.
+      const ramp = k === 'cozinha' ? a[0] - v : v - b[0];
+      if (ramp > 0) return a[1] + Math.min(.055, ramp * .8);
+      const t = Math.max(0, Math.min(1, (v - a[0]) / (b[0] - a[0])));
+      return a[1] - .041 * Math.sin(Math.PI * t);
+    };
+    return { axis, lo, hi, line };
+  });
+  const footing = (x, y) => walkable(x, y) || PLAZAS.some(e => inEll(x, y, e)) ||
+    decks.some(({ axis, lo, hi, line }) => {
+      const v = axis ? y : x;
+      return v >= lo && v <= hi && Math.abs((axis ? x : y) - line(v)) <= .023;
+    });
+  const stride = (from, dx, dy) => {
+    const p = [from[0] + dx, from[1] + dy], axis = Math.abs(dx) >= Math.abs(dy) ? 0 : 1;
+    // Na entrada basta apontar na direção da ponte. Pode parar ou voltar para trás a qualquer momento.
+    for (const d of decks) {
+      if (axis !== d.axis || p[axis] < d.lo - .06 || p[axis] > d.hi + .06) continue;
+      const offset = d.line(p[axis]) - p[1 - axis], step = axis ? dy : dx;
+      if (Math.abs(offset) > .09 || (p[axis] < d.lo && step < 0) || (p[axis] > d.hi && step > 0)) continue;
+      const q = p.slice();
+      q[1 - axis] += Math.sign(offset) * Math.min(Math.abs(offset), 1.65 * Math.abs(step));
+      if (footing(...q)) return q;
+    }
+    if (footing(...p)) return p;
+    if (footing(p[0], from[1])) return [p[0], from[1]];
+    if (footing(from[0], p[1])) return [from[0], p[1]];
+    return from;
+  };
+  const span = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const clearPath = (a, b) => {
+    const n = Math.ceil(span(a, b) / .001);
+    for (let i = 1; i < n; i++) if (!footing(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)) return false;
+    return true;
+  };
+  // Só ao escolher um destino. Uma grelha em memória encontra a saída mesmo junto ao lago ou a uma casa.
+  // Alisa o caminho enquanto houver chão contínuo entre dois pontos.
+  let grid;
+  const route = (from, to) => {
+    if (!footing(...to) || !footing(...from)) return [];
+    if (clearPath(from, to)) return [to];
+    // A grelha inclui a praça do pomar, depois da ponte sul.
+    const cols = 117, rows = 104, point = i => [(i % cols - 33) / 50, (Math.floor(i / cols) - 25) / 50];
+    if (!grid) grid = Array.from({ length: cols * rows }, (_, i) => point(i)).map(p => footing(...p) ? p : null);
+    const queue = [], prev = new Int16Array(grid.length).fill(-1);
+    grid.forEach((p, i) => {
+      if (p && span(from, p) < .029 && clearPath(from, p)) { queue.push(i); prev[i] = -2; }
+    });
+    for (let j = 0; j < queue.length; j++) {
+      const i = queue[j], p = grid[i];
+      if (span(p, to) < .029 && clearPath(p, to)) {
+        const path = [to];
+        for (let k = i; k >= 0; k = prev[k]) {
+          if (path.length > 1 && clearPath(grid[k], path[1])) path.shift();
+          path.unshift(grid[k]);
+        }
+        if (path.length > 1 && clearPath(from, path[1])) path.shift();
+        return path;
+      }
+      for (const inc of [1, -1, cols, -cols, cols + 1, cols - 1, 1 - cols, -1 - cols]) {
+        const k = i + inc;
+        if (prev[k] === -1 && grid[k] && clearPath(p, grid[k])) { prev[k] = i; queue.push(k); }
+      }
+    }
+    return [];
+  };
   const isleFile = k => `img/ilha/ilhas/${k}.webp`;
   // O recorte de cada ilha (x0, y0, x1, y1), pela largura e pela proporção da imagem.
   const isleBox = k => { const { img, at: [x, y, w] } = ISLANDS[k], [iw, ih] = ISLES_ART[img], h = w * ih / iw; return [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; };
-  // Até onde a câmara do mundo pode ir (x0, y0, x1, y1): as três ilhas e um pouco de céu à volta. Em baixo fica a borda do mapa.
-  const WORLD = [-.8, -.8, 1.8, .98];
+  // Até onde a câmara pode ir (x0, y0, x1, y1), com um pouco de céu em redor do arquipélago.
+  const WORLD = [-.8, -.8, 1.8, 1.8];
   Object.assign(ZONES, {
     cozinha: { frame: isleBox('cozinha'), nuvem: [NUVEM[0], NUVEM[1], 1] },
     arvore: { frame: isleBox('arvore'), nuvem: [NUVEM[0], NUVEM[1], 1] },
-    mercado: { frame: isleBox('mercado'), nuvem: [NUVEM[0], NUVEM[1], 1] }
+    mercado: { frame: isleBox('mercado'), nuvem: [NUVEM[0], NUVEM[1], 1] },
+    pomar: { frame: isleBox('pomar'), nuvem: [...DOORS.pomar, .86] }
   });
   // As placas das ilhas pequenas (o pé da placa, na relva de cada ilha, perto da ponte).
-  Object.assign(SIGNS, { cozinha: [-.33, .55], arvore: [.4, -.33], mercado: [1.54, .56] });
+  Object.assign(SIGNS, { cozinha: [-.33, .55], arvore: [.4, -.33], mercado: [1.54, .56], pomar: [.59, 1.47] });
   // Dentro de cada ilha. A cozinha (cozinha-grande.webp) e o mercadinho (mercado-grande.webp) são largos como a casinha; a árvore
   // (arvore-grande.webp) é alta como a horta. Frações de cada imagem, medidas nela.
   //   cozinha: o pé da nuvem (em cima do tapete) e a altura dela (fração da altura do quarto); look = onde a câmara abre.
@@ -299,10 +378,114 @@ window.DiaryIsle = (() => {
     arvore: { size: [1170, 2080], img: 'arvore-grande', hang: { 10: [.71, .612], 25: [.15, .628], 50: [.79, .527], 75: [.21, .535], 100: [.69, .418] }, cord: .035,
       swing: [.311, .783] }
   };
+  // Espaços interiores. Coordenadas relativas à ilustração, referidas aos pés da Nuvem.
+  // Os pontos de cada faixa dão o avanço, o limite ao fundo e o limite à frente.
+  // Na horta o avanço é vertical. No monte as coordenadas pertencem ao recorte da zona.
+  const FLOORS = {
+    cozinha: { size: ROOMS.cozinha.size, src: isleFile(ROOMS.cozinha.img), start: [.407, .924], height: .198,
+      strip: [[.075, .88, .96], [.19, .875, .96], [.28, .908, .96], [.37, .862, .96], [.47, .842, .96], [.55, .81, .96], [.605, .778, .96], [.83, .8, .96], [.925, .849, .96]] },
+    casa: { size: [2400, 1350], src: 'img/ilha/zonas/casinha-grande.webp', start: [.37, .895], height: .188,
+      strip: [[.075, .876, .96], [.194, .901, .96], [.305, .858, .96], [.394, .811, .96], [.485, .765, .96], [.638, .775, .96], [.72, .82, .96], [.76, .895, .96], [.925, .902, .96]] },
+    mercado: { size: ROOMS.mercado.size, src: isleFile(ROOMS.mercado.img), start: [.485, .949], height: .171,
+      strip: [[.126, .933, .969], [.224, .908, .969], [.769, .908, .969], [.87, .938, .969]] },
+    arvore: { size: ROOMS.arvore.size, src: isleFile(ROOMS.arvore.img), start: [.51, .947], height: .124,
+      strip: [[.108, .904, .956], [.22, .869, .971], [.33, .899, .971], [.5, .928, .97], [.67, .928, .97], [.79, .889, .963], [.905, .92, .955]] },
+    horta: { size: HORTA.size, src: 'img/ilha/zonas/horta-grande.webp', start: [.914, .482], height: .094, vertical: true,
+      strip: HORTA.path.slice(1).map(([y, x]) => [Math.max(.19, Math.min(.95, y)), x - .043, x + .036]) },
+    quinta: { size: [900, 328], src: 'img/ilha/zonas/quinta.webp', start: [.285, .922], height: .32,
+      strip: [[.1, .874, .933], [.24, .873, .943], [.4, .856, .945], [.57, .851, .95], [.685, .906, .955], [.833, .887, .951], [.905, .888, .929]] },
+    monte: { size: [33, 31], src: MAP.src, start: [.596, .304], height: .199,
+      strip: [[.095, .18, .509], [.226, .176, .48], [.39, .186, .455], [.535, .174, .465], [.672, .16, .455], [.756, .167, .41], [.876, .232, .35]] }
+  };
+  const floorPoint = (floor, [x, y]) => {
+    const { strip, vertical } = floor, a = vertical ? y : x, b = vertical ? x : y;
+    const u = Math.max(strip[0][0], Math.min(strip[strip.length - 1][0], a));
+    let i = 1;
+    while (i < strip.length - 1 && strip[i][0] < u) i++;
+    const [u0, l0, h0] = strip[i - 1], [u1, l1, h1] = strip[i], f = (u - u0) / (u1 - u0);
+    const v = Math.max(l0 + (l1 - l0) * f, Math.min(h0 + (h1 - h0) * f, b));
+    return vertical ? [v, u] : [u, v];
+  };
+  // Horta e pomar em passeio. O centro da Nuvem segue os mesmos caminhos que o desenho.
+  // Só as contas internas usam as unidades da ilustração. Os controlos e a câmara usam frações.
+  const GARDEN_WALK = (() => {
+    const size = [880, 1156];
+    const cols = Array.from({ length: 5 }, (_, i) => 152 + i * 144);
+    const rows = Array.from({ length: 7 }, (_, i) => 77 + i * 166);
+    const lines = [cols, rows], lo = [43, rows[0]], hi = [837, rows[rows.length - 1]];
+    const paths = [
+      ...cols.map(x => [[x, lo[1]], [x, hi[1]]]),
+      ...rows.map(y => [[lo[0], y], [hi[0], y]])
+    ];
+    const relative = p => [p[0] / size[0], p[1] / size[1]];
+    const clamp = (i, n) => Math.min(hi[i], Math.max(lo[i], n));
+    const nearest = (i, n) => lines[i].reduce((a, b) => Math.abs(b - n) < Math.abs(a - n) ? b : a);
+    // O toque num intervalo entre placas escolhe a faixa mais próxima. Arredondar só o
+    // erro de conversão, para que um cruzamento continue a pertencer às duas direções.
+    const snap = p => {
+      const x = clamp(0, p[0] * size[0]), y = clamp(1, p[1] * size[1]);
+      const u = nearest(0, x), v = nearest(1, y), dx = Math.abs(u - x), dy = Math.abs(v - y);
+      if (Math.max(dx, dy) < 1e-6) return [u, v];
+      return dx < dy ? [u, y] : [x, v];
+    };
+    const point = p => relative(snap(p));
+
+    // Duas faixas perpendiculares cruzam-se sempre. Entre paralelas escolhemos a
+    // transversal de menor desvio. Cada troço fica num caminho, sem cortar canteiros.
+    const route = (from, to) => {
+      const a = snap(from), b = snap(to), steps = [];
+      const add = p => {
+        const q = steps[steps.length - 1] || a;
+        if (p[0] !== q[0] || p[1] !== q[1]) steps.push(p);
+      };
+      const vertical = p => cols.includes(p[0]), horizontal = p => rows.includes(p[1]);
+      const via = i => {
+        const cost = v => Math.abs(v - a[i]) + Math.abs(v - b[i]);
+        return lines[i].reduce((u, v) => cost(v) < cost(u) ? v : u);
+      };
+      if (vertical(a) && horizontal(b)) add([a[0], b[1]]);
+      else if (horizontal(a) && vertical(b)) add([b[0], a[1]]);
+      else if (vertical(a) && a[0] !== b[0]) {
+        const y = via(1); add([a[0], y]); add([b[0], y]);
+      } else if (horizontal(a) && a[1] !== b[1]) {
+        const x = via(0); add([x, a[1]]); add([x, b[1]]);
+      }
+      add(b);
+      return steps.map(relative);
+    };
+
+    // A direção pedida pode mudar um pouco antes ou depois do cruzamento. Em vez
+    // de saltar de faixa, completar a curva à velocidade do dedo ou das teclas.
+    const move = (from, delta) => {
+      const p = snap(from), d = [delta[0] * size[0], delta[1] * size[1]];
+      const amount = Math.hypot(...d);
+      if (!amount) return relative(p);
+      let axis = Math.abs(d[0]) >= Math.abs(d[1]) ? 0 : 1;
+      if (Math.abs(d[1 - axis]) < amount * .15) d[1 - axis] = 0;
+      // Nas pontas sem saída, acabar primeiro a parte vertical de uma diagonal.
+      // Assim o pedido não alterna entre o fim da faixa e o último cruzamento.
+      if (d[1] && !cols.some(x => (x - p[0]) * d[0] > 0)) axis = 1;
+      const blocked = i => clamp(i, p[i] + d[i]) === p[i];
+      if (blocked(axis)) {
+        if (blocked(1 - axis)) return relative(p);
+        axis = 1 - axis;
+      }
+      const cross = 1 - axis, offset = nearest(cross, p[cross]) - p[cross];
+      if (offset) {
+        // A meio de um canteiro, seguir até à transversal mais próxima. Numa
+        // diagonal bem marcada podemos pedir a seguinte, se houver outra à frente.
+        const further = lines[cross].some(n => (n - p[cross]) * d[cross] > 0);
+        const ahead = Math.abs(offset) > 32 && Math.abs(d[cross]) > amount * .3 && further;
+        p[cross] += ahead ? Math.sign(d[cross]) * amount : Math.sign(offset) * Math.min(amount, Math.abs(offset));
+      } else p[axis] = clamp(axis, p[axis] + Math.sign(d[axis]) * amount);
+      return relative(p);
+    };
+    return { size, paths, point, route, move };
+  })();
   // As outras coisas da ilha (pomar, quinta, lago) ficam na bandeja da horta, pela ordem da ilha: fruta, cereais, proteínas e o resto.
   const FARM = ['maca', 'pera', 'banana', 'abacate', 'laranja', 'pessego', 'pao', 'espiga', 'arroz', 'ovo', 'peixe', 'frango', 'iogurte', 'azeite'];
   return { GROUPS, BY_CAT, group, ART, GARDEN, DIM, file, MAP, HOME, NUVEM, ISLE_MARCOS, MARCO_ART, MARCO_SPOT, PAS, LIFE, LIFE_FROM, SKY_MARCOS, SKY_SPOT, STARS,
     grow, starSpots, rainy, snowy, DECO, DECO_S, DECO_MAX, NAME_MAX, earned, nextEarn, stats, GROUND, WATER, CLEARING, HOUSES, ground, water, walkable, sky, air, SIGN,
     PERCH, SWING, perches, snapTree, isTree, zoneOf, fits, freeSpot, migrate, TINTS, ZONES, PLACES, SIGNS, MONTE, HORTA, FARM,
-    ISLES_ART, ISLANDS, BRIDGES, isleFile, isleBox, WORLD, ROOMS };
+    ISLES_ART, ISLANDS, BRIDGES, DOORS, route, footing, span, stride, isleFile, isleBox, WORLD, ROOMS, FLOORS, floorPoint, GARDEN_WALK };
 })();

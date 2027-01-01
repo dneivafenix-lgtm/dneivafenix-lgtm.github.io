@@ -1,6 +1,7 @@
-(() => {
+(async () => {
   const CFG = window.DiaryConfig, I18N = window.DiaryI18n, F = window.DiaryFoods, R = window.DiaryRecipes;
   const KEY = 'pn-food-diary';
+  const KITCHEN_KEY = 'pn-cozinha';
   const $ = id => document.getElementById(id);
 
   // ---------- state ----------
@@ -9,9 +10,74 @@
     for (const p of prefs) { const c = p.slice(0, 2).toLowerCase(); if (CFG.languages.includes(c)) return c; }
     return CFG.fallbackLanguage;
   };
+  // A v137 podia gravar um diário antigo mesmo depois da recuperação noutro separador.
+  // Antes de ler ou escrever, perguntar ao worker se as outras janelas já fazem a verificação.
+  // Nunca forçar a atualização de uma janela que pode ter trabalho por guardar.
+  const sw = (() => {
+    try { return navigator.serviceWorker; } catch { return null; }
+  })();
+  if (sw && (location.protocol === 'https:' || sw.controller)) {
+    sw.addEventListener('message', e => {
+      if (e.data === 'pn:diary-check' && e.ports[0]) e.ports[0].postMessage('pn:diary-safe');
+    });
+    sw.register('sw.js').catch(() => null);
+    const check = () => new Promise(resolve => {
+      const current = sw.controller;
+      if (!current) return resolve('unknown');
+      const channel = new MessageChannel();
+      const finish = answer => {
+        clearTimeout(timeout); channel.port1.close();
+        sw.removeEventListener('controllerchange', changed);
+        resolve(answer);
+      };
+      const changed = () => finish('updated');
+      const timeout = setTimeout(() => finish('unknown'), 2600);
+      sw.addEventListener('controllerchange', changed);
+      channel.port1.onmessage = e => finish(e.data);
+      try { current.postMessage('pn:diary-windows', [channel.port2]); } catch { finish('unknown'); }
+    });
+    if (sw.controller) {
+      let status = await check();
+      if (status === 'updated') status = await check();
+      if (status !== 'ready') {
+        let lang = detectLang();
+        try { lang = JSON.parse(localStorage.getItem(KEY) || '{}')?.lang || lang; } catch { /* idioma do navegador */ }
+        if (!CFG.languages.includes(lang)) lang = detectLang();
+        const text = I18N[lang];
+        $('brandName').textContent = CFG.brand.name;
+        const box = document.createElement('div'), note = document.createElement('p');
+        box.className = 'card'; box.id = 'other-window'; box.setAttribute('role', 'alert');
+        const title = document.createElement('h2');
+        title.textContent = text.beforeDiary || CFG.brand.name;
+        note.textContent = text.otherWindow || text.localChanged;
+        const buttons = document.createElement('div');
+        buttons.className = 'btnrow';
+        const retry = document.createElement('button');
+        retry.className = 'primary'; retry.textContent = text.copyRetry;
+        retry.onclick = () => location.reload();
+        buttons.append(retry); box.append(title, note, buttons);
+        $('tabs').hidden = $('langQuick').hidden = true; $('view').replaceChildren(box);
+        document.documentElement.lang = lang;
+        if (status === 'busy') return;
+        // Uma cache anterior pode não conhecer a pergunta, por exemplo durante uma atualização sem rede.
+        const closed = document.createElement('button');
+        closed.className = 'ghost'; closed.textContent = text.windowsClosed;
+        if (!text.windowsClosed) return;
+        buttons.append(closed);
+        await new Promise(resolve => { closed.onclick = resolve; });
+        let verified = await check();
+        if (verified === 'updated') verified = await check();
+        if (verified === 'busy') { closed.remove(); return; }
+        box.remove(); $('tabs').hidden = $('langQuick').hidden = false;
+      }
+    }
+  }
+
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
+  const amounts = ['taste', 'little', 'part', 'all'];
   const cleanLog = arr => (Array.isArray(arr) ? arr : []).filter(e => e && F.byId.has(e.food) && DATE.test(e.date)).map(e => ({
     id: String(e.id || Math.random().toString(36).slice(2)), food: e.food, date: e.date,
+    ...(amounts.includes(e.amount) ? { amount: e.amount } : {}),
     like: [1, 0, -1].includes(e.like) ? e.like : null, reaction: !!e.reaction, checked: !!e.checked, note: String(e.note || '').slice(0, 300),
     meal: MEALS.includes(e.meal) ? e.meal : '', recipe: Number.isInteger(e.recipe) && R && R.list[e.recipe] ? e.recipe : null
   }));
@@ -36,7 +102,7 @@
   const METHODS = ['blw', 'spoon', 'both', 'unsure'];
   const GOALS = ['safe', 'allergens', 'meals', 'what', 'browse'];
   const MOODS = ['joy', 'proud', 'tender', 'laugh', 'tired', 'worry'];
-  const cleanJournal = arr => (Array.isArray(arr) ? arr : []).filter(e => e && DATE.test(e.date)).slice(0, 500).map(e => ({
+  const cleanJournal = arr => (Array.isArray(arr) ? arr : []).filter(e => e && DATE.test(e.date)).map(e => ({
     id: String(e.id || 'j' + Math.random().toString(36).slice(2)), date: e.date, title: String(e.title || '').slice(0, 80),
     text: String(e.text || '').slice(0, 4000), audio: !!e.audio, secs: Math.max(0, Math.min(3600, Math.round(+e.secs || 0))),
     mood: MOODS.includes(e.mood) ? e.mood : '', photo: !!e.photo, at: /^\d\d:\d\d$/.test(e.at) ? e.at : '', book: e.book === 'parents' ? 'parents' : 'baby'
@@ -60,8 +126,153 @@
     const seen = Object.fromEntries(Object.entries(o.seen && typeof o.seen === 'object' ? o.seen : {}).filter(([k]) => I && I.DECO[k]).map(([k, v]) => [k, Math.max(0, Math.min(9, Math.round(+v || 0)))]));
     return { map: 2, name: String(o.name || '').replace(/\s+/g, ' ').trim().slice(0, I ? I.NAME_MAX : 24), items, moved, seen, said: Math.max(0, Math.min(99, Math.round(+o.said || 0))) };
   };
-  const cleanBaby = b => ({
-    id: String(b.id || ''), name: String(b.name || '').slice(0, 40), birth: DATE.test(b.birth) ? b.birth : '', log: cleanLog(b.log), plan: cleanPlan(b.plan), notes: cleanNotes(b.notes), journal: cleanJournal(b.journal),
+  // BEGIN sleepCore
+  // A data de cada hora é local. A duração usa os instantes reais, mesmo em noites de mudança da hora.
+  const sleepCore = (() => {
+    const day = 86400000;
+    const two = n => String(n).padStart(2, '0');
+    const invalid = () => ({ error: 'invalid' });
+    const clock = now => typeof now === 'number' || now instanceof Date ? new Date(+now) : new Date(NaN);
+    const wall = (date, time) => {
+      if (typeof date !== 'string' || typeof time !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return invalid();
+      const d = new Date(date + 'T' + time + ':00');
+      // O construtor pode normalizar 31 de abril, 24:00 ou uma hora que não existiu.
+      if (!Number.isFinite(+d) || d.getFullYear() < 1000 ||
+          date !== d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) ||
+          time !== two(d.getHours()) + ':' + two(d.getMinutes())) return invalid();
+      // O relógio atrasou. Se os dois desvios produzirem a mesma hora, não escolher pelo utilizador.
+      const after = new Date(+d + day).getTimezoneOffset(), delta = after - d.getTimezoneOffset();
+      if (delta > 0 && new Date(+d + delta * 60000).getTimezoneOffset() === after) return { error: 'ambiguous' };
+      return +d;
+    };
+    const make = (startDate, startTime, endDate, endTime, now = new Date()) => {
+      const start = wall(startDate, startTime), end = wall(endDate, endTime);
+      if (start.error) return start;
+      if (end.error) return end;
+      const limit = +clock(now);
+      if (!Number.isFinite(limit) || start >= end) return invalid();
+      if (end > limit) return { error: 'future' };
+      if (end - start > day) return { error: 'long' };
+      return { start, end };
+    };
+    const conflict = (rows, entry, ignoreId) => {
+      let result = '';
+      for (const row of rows) {
+        if (ignoreId !== undefined && row.id === ignoreId) continue;
+        if (entry.start === row.start && entry.end === row.end) return 'duplicate';
+        if (entry.start < row.end && entry.end > row.start) result = 'overlap';
+      }
+      return result;
+    };
+    // Só aceitar frases completas. Uma duração solta, uma pergunta ou um desabafo não são intervalos.
+    const hours = 'zero uma duas tres quatro cinco seis sete oito nove dez onze doze treze catorze quinze dezasseis dezassete dezoito dezanove vinte vinte-e-uma vinte-e-duas vinte-e-tres'.split(' ');
+    const readTime = s => {
+      s = s.replace(/^vinte e (uma|duas|tres)\b/, 'vinte-e-$1')
+        .replace(/^[a-z-]+\b/, word => hours.includes(word) ? String(hours.indexOf(word)) : word);
+      const m = /^(\d{1,2})(?:(?: ?h ?|:)(\d{2})|(?: ?h| horas?)?(?: e (meia|\d{1,2})(?: minutos?)?)?)(?: da (manha|tarde|noite|madrugada))?(?: (?:de )?(hoje|ontem))?$/.exec(s);
+      if (!m) return null;
+      let h = +m[1];
+      const min = m[3] === 'meia' ? 30 : +(m[2] || m[3] || 0);
+      if (h > 23 || min > 59) return invalid();
+      if (m[4]) {
+        const period = m[4];
+        if (h > 12 || !h || (period === 'manha' && h === 12) ||
+            (period === 'madrugada' && h > 6) || (period === 'noite' && h < 6)) return invalid();
+        if (period === 'tarde') h = 12 + h % 12;
+        if (period === 'noite') h = (h + 12) % 24;
+      }
+      return { time: two(h) + ':' + two(min), date: m[5] };
+    };
+    const interpret = (text, now, pending) => {
+      if (typeof text !== 'string' || text.length > 160) return null;
+      const line = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').replace(/, /g, ' ').replace(/\b(sono|sesta|soneca): */, '$1 ')
+        .replace(/\bmeia[- ]noite\b/g, '00h').replace(/\bmeio[- ]dia\b/g, '12h');
+      const head = /^(?:(?:afinal|regista(?: que)?|anota(?: que)?|corrige) )?(?:(hoje|ontem) )?(?:(?:o|a) bebe )?(?:dormiu|adormeceu|foi dormir|(?:o )?sono(?: da noite)?|(?:fez )?(?:(?:a|uma) )?(?:sesta|soneca)) (?:(hoje|ontem) )?(.+)$/.exec(line);
+      if (!head && !pending) return null;
+      if (head && head[1] && head[2]) return invalid();
+      const when = head && (head[1] || head[2]);
+      // As abreviaturas servem apenas para corrigir uma proposta de sono ainda aberta.
+      const range = head ? head[3] : line.replace(/^(?:(?:afinal|corrige|correcao|enganei-me) )?(?:(?:foi|era) )?/, '');
+      const times = range.replace(/^entre as? (.+?) e as? /, '$1 ate ').replace(/^(?:das?|de|as?) /, '')
+        .replace(/^(hoje|ontem) as? (.+?) (ate|e acordou) /, '$2 de $1 $3 ')
+        .replace(/ (ate|acordou) (hoje|ontem) as? (.+)$/, ' $1 $3 de $2')
+        .split(/ (?:ate(?: a[so]?)?|a[so]?|(?:e )?acordou(?: as?)?) | ?[-–] ?/);
+      if (times.length !== 2) return null;
+      const a = readTime(times[0]), b = readTime(times[1]);
+      if (!a || !b) return null;
+      if (a.error || b.error || a.time === b.time) return invalid();
+      const local = clock(now);
+      if (!Number.isFinite(+local)) return invalid();
+      // Sem outra indicação, o despertar é hoje. «Ontem dormiu» fixa o início em ontem.
+      const night = a.time > b.time ? 1 : 0;
+      const wake = b.date === 'ontem' ? -1 : b.date === 'hoje' || when === 'hoje' ? 0 :
+        a.date === 'hoje' ? night : a.date === 'ontem' || when === 'ontem' ? -1 + night : 0;
+      const bed = wake - night;
+      if ((when === 'ontem' && bed !== -1) || (when === 'hoje' && wake !== 0) ||
+          (a.date === 'hoje' && bed !== 0) || (a.date === 'ontem' && bed !== -1)) return invalid();
+      // Aritmética de calendário, sem subtrair 24 horas ao instante local.
+      const date = offset => new Date(Date.UTC(local.getFullYear(), local.getMonth(), local.getDate() + offset)).toISOString().slice(0, 10);
+      return make(date(bed), a.time, date(wake), b.time, local);
+    };
+    const parse = (text, now = new Date()) => interpret(text, now, false);
+    const correct = (text, now = new Date()) => interpret(text, now, true);
+    return { make, conflict, parse, correct };
+  })();
+  // END sleepCore
+  // Os horários são instantes, com o desvio de cada ponta para conservar a hora que a família viu.
+  const cleanSleep = (rows = []) => {
+    if (!Array.isArray(rows)) throw Error('sleep');
+    const ids = new Set(), offset = n => Number.isInteger(n) && Math.abs(n) <= 840;
+    const valid = n => Number.isSafeInteger(n) && n % 60000 === 0 && n >= 0 && n < 253402214400000;
+    const result = rows.map(r => {
+      if (!r || typeof r.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(r.id) || ids.has(r.id) ||
+          !valid(r.start) || !valid(r.end) || r.start >= r.end || r.end-r.start > 86400000 ||
+          !offset(r.fromOffset) || !offset(r.toOffset)) throw Error('sleep');
+      ids.add(r.id);
+      return { id:r.id, start:r.start, end:r.end, fromOffset:r.fromOffset, toOffset:r.toOffset };
+    }).sort((a,b) => b.start - a.start);
+    if (result.some((r,i) => i && r.end > result[i-1].start)) throw Error('sleep-overlap');
+    return result;
+  };
+  const sleepGrants = (list,babies) => Array.isArray(list) ? babies.flatMap(({id}) => {
+    const grant = list.find(x => x?.baby === id && x.version === 1 && Number.isSafeInteger(x.at) && x.at > 0);
+    return grant ? [{baby:id, version:1, at:grant.at}] : [];
+  }) : [];
+  // O congelador pertence ao perfil. Apenas quantidades e pratos já descontados
+  // no plano, sem nomes de alimentos livres, validades ou dados de saúde.
+  const cleanFrozen = (input, plan) => {
+    const stock = {}, used = {};
+    if (input?.stock && typeof input.stock === 'object' && !Array.isArray(input.stock))
+      for (const [k, n] of Object.entries(input.stock))
+        if (/^(0|[1-9]\d*)$/.test(k) && R?.list[k] && Number.isInteger(n) && n > 0 && n <= 99) stock[k] = n;
+    for (const [d, ids] of Object.entries(cleanPlan(input?.used))) {
+      const kept = Array.isArray(plan?.[d]) ? ids.filter(id => plan[d].includes(id)) : [];
+      if (kept.length) used[d] = kept;
+    }
+    return Object.keys(stock).length || Object.keys(used).length ? {stock, used} : undefined;
+  };
+  // O local é uma escolha deste perfil, dia e prato. A ausência equivale a comer em casa.
+  // Se uma cópia trouxer escolhas incompatíveis, prevalece o uso explícito da porção.
+  const cleanMealPlaces = (input,plan,frozen) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return;
+    const out = {};
+    for (const [d,ids] of Object.entries(plan)) {
+      const day = input[d];
+      if (!day || typeof day !== 'object' || Array.isArray(day)) continue;
+      for (const id of ids) {
+        const mode = day[id];
+        if (mode === 'box' || (mode === 'nursery' && !frozen?.used[d]?.includes(id))) (out[d] ??= {})[id] = mode;
+      }
+    }
+    return Object.keys(out).length ? out : undefined;
+  };
+  const cleanBaby = (b,plan = cleanPlan(b.plan),frozen = cleanFrozen(b.frozen,plan)) => ({
+    ...(b.mealPlaces ? {mealPlaces:cleanMealPlaces(b.mealPlaces,plan,frozen)} : {}),
+    ...(frozen ? {frozen} : {}),
+    sleep: cleanSleep(b.sleep),
+    id: String(b.id || ''), name: String(b.name || '').slice(0, 40), birth: DATE.test(b.birth) ? b.birth : '', log: cleanLog(b.log), plan, notes: cleanNotes(b.notes), journal: cleanJournal(b.journal),
     jmoods: Object.fromEntries(Object.entries(b.jmoods && typeof b.jmoods === 'object' ? b.jmoods : {}).filter(([d, m]) => /^\d{4}-\d\d-\d\d(\|p)?$/.test(d) && MOODS.includes(m))),
     method: METHODS.includes(b.method) ? b.method : '', premature: !!b.premature, eczema: !!b.eczema, diet: ['veg', 'vegan'].includes(b.diet) ? b.diet : '',
     avoid: (Array.isArray(b.avoid) ? b.avoid : []).filter(a => F.allergens.includes(a)),
@@ -81,10 +292,16 @@
     Object.defineProperty(st, 'log', { get: () => cur().log, set: v => { cur().log = v; }, enumerable: false });
     return st;
   };
-  const clean = raw => {
+  const clean = (raw, local = false) => {
     const s = raw && typeof raw === 'object' ? raw : {};
     // Versões antigas guardavam um só bebé em s.baby e s.log.
     const source = Array.isArray(s.babies) && s.babies.length ? s.babies : [{ name: s.baby?.name, birth: s.baby?.birth, log: s.log }];
+    // Uma versão desconhecida pode usar coordenadas distintas. Validar todos os perfis
+    // antes de converter o primeiro, também na abertura e na recuperação pela conta.
+    for (const b of source) {
+      const map = b?.ilhaDeco?.map;
+      if (map !== undefined && map !== 1 && map !== 2) throw Error('map-version');
+    }
     const seen = new Set();
     const babies = source.slice(0, 6).map((b, i) => {
       const x = cleanBaby(b && typeof b === 'object' ? b : {});
@@ -92,6 +309,7 @@
       seen.add(x.id); return x;
     });
     return withCurrent({
+      mediaSlot: /^[0-9a-f]{32}$/.test(s.mediaSlot) ? s.mediaSlot : '',
       lang: CFG.languages.includes(s.lang) ? s.lang : detectLang(),
       onboarded: !!s.onboarded,
       goals: (Array.isArray(s.goals) ? s.goals : []).filter(g => GOALS.includes(g)), started: typeof s.started === 'boolean' ? s.started : null, hideStart: !!s.hideStart,
@@ -101,16 +319,72 @@
       nuvemVoice: !!s.nuvemVoice,
       favFoods: [...new Set(Array.isArray(s.favFoods) ? s.favFoods : [])].filter(id => F.byId.has(id)),
       favRecipes: [...new Set(Array.isArray(s.favRecipes) ? s.favRecipes : [])].filter(n => Number.isInteger(n) && R && R.list[n]),
+      ...(local && s.sleepGrants ? {sleepGrants:sleepGrants(s.sleepGrants,babies)} : {}),
       babies, current: seen.has(s.current) ? s.current : babies[0].id
     });
   };
-  const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch { return clean(null); } };
+  // O diário em memória só passa a ser a versão de referência depois da escrita.
+  // Se outro separador o tiver substituído, esta página não pode repor a versão antiga.
+  let localRaw, localProblem = '';
+  const load = () => {
+    try {
+      localRaw = localStorage.getItem(KEY);
+      if (localRaw === null) return clean(null);
+      const raw = JSON.parse(localRaw);
+      if (!raw || !(Array.isArray(raw.log) || Array.isArray(raw.babies) && raw.babies.length)) throw new Error('diary');
+      return clean(raw,true);
+    } catch (e) {
+      if (e.message === 'map-version') {
+        localProblem = 'unknownMap';
+        return clean({ lang: JSON.parse(localRaw).lang });
+      }
+      localProblem = localRaw == null ? 'saveFail' : 'localUnreadable'; return clean(null);
+    }
+  };
   let state = load();
-  // Se o dispositivo não deixar guardar (armazenamento cheio ou bloqueado), avisa em vez de falhar em silêncio.
-  let saveWarned = false;
-  const save = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); saveWarned = false; if (save.after) save.after(); if (save.sync) save.sync(); }
-    catch { if (!saveWarned) { saveWarned = true; try { toast(t().saveFail); } catch { /* ainda sem interface */ } } }
+  // Não abrir um diário vazio nem executar a limpeza de anexos ou o envio automático
+  // quando esta versão ainda não sabe interpretar a ilha de um dos bebés.
+  if (localProblem === 'unknownMap') {
+    const text = I18N[state.lang];
+    document.documentElement.lang = state.lang;
+    $('brandName').textContent = CFG.brand.name;
+    $('tabs').hidden = $('langQuick').hidden = true;
+    const box = document.createElement('div'), title = document.createElement('h2'), note = document.createElement('p');
+    box.className = 'card'; box.id = 'unknown-map'; box.setAttribute('role', 'alert');
+    title.textContent = text.beforeDiary; note.textContent = text.unknownMap;
+    const actions = document.createElement('div'), retry = document.createElement('button');
+    actions.className = 'btnrow'; retry.className = 'primary';
+    retry.textContent = text.copyRetry; retry.onclick = () => location.reload();
+    actions.append(retry); box.append(title, note, actions); $('view').replaceChildren(box);
+    return;
+  }
+  const localNotice = () => {
+    const old = $('local-warning');
+    if (!localProblem) { old?.remove(); return; }
+    const note = old || el('aside', { id: 'local-warning', role: 'alert' });
+    note.replaceChildren(el('span', {}, t()[localProblem]));
+    if (localProblem === 'saveFail') note.append(el('button', { class: 'ghost small', onclick: () => save() }, t().copyRetry));
+    if (localProblem === 'localUnreadable') note.append(el('button', { class: 'ghost small',
+      onclick: () => downloadBlob(new Blob([localRaw], { type: 'application/json' }), 'petit-nuvem-original.json') }, t().exportData));
+    if (!old) document.body.append(note);
+  };
+  const save = ({ sync = true, importing = false, verify = false } = {}) => {
+    try {
+      if (localRaw === undefined) localRaw = localStorage.getItem(KEY);
+      if (localStorage.getItem(KEY) !== localRaw) localProblem = 'localChanged';
+      if (localProblem === 'localChanged' || (localProblem === 'localUnreadable' && !importing)) throw new Error('blocked');
+      const next = JSON.stringify(state);
+      localStorage.setItem(KEY, next);
+      if (verify && localStorage.getItem(KEY) !== next) throw Error('unconfirmed');
+      localRaw = next;
+    } catch {
+      if (!localProblem) localProblem = 'saveFail';
+      localNotice();
+      return false;
+    }
+    if (localProblem) { localProblem = ''; localNotice(); }
+    if (sync) save.sync?.();
+    return true;
   };
   // Pede ao browser para não apagar os registos quando precisar de espaço (não mostra nada à pessoa na maioria dos browsers).
   if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {});
@@ -137,13 +411,14 @@
   const fname = food => F.name(food, state.lang);
   const fmtDate = (s, opts) => new Intl.DateTimeFormat(state.lang, opts).format(parse(s));
   const countFor = id => state.log.filter(e => e.food === id).length;
-  const ageMonths = () => {
-    if (!state.baby.birth) return null;
-    const b = parse(state.baby.birth), n = new Date();
+  const monthsSince = birth => {
+    if (!birth) return null;
+    const b = parse(birth), n = new Date();
     let m = (n.getFullYear() - b.getFullYear()) * 12 + n.getMonth() - b.getMonth();
     if (n.getDate() < b.getDate()) m--;
     return m >= 0 ? m : null;
   };
+  const ageMonths = () => monthsSince(state.baby.birth);
 
   // Perfil do bebé: alergias confirmadas e alimentação da família.
   const MEAT = ['chicken', 'turkey', 'beef', 'pork', 'lamb', 'rabbit'];
@@ -158,7 +433,8 @@
   // Os alimentos seguem a ordem de foods.js, alternando categorias; em cada semana entra, no máximo, um grupo de alergénio novo.
   const PLAN = Object.assign({ perWeek: 5, allergensFromWeek: 2, freeWeeks: 2 }, CFG.plan);
   const buildPath = () => {
-    const pool = F.foods.filter(x => !avoided(x) && !dietOut(x));
+    const { allowed } = recipeFits();
+    const pool = F.foods.filter(allowed);
     const main = pool.filter(x => !x.min12), q = {};
     for (const c of F.categories) q[c] = main.filter(x => x.cat === c);
     // Alimentos a puxar para o início da sua categoria (config.js > plan.early).
@@ -182,7 +458,7 @@
     }
     const tried = new Set(state.log.map(e => e.food));
     const cur = weeks.findIndex(w => w.some(x => !tried.has(x.id)));
-    return { weeks, late: pool.filter(x => x.min12), tried, cur, total: pool.length, done: pool.filter(x => tried.has(x.id)).length, excluded: F.foods.length - pool.length };
+    return { weeks, late: pool.filter(x => x.min12), tried, cur, total: pool.length, done: pool.filter(x => tried.has(x.id)).length, excluded: F.foods.filter(f => f.id !== 'tuna').length - pool.length };
   };
 
   // ---------- tiny DOM helper (text is always set via textContent) ----------
@@ -198,8 +474,124 @@
     for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) n.append(kid);
     return n;
   };
+
+  // O registo histórico de um alimento continua disponível. Um registo não é uma indicação para o oferecer.
+  const stageKnown = (months = ageMonths()) => months != null && months >= 6 &&
+    state.started !== false && !state.baby.premature;
+  const ageNotice = (minimum = 6) => {
+    const age = ageMonths();
+    if (stageKnown(age) && age >= minimum) return null;
+    return el('p', { class: 'info ageNotice' }, state.baby.premature ? t().profPrematureNote :
+      stageKnown(age) ? t().safety.future : t().safety.preview);
+  };
+  const tunaNote = () => el('p', { class: 'info tunaNote' }, t().safety.tuna);
+  // As associações do diário representam alimentos registáveis, não todos os ingredientes.
+  // As alternativas e a farinha sem tipo especificado também precisam de aviso.
+  const milkChoice = id => [14, 21, 41].includes(id);
+  const unspecifiedFlour = id => id === 49 || id === 55;
+  // Mantém a precaução nas receitas antigas. As novas já especificam massa sem ovo.
+  const unverifiedPasta = id => id === 26 || id === 33 || id === 44;
+  const uncertainIngredient = (r, excluded) =>
+    (unspecifiedFlour(r.id) && excluded.has('gluten')) ||
+    (unverifiedPasta(r.id) && excluded.has('egg'));
+  const recipeGroups = r => [...new Set([
+    ...r.foods.map(id => F.byId.get(id)?.allergen),
+    milkChoice(r.id) && 'milk', r.id === 44 && 'soy', unspecifiedFlour(r.id) && 'gluten',
+    unverifiedPasta(r.id) && 'egg'
+  ].filter(Boolean))];
+  const recipeWarning = r => {
+    const L = t().safety, groups = healthPaused() ? new Set(state.baby.avoid) : recipeFits().excluded;
+    const relevant = recipeGroups(r).filter(id => groups.has(id));
+    return [
+      relevant.length > 0 && el('p', { class: 'info warnbox' }, L.restriction + ' · ' +
+        relevant.map(id => t().allergenName[id]).join(', ')),
+      unverifiedPasta(r.id) && el('p', { class: 'info ingredientNote' }, L.pastaEgg),
+      unspecifiedFlour(r.id) && el('p', { class: 'info ingredientNote' }, L.flour),
+      milkChoice(r.id) && !groups.has('milk') && !healthPaused() && state.baby.diet !== 'vegan' &&
+        el('p', { class: 'fine ingredientNote' }, L.usual)
+    ];
+  };
+  const incompatible = (r, policy = recipeFits()) => {
+    if (policy.paused) return !!(variants(r).length || milkChoice(r.id) || unspecifiedFlour(r.id) || unverifiedPasta(r.id) ||
+      recipeGroups(r).some(k => state.baby.avoid.includes(k)));
+    if (uncertainIngredient(r, policy.excluded)) return true;
+    if (variants(r).length && !recipeOptions(r, policy).length) return true;
+    return r.foods.some(k => !marketOptional(r,k) && !variants(r).includes(k) && !policy.allowed(F.byId.get(k)));
+  };
+  const canPlan = r => stageKnown() && ageMonths() >= r.min && !healthPaused() && !incompatible(r);
+  const recipePreparation = r => {
+    if (incompatible(r)) return el('p', { class: 'info recipeHold' }, healthPaused() ? t().safety.hold : t().safety.unsafe);
+    const text = recipeText(r);
+    return [
+      el('h3', { class: 'sub' }, t().ingredients), el('ul', { class: 'ing' }, text.ing.map(x => el('li', {}, x))),
+      el('h3', { class: 'sub' }, t().howTo), el('ol', { class: 'steps' }, text.passos.map(x => el('li', {}, x)))
+    ];
+  };
+
+  // Ligações fixas. Os títulos e as notas são locais. Não enviamos o perfil nem a página de origem.
+  const sourceIndex = {
+    fingerLength: ["https://www.nhs.uk/baby/weaning-and-feeding/babys-first-solid-foods/","NHS · Your baby's first solid foods (EN)"],
+    sns: ["https://www.sns24.gov.pt/pt/tema/prevencao-e-cuidados-de-saude/guia-para-pais/","SNS 24 · Guia para pais (PT)"],
+    allergy: ["https://www.sns24.gov.pt/pt/tema/alergias/alergias/","SNS 24 · Alergias (PT)"],
+    fish: ["https://www.dgav.pt/wp-content/uploads/2023/05/Consumo-Pescado.pdf","DGAV · Mercúrio no pescado (PT, PDF)"],
+    earlyYears: ["https://www.aesan.gob.es/dam/jcr%3A0e479e65-2e4c-4532-b19c-b7436dad8a05/ALIMENTACION_PRIMER_CICLO_EI.pdf#page=54","AESAN · Alimentación en el primer ciclo de educación infantil (ES, PDF)"],
+    pastaEgg: ["https://library.sheffieldchildrens.nhs.uk/egg-avoidance/","Sheffield Children’s NHS · Egg avoidance (EN)"],
+    rawBatter: ["https://www.foodsafety.gov/blog/food-safety-tips-holidays","FoodSafety.gov · Food safety tips for the holidays (EN)"],
+    aep: ["https://static.aeped.es/recomendaciones_aep_sobre_alimentacio_n_complementaria_nov2018_v3_final_0d83dbbd5a.pdf","AEP · Alimentación complementaria (ES, PDF)"],
+    dgs: ["https://alimentacaosaudavel.dgs.pt/biblioteca-pnpas/doc/Alimentacao-Saudavel-dos-0-aos-6-anos.-pdf#page=2","DGS · Alimentação dos 0 aos 6 anos · 2019 (PT, PDF)"],
+    ready: ["https://www2.hse.ie/babies-children/weaning-eating/weaning/how-to-start/","HSE · How to start weaning (EN)"],
+    cuts: ["https://www.nhs.uk/best-start-in-life/baby/weaning/safe-weaning/preparing-food-safely/","NHS · Preparing food safely (EN)"],
+    avoid: ["https://www.nhs.uk/baby/weaning-and-feeding/foods-to-avoid-giving-babies-and-young-children/","NHS · Foods to avoid (EN)"],
+    storage: ["https://www.nhs.uk/best-start-in-life/baby/weaning/safe-weaning/storing-and-reheating-food/","NHS · Storing and reheating baby food (EN)"],
+    who: ["https://www.who.int/news-room/fact-sheets/detail/infant-and-young-child-feeding/","WHO · Infant and young child feeding (EN)"],
+    sleep: ["https://www.nhs.uk/baby/caring-for-a-newborn/sudden-infant-death-syndrome-sids/","NHS · Safer sleep and SIDS (EN)"],
+    help: ["https://www.sns24.gov.pt/pt/servico/aconselhamento-psicologico-no-sns-24/","SNS 24 · Apoio psicológico (PT)"],
+    sos: ["https://www.gov.pt/guias/contactos-de-emergencia-em-portugal","gov.pt · Emergência em Portugal (PT)"],
+    allergyES: ["https://www.saludcastillayleon.es/escueladepacientes/es/escuela/dias-mundiales-relacionados-salud/semana-mundial-alergia","Castilla y León · Alergia (ES)"],
+    emergencyEU: ["https://europa.eu/youreurope/citizens/travel/security-and-emergencies/emergency/index_es.htm","Unión Europea · 112 (ES)"],
+  };
+  const guideSources = {
+    ready: ["sns","ready","who"],
+    gagging: ["cuts","sos"],
+    textures: ["dgs","cuts"],
+    avoid: ["fish","avoid"],
+    storage: ["storage"],
+    refusal: ["ready","who"],
+    water: ["dgs","avoid"],
+    routine: ["ready","who"],
+    cutting: ["cuts","dgs"],
+  };
+  const sources = (ids, catalogue = false) => {
+    const L = t().safety;
+    return el('details', { class: 'healthSources' },
+      el('summary', {}, L.references),
+      el('p', { class: 'fine' }, catalogue ? L.intro : L.safety),
+      catalogue && !CFG.content?.reviewedBy && el('p', { class:'fine reviewStatus' }, t().aboutNotReviewed),
+      [...new Set(ids)].map(id => {
+        const [href, title] = sourceIndex[id];
+        if (CFG.localReferences) return el('div', { class: 'sourceAddress' },
+          el('b', {}, title), el('span', { dir: 'ltr' }, href));
+        return el('a', { href, target: '_blank', rel: 'noopener noreferrer', referrerPolicy: 'no-referrer' }, title);
+      }),
+      el('p', { class: 'fine' }, CFG.localReferences ? L.localRef : L.external));
+  };
+  const preparationSources = ids => [
+    ...(ids.some(k => k === 'spinach' || k === 'beetroot') ? ['earlyYears'] : []),
+    ...(ids.includes('pasta') ? ['pastaEgg'] : [])
+  ];
+  const foodSources = food => sources([
+    ...preparationSources([food.id]),
+    ...(food.id === 'tuna' ? ['fish'] : ['dgs', 'cuts']),
+    ...(!foodOnHold(food) && fingerFoods.has(food.id) ? ['fingerLength'] : []),
+    ...(food.id === 'honey' ? ['avoid'] : []), ...(food.allergen ? ['allergy'] : [])
+  ], true);
+  const recipeSources = r => sources([...preparationSources(r.foods), ...(r.id === 49 ? ['rawBatter'] : []), 'storage', 'cuts', ...(recipeGroups(r).length ? ['allergy'] : []), 'dgs', 'aep'], true);
   // Ícones de traço (conteúdo estático, nunca texto do utilizador).
   const ICONS = {
+
+    isleGuide: '<path d="M8 8a4.1 4.1 0 1 1 6 3.5c-1.6.9-2 1.5-2 3"/><circle fill="currentColor" stroke="none" cx="12" cy="19" r="1.45"/>',
+    rest: '<path d="M20.5 14.5A9 9 0 0 1 9.5 3.4a9 9 0 1 0 11 11.1Z"/><path d="m16 3 .8 2.2L19 6l-2.2.8L16 9l-.8-2.2L13 6l2.2-.8Z"/>',
+    compass: '<circle cx="12" cy="12" r="10"/><path d="M17 7l-3 7-7 3 3-7zM10 10l4 4"/>',
     repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
     today: '<path d="M4 10l8-6 8 6v10H4z"/>',
     foods: '<path d="M5 12l4 4 10-10"/>',
@@ -220,22 +612,46 @@
     sound: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>'
   };
   ICONS.share = '<circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.3 10.8l7.4-4.4M8.3 13.2l7.4 4.4"/>';
+  ICONS.cvOut = '<path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/><path d="m4 4 5 5m11-5-5 5m5 11-5-5M4 20l5-5"/>';
+  ICONS.cvIn = '<path d="M9 4v5H4m11-5v5h5m-5 11v-5h5M9 20v-5H4"/><path d="m4 4 5 5m11-5-5 5m5 11-5-5M4 20l5-5"/>';
   const icon = (name, size = 22) => {
     const n = el('span', { class: 'ico', 'aria-hidden': 'true' });
     n.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
     return n;
   };
-  const toast = msg => { const b = $('toast'); b.textContent = msg; b.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => b.classList.remove('show'), 2200); };
+  const toast = msg => { const b = $('toast'); b.textContent = localProblem ? t()[localProblem] : msg; b.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => b.classList.remove('show'), 2200); };
 
   // ---------- sheet (dialog) ----------
   const sheet = $('sheet');
-  // Fechar a folha: desce (220 ms, curva das gavetas do iPhone) e só depois fecha. Se outra folha abrir entretanto, a descida pára.
-  const CALM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  let sheetOut = null;
+  // Ao fechar a folha, respeitar a posição do gesto e cancelar a saída se outra abrir entretanto.
+  // Preferência deste aparelho. Não acompanha o diário, a conta ou as cópias.
+  const REST_KEY = 'pn-descanso';
+  const restStored = () => { try { return localStorage.getItem(REST_KEY) === '1'; } catch { return false; } };
+  const reduceMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let resting = restStored(), CALM = resting || reduceMotion();
+  document.documentElement.toggleAttribute('data-rest', resting);
+  const surfaceEase = 'cubic-bezier(.22,1,.36,1)';
+  let sheetOut = null, sheetDim = null;
   const sheetShown = () => sheet.open && !sheetOut; // a folha a descer já conta como fechada
+  let dismissEntrance = null;
+  // A mesma janela pode mudar de conteúdo sem fechar, por exemplo no resumo do dia.
+  const replaceSheet = (...kids) => {
+    const body = $('sheetBody');
+    body.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
+    const heading = body.querySelector('.sheethead h2');
+    if (heading) {
+      if (!heading.id) heading.id = 'pn-sheet-heading';
+      sheet.setAttribute('aria-labelledby', heading.id);
+    } else sheet.removeAttribute('aria-labelledby');
+  };
   const openSheet = (...kids) => {
-    if (sheetOut) { const a = sheetOut; sheetOut = null; a.cancel(); sheet.style.transition = ''; sheet.style.transform = ''; }
-    $('sheetBody').replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false)); if (!sheet.open) sheet.showModal(); $('sheetBody').scrollTop = 0;
+    dismissEntrance?.();
+    document.querySelectorAll('.nvchar[data-moment]').forEach(n => n.endMotion?.());
+    resetSheetPull();
+    if (sheetOut) { const a = sheetOut; sheetOut = null; a.cancel(); sheetDim?.cancel(); sheetDim = null; sheet.style.transition = ''; sheet.style.transform = ''; }
+    replaceSheet(...kids);
+    if (!sheet.open) sheet.showModal();
+    $('sheetBody').scrollTop = 0;
   };
   // Folhas do «Hoje» (calendário, dia, «Para ti hoje», mais): refazem-se quando o ecrã se redesenha, para não ficarem com dados antigos.
   let todaySheets = null, liveKey = '', liveMark = null, todayAdd = null;
@@ -248,63 +664,756 @@
     const kids = keep && todaySheets && todaySheets[liveKey] ? todaySheets[liveKey]() : null;
     if (!kids) { liveMark = null; closeSheet(); return; }
     const top = $('sheetBody').scrollTop; liveMark = el('span', { hidden: true });
-    $('sheetBody').replaceChildren(liveMark, ...kids.flat(Infinity).filter(k => k != null && k !== false)); $('sheetBody').scrollTop = top;
+    replaceSheet(liveMark, kids);
+    $('sheetBody').scrollTop = top;
   };
   const closeSheet = () => {
     if (!sheet.open || sheetOut) return;
-    if (CALM || !sheet.animate) { sheet.close(); return; }
-    const from = sheet.style.transform || 'translateY(0)';
+    if (CALM || reduceMotion() || !sheet.animate) { sheet.close(); sheet.style.transform = ''; return; }
+    const start = getComputedStyle(sheet);
+    const from = { transform: start.transform, opacity: start.opacity };
+    const to = { transform: sheet.style.transform ? 'translateY(100%)' : 'translateY(8px)', opacity: 0 };
     sheet.style.transition = 'none';
-    const a = sheetOut = sheet.animate([{ transform: from }, { transform: 'translateY(100%)' }], { duration: 220, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' });
-    try { sheet.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', pseudoElement: '::backdrop', fill: 'forwards' }); } catch { /* sem animação do fundo */ }
-    a.finished.then(() => { if (sheetOut !== a) return; sheetOut = null; sheet.close(); sheet.getAnimations({ subtree: true }).forEach(x => x.cancel()); sheet.style.transition = ''; sheet.style.transform = ''; }).catch(() => {});
+    const a = sheetOut = sheet.animate([from, to], { duration: 150, easing: surfaceEase, fill: 'forwards' });
+    if (window.KeyframeEffect && 'pseudoElement' in KeyframeEffect.prototype) {
+      try {
+        sheetDim = sheet.animate([{ opacity: getComputedStyle(sheet, '::backdrop').opacity }, { opacity: 0 }],
+          { duration: 150, easing: 'ease-out', pseudoElement: '::backdrop', fill: 'forwards' });
+      } catch { /* sem animação do fundo */ }
+    }
+    a.finished.then(() => {
+      if (sheetOut !== a) return;
+      sheetOut = null; sheet.close(); sheetDim?.cancel(); sheetDim = null;
+      sheet.getAnimations({ subtree: true }).forEach(x => x.cancel());
+      sheet.style.transition = ''; sheet.style.transform = '';
+    }).catch(() => {});
   };
   sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
   sheet.addEventListener('cancel', e => { e.preventDefault(); closeSheet(); }); // tecla Esc: desce como o ✕
-  // Fechar a folha arrastando para baixo: a partir da pega, ou de qualquer ponto quando o conteúdo está no topo.
-  (() => {
-    const body = $('sheetBody');
-    let y0 = 0, x0 = 0, ok = false, drag = false, dy = 0, vy = 0, lastY = 0, lastT = 0;
-    const reset = () => { sheet.style.transition = ''; sheet.style.transform = ''; };
-    body.addEventListener('touchstart', e => {
-      if (e.touches.length !== 1) { ok = false; return; }
-      const tch = e.touches[0];
-      y0 = lastY = tch.clientY; x0 = tch.clientX; dy = 0; vy = 0; lastT = performance.now(); drag = false;
-      ok = body.scrollTop <= 0 || tch.clientY - body.getBoundingClientRect().top < 36;
-    }, { passive: true });
-    body.addEventListener('touchmove', e => {
-      if (!ok) return;
-      const tch = e.touches[0], mx = tch.clientX - x0;
-      dy = tch.clientY - y0;
-      if (!drag) {
-        if (dy < 0 || Math.abs(mx) > Math.abs(dy)) { ok = false; return; }
-        if (dy < 10) return;
-        drag = true; sheet.style.transition = 'none';
-      }
-      e.preventDefault();
-      const now = performance.now(); if (now > lastT) vy = (tch.clientY - lastY) / (now - lastT); lastY = tch.clientY; lastT = now;
-      sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
-    }, { passive: false });
-    const end = () => {
-      if (!drag) return;
-      drag = false; ok = false;
-      // Fecha se puxou bastante ou se foi um gesto rápido para baixo (velocidade em px/ms no fim do gesto).
-      if (dy > 110 || (dy > 24 && vy > 0.5)) closeSheet();
-      else { sheet.style.transition = 'transform .25s cubic-bezier(.32,.72,0,1)'; sheet.style.transform = ''; setTimeout(reset, 260); }
+  // Só um arrasto iniciado no topo pode baixar o painel. Uma lista a meio da
+  // leitura conserva o gesto até levantar o dedo, mesmo que já tenha chegado ao topo.
+  // Para subir, a lista tem prioridade até ao fim. A pega dá acesso direto à
+  // página mesmo que a mesa seja mais comprida do que o ecrã.
+  const pullPanel = (node, back, surface = node, open) => {
+    const grip = open && el('span', { class: 'pullGrip', 'aria-hidden': 'true' });
+    if (grip) node.append(grip);
+    let drag, motion;
+    const stop = () => {
+      drag?.watch?.abort();
+      drag = null;
+      motion?.cancel(); motion = null;
+      surface.style.translate = '';
     };
-    body.addEventListener('touchend', end);
-    body.addEventListener('touchcancel', end);
-    sheet.addEventListener('close', reset);
-  })();
+    const begin = (e, point) => {
+      if (drag) { stop(); return; }
+      if (!point || motion || (sheet.open && surface !== sheet) || sheetOut ||
+          e.target.closest('input,textarea,select,option,label,audio,video,[contenteditable=true],[role=slider],.insidePad,.insideNext')) return;
+      const limit = node.closest('.casadesk')?.closest('.casa') || node;
+      const lift = node.querySelector(':scope > .liftPanel');
+      let up = lift ? () => lift.click() : open, down = !lift && back;
+      for (let n = e.target; n; n = n.parentElement) {
+        if (n.scrollTop > 1) down = null;
+        if (up && !lift && e.target !== grip && n.scrollTop + n.clientHeight < n.scrollHeight - 1 &&
+            /auto|scroll/.test(getComputedStyle(n).overflowY)) up = null;
+        if (n === limit) break;
+      }
+      if (!up && !down) return;
+      drag = { origin: e.target, lift, up, down, x: point.clientX, y: point.clientY,
+        last: 0, time: performance.now(), speed: 0, active: false };
+    };
+    const move = (e, point) => {
+      const d = drag;
+      if (!d) return;
+      if (!point || !node.isConnected || !node.contains(d.origin) || !e.cancelable) return stop();
+      const dx = Math.abs(point.clientX - d.x), delta = point.clientY - d.y;
+      if (!d.active) {
+        if (Math.max(dx, Math.abs(delta)) < 5) return;
+        d.rising = delta < 0;
+        if (Math.abs(delta) < 1.15 * dx || !(d.rising ? d.up : d.down)) return stop();
+        d.active = true;
+      }
+      const dy = d.rising ? -delta : delta;
+      e.preventDefault();
+      const now = performance.now();
+      if (now > d.time) d.speed = (dy - d.last) / (now - d.time);
+      d.time = now; d.last = dy;
+      d.offset = d.rising ? -Math.min(20, Math.max(0, dy / 4)) : Math.max(0, dy);
+      surface.style.translate = '0 ' + d.offset + 'px';
+    };
+    const end = e => {
+      const d = drag;
+      drag?.watch?.abort();
+      drag = null;
+      if (!d?.active) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      // Não ativar o botão por baixo de um arrasto com rato ou caneta.
+      const block = event => { if (event.detail) { event.preventDefault(); event.stopPropagation(); } };
+      document.addEventListener('click', block, true);
+      setTimeout(() => document.removeEventListener('click', block, true), 0);
+      surface.style.translate = '';
+      const fast = performance.now() - d.time < 100 && d.speed > .55;
+      const threshold = d.rising ? (d.lift ? 24 : 48) : Math.max(56, Math.min(104, surface.offsetHeight * .22));
+      const accept = d.last >= threshold ||
+        (fast && d.last > 38);
+      const valid = () => node.isConnected && node.contains(d.origin) &&
+        (surface === sheet ? sheetShown() : !sheet.open) && !node.closest('[inert]');
+      const finish = () => {
+        if (!accept || !valid()) return;
+        if (d.rising) d.up(); else d.down(d.offset);
+      };
+      if (CALM || !surface.animate || d.rising || (accept && surface === sheet)) return finish();
+      // A gaveta do Hoje e o cartão da Nuvem já têm uma transição própria.
+      if (accept && (surface !== node || node.classList.contains('nvpanel'))) {
+        surface.style.transition = 'none';
+        surface.style.transform = 'translateY(' + d.offset + 'px)';
+        void surface.offsetHeight;
+        surface.style.transition = '';
+        surface.style.transform = '';
+        finish(); return;
+      }
+      const a = motion = surface.animate([{ translate: '0 ' + d.offset + 'px' },
+        { translate: accept ? '0 100%' : '0 0' }], { duration: accept ? 150 : 190, easing: 'cubic-bezier(.32,.72,0,1)' });
+      a.finished.then(() => { if (motion === a) { motion = null; finish(); } }, () => {});
+    };
+    // O Safari mantém a rolagem nativa até sabermos a direção.
+    const single = e => e.touches.length === 1 ? e.touches[0] : null;
+    node.addEventListener('touchstart', e => begin(e, single(e)), { passive: true });
+    node.addEventListener('touchmove', e => move(e, single(e)), { passive: false });
+    node.addEventListener('touchend', e => e.touches.length ? stop() : end(e), { capture: true, passive: false });
+    node.addEventListener('touchcancel', stop);
+    // Seguir o rato na janela sem capturar o botão inicial. Caso contrário,
+    // largar fora de um enfeite depois de arrastar o mapa também o colocaria na ilha.
+    node.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch' || e.button !== 0 || !e.isPrimary) return;
+      begin(e, e);
+      if (!drag) return;
+      const watch = drag.watch = new AbortController();
+      const listen = (type, fn) => window.addEventListener(type, ev => {
+        if (ev.pointerId === e.pointerId) fn(ev);
+      }, { signal: watch.signal });
+      listen('pointermove', ev => move(ev, ev));
+      listen('pointerup', end);
+      listen('pointercancel', stop);
+      window.addEventListener('blur', stop, { signal: watch.signal });
+    });
+    return stop;
+  };
+
+  // As bancas, mesas e bandejas pertencem à sala. Baixá-las deixa a tarefa
+  // montada. Um toque ou um puxão para cima permite continuar com as mesmas escolhas.
+  const foldPanel = (panel, layout, open) => {
+    pullPanel(panel, () => {
+      const active = panel.contains(document.activeElement) ? document.activeElement : null;
+      const lift = el('button', { type: 'button', class: 'liftPanel', onclick: () => {
+        lift.remove(); layout();
+        if (active?.isConnected) active.focus({ preventScroll: true });
+      } }, t().sheetMore);
+      panel.append(lift); layout();
+      lift.focus({ preventScroll: true });
+    }, panel, open);
+  };
+  const resetSheetPull = pullPanel($('sheetBody'), dy => {
+    if (!CALM && sheet.animate) sheet.style.transform = 'translateY(' + dy + 'px)';
+    closeSheet();
+  }, sheet);
+  sheet.addEventListener('close', resetSheetPull);
   const sheetHead = (emoji, title) => el('div', { class: 'sheethead' },
     el('h2', {}, title),
     el('button', { class: 'x', 'aria-label': t().close, onclick: closeSheet }, '✕'));
+
+  // O dia de referência é o do despertar. Guardar os desvios também conserva a data em viagem.
+  const sleepStamp = (r, end = false) => new Date(end ? r.end - r.toOffset * 60000 : r.start - r.fromOffset * 60000).toISOString();
+  const wakeDay = r => sleepStamp(r, true).slice(0,10);
+  const sleepEntry = (range, id = rand(12)) => ({
+    id, start:range.start, end:range.end,
+    fromOffset:new Date(range.start).getTimezoneOffset(), toOffset:new Date(range.end).getTimezoneOffset()
+  });
+  const sleepMinutes = r => (r.end - r.start) / 60000;
+  const sleepLength = n => [n >= 60 && Math.floor(n/60) + ' h', n % 60 && (n%60) + ' min'].filter(Boolean).join(' ');
+  const sleepDate = d => fmtDate(d, {day:'numeric', month:'short', year:'numeric'});
+  const sleepRange = r => [sleepStamp(r),sleepStamp(r,true)].map((s,i,a) =>
+    (i && s.slice(0,10) === a[0].slice(0,10) ? '' : sleepDate(s.slice(0,10)) + ' · ') + s.slice(11,16)).join(' → ');
+  const sleepLabel = () => babyLabel(state.baby, state.babies.indexOf(state.baby));
+  const sleepAllowed = () => state.sleepGrants?.some(g => g.baby === state.current) || false;
+  const sleepTotal = diary => diary.babies.reduce((n,b) => n + (b.sleep?.length || 0), 0);
+  const sleepCurrent = () => {
+    try {
+      return localProblem !== 'localChanged' && localProblem !== 'localUnreadable' &&
+        state.current === state.baby.id && localStorage.getItem(KEY) === localRaw &&
+        (!signedIn() || sessionValid(acc));
+    } catch { return false; }
+  };
+  const sleepScope = () => {
+    const valid = nvScope(), lang = state.lang, id = state.current, at = todayIso();
+    const expires = Date.now() + 300000;
+    return () => valid() && id === state.current && lang === state.lang &&
+      todayIso() === at && Date.now() < expires && sleepCurrent();
+  };
+  // Consentimento e intervalos mudam na mesma escrita. Uma falha nunca deixa uma gravação pendente.
+  const writeSleep = (rows, allow) => {
+    const b = state.baby, previous = b.sleep, grants = state.sleepGrants;
+    const keep = (grants || []).filter(g => g.baby !== b.id);
+    if (allow) keep.push(grants?.find(g => g.baby === b.id) || { baby:b.id, version:1, at:Date.now() });
+    b.sleep = rows;
+    if (keep.length) state.sleepGrants = keep; else delete state.sleepGrants;
+    if (save({sync:false,verify:true})) return true;
+    b.sleep = previous;
+    if (grants) state.sleepGrants = grants; else delete state.sleepGrants;
+    if (localProblem === 'saveFail') $('local-warning')?.querySelector('button')?.remove();
+    return false;
+  };
+  const sleepPermission = () => {
+    if (sleepAllowed()) return {};
+    const consent = el('input', {id:'sleep-consent', type:'checkbox'});
+    return {consent, label:el('label', {class:'check sleepConsent'}, consent, t().sleep.allow)};
+  };
+  const commitSleep = (entry, original, granted) => {
+    const prev = state.baby.sleep;
+    if (!granted && !sleepAllowed()) return {error:t().sleep.authorize};
+    if (original && !prev.includes(original)) return {error:t().localChanged};
+    const reason = entry.start < 0 ? 'invalid' : entry.end > Date.now() ? 'future' : sleepCore.conflict(prev,entry,original?.id);
+    if (reason) return {error:t().sleep[reason]};
+    const next = cleanSleep([entry,...prev.filter(e => e !== original)]);
+    if (!writeSleep(next,true)) return {error:t().saveFail};
+    return {undo:sleepUndo(prev)};
+  };
+  const sleepUndo = previous => {
+    const rows = state.baby.sleep, current = sleepScope();
+    return () => rows === state.baby.sleep && current() && writeSleep(previous,sleepAllowed());
+  };
+  const sleepButton = date => el('button', {class:'sleepOpen', 'aria-label':t().sleep.title,
+    onclick:() => openSleep(date)}, icon('rest',18), t().sleep.short);
+  const sleepProfile = title => el('p', {class:'sleepOwner'}, icon('rest',16),
+    el('bdi', {},sleepLabel()), title && el('span',{},title));
+  const sleepSummary = r => el('div', {class:'sleepSum'}, el('strong',{},sleepLength(sleepMinutes(r))),
+    el('div',{class:'sleepClock'},[sleepStamp(r),sleepStamp(r,true)].map((s,i) =>
+      [i === 1 && el('span',{'aria-hidden':'true'},'→'),
+        el('time',{dateTime:s.slice(0,16)},el('span',{class:'vh'},(i?t().sleep.end:t().sleep.start)+' '),
+          el('b',{},s.slice(11,16)),el('small',{},sleepDate(s.slice(0,10))))])));
+  const sleepBtn = (label, cls, onclick) => el('button',{type:'button',class:cls,onclick},label);
+  const sleepShift = (date, step) => { const d = parse(date); d.setDate(d.getDate()+step); return iso(d); };
+  sheet.addEventListener('close', () => {
+    if (!sheet.open && sheet.querySelector('.sleepBox, .cdbody')) $('sheetBody').replaceChildren();
+  });
+  const sleepSheet = (title, ...content) => {
+    const box = el('section',{class:'sleepBox'},content);
+    openSheet(sheetHead('',title),box);
+    const h = $('sheetBody').querySelector('.sheethead h2');
+    if (h) { h.tabIndex = -1; h.focus({preventScroll:true}); }
+  };
+  const sleepGuard = () => {
+    const valid = sleepScope();
+    return fn => e => {
+      if (!e.currentTarget.isConnected || !sheetShown()) return;
+      if (!valid()) { closeSheet(); toast(t().localChanged); return; }
+      fn(e);
+    };
+  };
+  // Todos os dias partilham a escala. Alargá-la à véspera mantém a noite inteira
+  // numa barra, na linha da data em que o bebé acordou.
+  const sleepHoursView = (days, guard, move) => {
+    const L = t().sleepPattern;
+    const endMinute = r => (r.end / 60000 - r.toOffset) % 1440;
+    const changed = r => r.fromOffset !== r.toOffset;
+    let first = 0, shift = false;
+    for (const d of days) for (const r of d.entries) {
+      if (changed(r)) shift = true;
+      else first = Math.min(first, endMinute(r) - sleepMinutes(r));
+    }
+    const prior = first < -720 ? 24 : first < 0 ? 12 : 0;
+    const span = (prior + 24) * 60, left = n => (n + prior * 60) * 100 / span + '%';
+    const ticks = [], every = prior === 24 ? 12 : 6;
+    for (let h = -prior; h <= 24; h += every) {
+      ticks.push(el('span', {style:'left:' + left(h * 60)}, String(h < 0 ? h + 24 : h).padStart(2,'0')));
+    }
+    // Se o desvio mudou não sabemos quando. Mostrar só o fim, sem inventar
+    // um comprimento na escala local, e indicar os dois desvios no detalhe.
+    const mark = r => {
+      const end = endMinute(r), len = sleepMinutes(r);
+      return changed(r) ? el('span',{class:'sleepHoursDot',style:'left:' + left(end)}) :
+        el('span',{class:'sleepHoursBar',style:'left:' + left(end - len) + ';width:' + len * 100 / span + '%'});
+    };
+    const stamp = (r, end) => {
+      const s = sleepStamp(r,end), z = -(end ? r.toOffset : r.fromOffset);
+      const zone = changed(r) ? ' UTC' + (z < 0 ? '−' : '+') +
+        [Math.floor(Math.abs(z)/60),Math.abs(z)%60].map(n => String(n).padStart(2,'0')).join(':') : '';
+      const day = s.slice(0,10) === wakeDay(r) ? '' : fmtDate(s.slice(0,10),{day:'numeric',month:'short'}) + ' ';
+      return el('time',{dateTime:s.slice(0,16)},el('span',{class:'vh'},(end?t().sleep.end:t().sleep.start)+' '),
+        day, el('b',{},s.slice(11,16)),zone);
+    };
+    const detail = el('div',{class:'sleepHoursDetail',id:'sleep-hours-detail','aria-live':'polite','aria-atomic':'true'});
+    const buttons = days.map((d,i) => el('button',{
+      class:'sleepHoursDay',type:'button','data-wake':d.date,'aria-controls':detail.id,
+      'aria-label':sleepDate(d.date) + ' · ' + (d.count ? sleepLength(d.minutes) : L.emptyDay),
+      onclick:guard(() => {
+        if (!sleepAllowed()) return closeSheet();
+        select(i);
+        detail.scrollIntoView({block:'nearest'});
+      })},
+      el('time',{dateTime:d.date},fmtDate(d.date,{weekday:'short',day:'numeric'})),
+      d.count ? el('span',{class:'sleepHoursTrack','aria-hidden':'true'},d.entries.map(mark)) :
+        el('span',{class:'sleepHoursEmpty','aria-hidden':'true'},'—')));
+    const select = i => {
+      const d = days[i];
+      buttons.forEach((b,k) => b.setAttribute('aria-pressed',String(i===k)));
+      detail.replaceChildren(
+        el('div',{class:'sleepHoursSummary'},el('strong',{},sleepDate(d.date)),
+          el('button',{class:'sleepHoursOpen',type:'button',onclick:guard(() => move(d.date))},L.openDay)),
+        d.count ? el('ul',{},d.entries.slice().reverse().map(r => el('li',{class:'sleepHoursEntry'},
+          el('span',{},stamp(r,false),el('span',{'aria-hidden':'true'},' → '),stamp(r,true)),
+          el('strong',{},sleepLength(sleepMinutes(r)))))) : el('p',{class:'fine'},L.emptyDay));
+    };
+    select(Math.max(0,days.map(d => !!d.count).lastIndexOf(true)));
+    return el('div',{class:'sleepHours',style:'--midnight:' + left(0)},
+      el('p',{class:'fine'},prior ? L.prior : L.sameDay),
+      el('div',{class:'sleepHoursAxis','aria-hidden':'true'},ticks),
+      el('div',{role:'group','aria-label':L.chart},buttons),
+      shift && el('p',{class:'fine'},L.offset), detail);
+  };
+
+  // O diário associa cada período ao dia local em que acabou. A duração
+  // decorre dos instantes reais, mesmo ao atravessar uma mudança de hora.
+  const sleepPatternCard = (date, guard, move) => {
+    if (!sleepAllowed()) return null;
+    const L = t().sleepPattern;
+    const days = Array.from({length:7}, (_, i) => ({
+      date:sleepShift(date,i-6), minutes:0, longest:0, block:null, count:0, entries:[]
+    })).filter(day => day.date >= '1970-01-01');
+    const chosen = new Map(days.map(d => [d.date,d]));
+    const now = Date.now();
+    for (const r of state.baby.sleep) {
+      if (r.end > now) continue;
+      const end = sleepStamp(r,true), day = chosen.get(end.slice(0,10));
+      if (!day) continue;
+      const n = sleepMinutes(r), block = Math.floor(Number(end.slice(11,13))/2)*2;
+      day.entries.push(r);
+      day.minutes += n;
+      day.count++;
+      if (n > day.longest) {
+        day.longest = n; day.block = block;
+      } else if (n === day.longest && block !== day.block) {
+        // Um empate em faixas diferentes não é evidência para nenhuma delas.
+        day.block = null;
+      }
+    }
+    const recorded = days.filter(d => d.count);
+    const count = recorded.length;
+    const total = recorded.reduce((sum,d) => sum+d.minutes,0);
+    const high = Math.max(1,...days.map(d => d.minutes));
+    const bands = new Map();
+    for (const d of recorded) if (d.block !== null) bands.set(d.block,(bands.get(d.block)||0)+1);
+    // Filtros de apresentação, nunca uma previsão. No máximo um voto por dia.
+    const common = [...bands].find(([,n]) => n >= 3 && n > count/2);
+    const clock = h => String(h).padStart(2,'0');
+    const short = d => fmtDate(d,{day:'numeric',month:'short'});
+    const caption = count ? L.days(count, days.length) : L.empty;
+    const detail = el('div',{class:'sleepPatternBody',id:'sleep-pattern-body',hidden:true});
+    const toggle = el('button',{type:'button',class:'sleepPattern','aria-expanded':'false',
+      'aria-controls':detail.id,onclick:guard(() => {
+        if (!sleepAllowed()) return closeSheet();
+        if (detail.hidden && !detail.childElementCount) show();
+        detail.hidden = !detail.hidden;
+        toggle.setAttribute('aria-expanded',String(!detail.hidden));
+      })},
+      el('span',{class:'sleepPatternBars','aria-hidden':'true'},days.map(d =>
+        el('span',{style:'height:'+Math.max(3,Math.round(d.minutes*29/high))+'px',class:d.count?'filled':''}))),
+      el('span',{class:'sleepPatternCaption'},el('strong',{},L.title),el('span',{},caption)),
+      el('span',{class:'sleepPatternMark','aria-hidden':'true'}));
+    const show = () => {
+      const first = days[0].date, label = days.length === 1 ? short(date) : short(first)+' – '+short(date);
+      const chart = el('div',{class:'sleepPatternChart',role:'group','aria-label':L.chart},
+        days.map(d => el('button',{type:'button',class:'sleepPatternDay',
+          'data-day':d.date,'aria-pressed':String(d.date === date),
+          'aria-label':sleepDate(d.date)+' · '+(d.count ? sleepLength(d.minutes) : L.emptyDay),
+          onclick:guard(() => move(d.date))},
+          el('time',{dateTime:d.date},fmtDate(d.date,{weekday:'short',day:'numeric'})),
+          el('span',{class:'sleepPatternTrack','aria-hidden':'true'},d.count > 0 &&
+            el('span',{style:'width:'+Math.max(1,Math.round(d.minutes*100/high))+'%'})),
+          el('b',{},d.count ? sleepLength(d.minutes) : '—'))));
+      const totals = el('div',{class:'sleepPatternTotals'}, chart,el('p',{class:'fine'},L.note));
+      const view = el('div',{class:'sleepPatternView'},totals);
+      let hours;
+      const modes = [L.totals,L.hours].map((title,i) => el('button',{
+        type:'button',class:i ? 'sleepModeHours' : 'sleepModeTotals','aria-pressed':String(!i),
+        onclick:guard(() => {
+          if (!sleepAllowed()) return closeSheet();
+          if (i && !hours) hours = sleepHoursView(days,guard,move);
+          modes.forEach((b,k) => b.setAttribute('aria-pressed',String(k === i)));
+          view.replaceChildren(i ? hours : totals);
+        })
+      },title));
+      detail.replaceChildren(
+        el('div',{class:'sleepPatternPeriod'},el('strong',{},label),
+          count > 0 && el('span',{},L.average+' · ',el('b',{},sleepLength(Math.round(total/count))))),
+        count > 0 && el('p',{class:'sleepPatternObservation'},common ?
+          L.common(common[1],count,clock(common[0])+':00',clock(common[0]+1)+':59') :
+          count < 3 ? L.sparse : L.varied),
+        el('div',{class:'sleepPatternModes',role:'group','aria-label':L.title},modes),view);
+    };
+    return el('section',{class:'sleepPatternCard'},toggle,detail);
+  };
+  const openSleep = (date = todayIso(), notice = '', undo = null, limit = 7) => {
+    if (!sleepCurrent()) { toast(t().localChanged); return; }
+    const L = t().sleep, b = state.baby, guard = sleepGuard(), today = todayIso();
+    const rows = b.sleep.filter(r => wakeDay(r) === date);
+    const other = new Map();
+    for (const r of b.sleep) if (wakeDay(r) !== date) other.set(wakeDay(r),(other.get(wakeDay(r)) || 0)+sleepMinutes(r));
+    const move = d => openSleep(d);
+    const edit = r => {
+      if (r && (new Date(r.start).getTimezoneOffset() !== r.fromOffset || new Date(r.end).getTimezoneOffset() !== r.toOffset)) {
+        toast(L.zone); return;
+      }
+      openSleepForm(date,r);
+    };
+    const nav = (step,title) => el('button',{class:'sleepStep','aria-label':title,disabled:step>0 ? date>=today : date<='1970-01-01',
+      onclick:guard(() => move(sleepShift(date,step)))},el('span',{'aria-hidden':'true'},step<0?'‹':'›'));
+    const remove = r => {
+      const before = b.sleep;
+      if (!window.confirm(r ? L.confirm + '\n' + sleepLabel() + ' · ' + sleepRange(r) : L.clear) || before !== b.sleep) return;
+      if (!writeSleep(r ? before.filter(x => x !== r) : [],r && sleepAllowed())) return toast(t().saveFail);
+      openSleep(date,L.removed,r ? sleepUndo(before) : null);
+    };
+    const pref = familyPref();
+    sleepSheet(L.title,
+      sleepProfile(),
+      notice && el('div',{class:'sleepNotice',role:'status'},notice,
+        undo && sleepBtn(L.undo,'linkish sleepUndo',guard(() => undo() ? openSleep(date,L.undone) : toast(t().saveFail)))),
+      el('div',{class:'sleepHero'},
+        el('div',{class:'sleepNav'},nav(-1,L.earlier),el('label',{class:'sleepDate'},el('span',{},date===today?L.today:sleepDate(date)),
+          el('input',{type:'date','aria-label':L.date,min:'1970-01-01',max:today,value:date,
+            onclick:e => { try { e.currentTarget.showPicker?.(); } catch { /* seletor do sistema */ } }, onchange:guard(e => {
+            const d = e.target.value;
+            if (DATE.test(d) && d <= today && d >= '1970-01-01') move(d);
+          })})),nav(1,L.later)),
+        el('div',{class:'sleepSky','aria-hidden':'true'}),
+        rows.length ? [el('small',{},L.total),el('strong',{},sleepLength(rows.reduce((n,r) => n+sleepMinutes(r),0)))] :
+          el('p',{},L.empty),
+        el('p',{class:'fine'},L.hint)),
+      sleepBtn(L.add,'primary sleepAdd',guard(() => edit())),
+      sleepPatternCard(date,guard,move),
+      rows.map(r => el('article',{class:'sleepRow'},sleepSummary(r),el('div',{class:'sleepTools'},
+        sleepBtn(L.edit,'linkish sleepEdit',guard(() => edit(r))),
+        sleepBtn(L.remove,'linkish sleepRemove',guard(() => remove(r)))))),
+      other.size > 0 && el('section',{class:'sleepHistory'},el('h3',{},L.history),
+        [...other].slice(0,limit).map(([d,n]) => el('button',{class:'sleepDay',onclick:guard(() => move(d))},
+          el('span',{},sleepDate(d)),el('b',{},sleepLength(n)),el('span',{'aria-hidden':'true'},'›'))),
+        other.size > limit && sleepBtn(L.more,'linkish',guard(() => openSleep(date,'',null,limit+14)))),
+      el('button',{class:'sleepMemory',onclick:guard(() => openFamilyMemory(() => openSleep(date)))},
+        icon('heart',18),el('span',{},L.memory),el('small',{},pref ? pref.active ? L.active : L.paused : L.off),el('span',{'aria-hidden':'true'},'›')),
+      sources(['sleep', 'sns']),
+      el('details',{class:'sleepPrivacy'},el('summary',{},L.local),
+        el('p',{class:'fine'},L.stored+' '+L.shared),
+        sleepAllowed() && sleepBtn(L.stop,'ghost sleepStop',guard(() => {
+          if (writeSleep(b.sleep,false)) openSleep(date,L.stopped); else toast(t().saveFail);
+        })),
+        b.sleep.length > 0 && sleepBtn(L.all,'danger sleepClear',guard(() => remove(null)))));
+  };
+  const openSleepForm = (date, original, draft = original) => {
+    const L = t().sleep, guard = sleepGuard(), today = todayIso();
+    const field = (type,id,label,value) => el('input',{type,id:'sleep-'+id,'aria-label':label,value,
+      ...(type === 'date' ? {min:'1970-01-01',max:today} : {step:60}),required:true});
+    const from = draft ? sleepStamp(draft) : sleepShift(date,-1), to = draft ? sleepStamp(draft,true) : date;
+    const d1 = field('date','start-day',L.start+' · '+L.date,from.slice(0,10)), h1 = field('time','start',L.start,from.slice(11,16));
+    const d2 = field('date','end-day',L.end+' · '+L.date,to.slice(0,10)), h2 = field('time','end',L.end,to.slice(11,16));
+    const error = el('p',{class:'sleepError',role:'alert'});
+    const renderTime = () => {
+      const r = sleepCore.make(d1.value,h1.value,d2.value,h2.value);
+      const reason = r.error || sleepCore.conflict(state.baby.sleep,r,original?.id);
+      error.textContent = reason ? L[reason] : '';
+      return !reason && sleepEntry(r,original?.id);
+    };
+    const presets = el('div',{class:'sleepModes'},[L.night,L.nap].map((label,i) =>
+      sleepBtn(label,'sleepMode',() => {
+        d2.value = date; d1.value = i ? date : sleepShift(date,-1);
+        mark(); h1.focus();
+      })));
+    const mark = () => {
+      [...presets.children].forEach((btn,i) => btn.setAttribute('aria-pressed',String(!!d2.value && d1.value === (i ? d2.value : sleepShift(d2.value,-1)))));
+      error.textContent = '';
+    };
+    for (const input of [d1,d2,h1,h2]) input.oninput = mark;
+    mark();
+    const group = (title,d,h) => el('fieldset',{class:'sleepInput'},el('legend',{},title),d,h);
+    const review = guard(() => {
+      const entry = renderTime();
+      if (!entry) return;
+      const valid = sleepGuard(), {consent,label} = sleepPermission();
+      const status = el('p',{role:'alert',class:'sleepError'});
+      const commit = valid(() => {
+        const result = commitSleep(entry,original,consent?.checked);
+        if (result.error) { status.textContent = result.error; if (!consent?.checked) consent?.focus(); return; }
+        openSleep(wakeDay(entry),L.saved,result.undo);
+      });
+      sleepSheet(L.check,sleepProfile(L.title),sleepSummary(entry),label,el('p',{class:'fine'},L.shared),status,
+        el('div',{class:'btnrow'},sleepBtn(L.edit,'ghost sleepCorrect',valid(() => openSleepForm(date,original,entry))),
+          sleepBtn(L.save,'primary sleepSave',commit)));
+    });
+    sleepSheet(L.form,sleepProfile(),presets,group(L.start,d1,h1),group(L.end,d2,h2),error,
+      el('div',{class:'btnrow'},sleepBtn(t().cancel,'ghost',guard(() => openSleep(date))),sleepBtn(L.review,'primary sleepReview',review)));
+  };
+
+  // A vista para passar o cuidado fica neste ecrã, separada do recado e do envio.
+  const careNowText = {
+    pt:{
+      title:'Quem vai cuidar agora?', period:'Últimas 24 horas', local:'Só neste ecrã',
+      info:'Escolhe o que queres mostrar. O resumo desaparece ao fechar. Ficam de fora nomes, notas, reações e conversas.',
+      food:'Refeições', rest:'Sono', pick:'O que queres mostrar?', show:'Ver neste ecrã',
+      confirm:since => 'As refeições não têm hora. Deste dia, escolhe só as que aconteceram depois das ' + since + '.',
+      none:'Sem registos disponíveis neste período.', wake:'Sonos terminados neste período',
+      warning:'Só os registos escolhidos. Confirma à parte as alergias e os cuidados necessários.'
+    },
+    es:{
+      title:'¿Quién se queda ahora con el bebé?', period:'Últimas 24 horas', local:'Solo en esta pantalla',
+      info:'Elige qué mostrar. El resumen desaparece al cerrar. No incluye nombres, notas, reacciones ni conversaciones.',
+      food:'Comidas', rest:'Sueño', pick:'¿Qué quieres mostrar?', show:'Ver en esta pantalla',
+      confirm:since => 'Las comidas no tienen hora. De este día, elige solo las posteriores a las ' + since + '.',
+      none:'No hay registros disponibles en este periodo.', wake:'Periodos de sueño que terminaron en este intervalo',
+      warning:'Solo se muestran los registros elegidos. Confirma aparte las alergias y los cuidados necesarios.'
+    },
+    en:{
+      title:'Who’s looking after the baby now?', period:'Last 24 hours', local:'On this screen only',
+      info:'Choose what to show. The summary disappears when closed. Names, notes, reactions and conversations stay private.',
+      food:'Meals', rest:'Sleep', pick:'What would you like to show?', show:'View on this screen',
+      confirm:since => 'Meals have no timestamp. For this day, select only meals after ' + since + '.',
+      none:'No entries available for this period.', wake:'Sleep sessions ending in this period',
+      warning:'Selected entries only. Check allergies and care needs separately.'
+    },
+    fr:{
+      title:'Qui prend le relais ?', period:'Dernières 24 heures', local:'Sur cet écran uniquement',
+      info:'Choisis ce que tu veux montrer. Le résumé disparaît à la fermeture. Les noms, notes, réactions et conversations restent privés.',
+      food:'Repas', rest:'Sommeil', pick:'Que veux-tu montrer ?', show:'Voir sur cet écran',
+      confirm:since => 'Les repas n’ont pas d’heure précise. Pour ce jour, sélectionne uniquement les repas pris après ' + since + '.',
+      none:'Aucune donnée disponible pour cette période.', wake:'Périodes de sommeil terminées dans cet intervalle',
+      warning:'Seuls les éléments choisis sont affichés. Vérifie séparément les allergies et les soins nécessaires.'
+    }
+  };
+  const careNowButton = (current, back) => {
+    const L = careNowText[state.lang];
+    return el('button', { type:'button', class:'careNowOpen', onclick:() => {
+      if (current()) openCareNow(L, back);
+    } }, icon('heart', 20), el('span', {}, L.title, el('small', {}, L.period + ' · ' + L.local)),
+      el('span', { 'aria-hidden':'true' }, '›'));
+  };
+
+  const openCareNow = (L, back) => {
+    const valid = sleepScope();
+    if (!valid()) { closeSheet(); toast(t().localChanged); return; }
+    const now = new Date(), from = new Date(now.getTime() - 86400000);
+    const first = iso(from), last = iso(now), paused = healthPaused();
+    const clock = d => d.toTimeString().slice(0,5);
+    const dayLabel = d => fmtDate(d, { day:'numeric', month:'short' });
+    const windowText = dayLabel(first) + ' · ' + clock(from) + ' → ' + dayLabel(last) + ' · ' + clock(now);
+    // Leitura apenas do bebé ativo. As refeições guardam a data e o período,
+    // sem hora. O dia que contém o limite inicial requer confirmação por período.
+    const groups = new Map();
+    if (!paused) for (const { date, meal, food } of state.log) {
+      if (date < first || date > last || !F.byId.has(food)) continue;
+      const key = MEALS.includes(meal) ? meal : '', id = date + '/' + key;
+      if (!groups.has(id)) groups.set(id, {date, key, foods:new Set(), include:date !== first});
+      groups.get(id).foods.add(fname(F.byId.get(food)));
+    }
+    const meals = [...groups.values()].sort((a,b) => b.date.localeCompare(a.date) ||
+      MEALS.indexOf(b.key) - MEALS.indexOf(a.key));
+    const label = row => row.key ? t().meals[row.key] : t().mealOther;
+    const boundary = meals.filter(row => row.date === first);
+    const sleeps = !paused && sleepAllowed() ? state.baby.sleep.filter(s => s.end > from && s.end <= now)
+      .sort((a,b) => b.end - a.end) : [];
+    const panel = el('div', { class:'careNow' });
+    const cleanup = () => {
+      clearTimeout(expire);
+      panel.remove();
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('pagehide', dismiss);
+      document.removeEventListener('visibilitychange', hide);
+      sheet.removeEventListener('close', cleanup);
+    };
+    const dismiss = () => { if (panel.isConnected) closeSheet(); cleanup(); };
+    const changed = e => {
+      if (!e.key || [KEY, ME_KEY, ACC_KEY, healthKey(state.current)].includes(e.key) || !valid()) dismiss();
+    };
+    const hide = () => { if (document.hidden) dismiss(); };
+    const expire = setTimeout(dismiss, Math.min(300000,
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now));
+    const action = fn => e => {
+      if (!e.currentTarget.isConnected || !panel.isConnected || !sheetShown()) return;
+      if (!valid() || healthPaused() !== paused || (sleeps.length && !sleepAllowed())) { dismiss(); return; }
+      fn();
+    };
+    const focus = () => {
+      $('sheetBody').scrollTop = 0;
+      const h = $('sheetBody').querySelector('.sheethead h2');
+      h.tabIndex = -1;
+      h.focus({preventScroll:true});
+    };
+    const heading = el('div', { class:'careNowRange' }, el('b', {}, L.period), el('span', {}, windowText));
+    const selected = btn => btn.getAttribute('aria-pressed') === 'true';
+    const choice = (cls, text, disabled, row) => {
+      const btn = el('button', { class:'familyPick ' + cls, type:'button', disabled,
+        'aria-pressed':'false', onclick:action(() => {
+          btn.setAttribute('aria-pressed', String(!selected(btn)));
+          if (row) row.include = selected(btn);
+          update();
+        }) }, text);
+      return btn;
+    };
+    const food = choice('careNowMeals', L.food, !meals.length);
+    const rest = choice('careNowSleep', L.rest, !sleeps.length);
+    const previous = el('div', { class:'careNowPrevious', role:'group', 'aria-label':dayLabel(first) },
+      el('b', {}, dayLabel(first)), el('p', {}, L.confirm(clock(from))),
+      el('div', { class:'familyChoices' }, boundary.map(row => choice('careNowMeal', label(row), false, row))));
+    const show = el('button', { type:'button', class:'primary careNowShow', onclick:action(() => preview()) }, L.show);
+    const picked = () => selected(food) ? meals.filter(row => row.include) : [];
+    const update = () => {
+      previous.hidden = !selected(food) || !boundary.length;
+      show.disabled = !picked().length && !selected(rest);
+    };
+    const modify = () => {
+      const any = meals.length || sleeps.length;
+      panel.replaceChildren(heading, el('p', { class:'careNowHint' }, L.info),
+        ...(any ? [el('b', {}, L.pick), el('div', { class:'familyChoices' }, food, rest), previous, show] :
+          [el('p', { class:'careNowHint' }, L.none)]),
+        el('button', { type:'button', class:'linkish careNowBack', onclick:action(() => { cleanup(); back(); }) }, t().handoff.title));
+      update();
+    };
+    const preview = () => {
+      const rows = picked(), withSleep = selected(rest);
+      if (!rows.length && !withSleep) return;
+      const list = el('div', { class:'careNowPreview' },
+        rows.length > 0 && el('section', {}, el('h3', {}, L.food),
+          el('ul', {}, rows.map(row => el('li', {}, el('b', {}, dayLabel(row.date) + ' · ' + label(row)),
+            el('span', {}, [...row.foods].join(', ')))))),
+        withSleep && el('section', {}, el('h3', {}, L.rest), el('small', {}, L.wake),
+          el('ul', {}, sleeps.map(s => el('li', {}, el('b', {}, sleepRange(s)),
+            el('span', {}, sleepLength(sleepMinutes(s))))))));
+      panel.replaceChildren(heading, list, el('p', { class:'careNowHint' }, L.warning),
+        el('div', { class:'familySend' },
+          el('button', { type:'button', class:'ghost careNowEdit', onclick:action(() => { modify(); focus(); }) }, t().handoff.edit),
+          el('button', { type:'button', class:'primary careNowClose', onclick:dismiss }, t().close)));
+      focus();
+    };
+    modify();
+    openSheet(sheetHead('', L.title), panel);
+    focus();
+    sheet.addEventListener('close', cleanup);
+    window.addEventListener('storage', changed);
+    window.addEventListener('pagehide', dismiss);
+    document.addEventListener('visibilitychange', hide);
+  };
+
+  const familyButton = date => el('button', { class: 'familyOpen', 'aria-label': t().handoff.title,
+    onclick: () => openHandoff(date) }, icon('heart', 17), t().handoff.short);
+
+  // Só dados estruturados do dia e um recado criado aqui. Não ler os textos do diário.
+  const openHandoff = (date = todayIso()) => {
+    const L = t().handoff, lang = state.lang, valid = nvScope(), today = todayIso();
+    const label = m => m ? t().meals[m] : t().mealOther;
+    const dateText = fmtDate(date, { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+    const rows = () => state.log.filter(e => e.date === date && F.byId.has(e.food));
+    const meals = [...MEALS, null].filter(m => rows().some(e => (e.meal || null) === m));
+    const selected = new Set(meals.length ? [meals.filter(Boolean).pop() || null] : []);
+    const root = el('div', { class:'familySummary' });
+    const note = el('textarea', { class:'familyNote', rows:2, maxLength:240, placeholder:L.placeholder,
+      autocomplete:'off', spellcheck:false, oninput:() => update() });
+    const health = el('input', { type:'checkbox', onchange:() => update() });
+    const include = healthAllowed() && meals.length ? el('label', { class:'familyHealth' }, health, L.health) : null;
+    const build = () => {
+      const blocks = [dateText];
+      const details = include && health.checked && healthAllowed();
+      for (const m of meals) {
+        if (!selected.has(m)) continue;
+        const lines = rows().filter(e => (e.meal || null) === m).map(e => {
+          const info = [fname(F.byId.get(e.food)), t().amountLabels[e.amount], likeLabel(e.like)];
+          if (details) info.push(e.reaction ? L.possible : e.checked ? L.clear : L.unknown);
+          return '• ' + info.filter(Boolean).join(' · ');
+        });
+        if (lines.length) blocks.push([label(m), ...lines].join('\n'));
+      }
+      if (blocks.length > 1 && !details) blocks.push(L.omitted);
+      if (note.value.trim()) blocks.push(L.note + '\n' + note.value.trim());
+      return blocks.length > 1 ? blocks.join('\n\n') : '';
+    };
+    const cleanup = () => {
+      note.value = '';
+      root.remove();
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('pagehide', dismiss);
+      sheet.removeEventListener('close', cleanup);
+    };
+    const dismiss = () => { if (root.isConnected) closeSheet(); cleanup(); };
+    const changed = () => { if (!valid() || (health.checked && !healthAllowed())) dismiss(); };
+    const current = () => {
+      if (!root.isConnected || !sheetShown()) return false;
+      if (valid() && lang === state.lang && today === todayIso() && (!health.checked || healthAllowed())) return true;
+      dismiss(); return false;
+    };
+    const review = () => {
+      if (!current()) return;
+      const text = build();
+      if (!text) return;
+      const preview = el('textarea', { class:'familyPreview', readOnly:true, rows:Math.min(11,text.split('\n').length+2),
+        'aria-label':L.title, value:text });
+      const status = el('div', { role:'status', class:'muted' });
+      const check = () => {
+        if (!preview.isConnected || !current()) return false;
+        if (build() === text && preview.value === text) return true;
+        dismiss(); return false;
+      };
+      const select = () => { preview.focus(); preview.select(); preview.setSelectionRange(0,text.length); status.textContent = L.manual; };
+      const copy = el('button', { class:'ghost familyCopy', onclick:async () => {
+        if (!check()) return;
+        if (!navigator.clipboard?.writeText) return select();
+        try { await navigator.clipboard.writeText(text); status.textContent = L.copied; }
+        catch { if (check()) select(); }
+      } }, navigator.clipboard?.writeText ? L.copy : L.select);
+      const share = typeof navigator.share === 'function' && el('button', { class:'primary familyShare', onclick:async () => {
+        if (!check() || share.disabled) return;
+        share.disabled = true;
+        try { await navigator.share({text}); }
+        catch (err) { if (err.name !== 'AbortError') status.textContent = L.failed; }
+        finally { share.disabled = false; }
+      } }, L.share);
+      root.replaceChildren(el('b', {}, L.review), preview, status, el('div', { class:'familySend' }, copy, share),
+        el('button', { class:'linkish familyEdit', onclick:() => { if (current()) edit(); } }, L.edit));
+      $('sheetBody').scrollTop = 0;
+      preview.focus({preventScroll:true});
+    };
+    const next = el('button', { class:'primary familyReview', onclick:review }, L.preview);
+    const update = () => {
+      if (!selected.size) health.checked = false;
+      health.disabled = !selected.size;
+      next.disabled = !selected.size && !note.value.trim();
+    };
+    const edit = () => {
+      const choices = meals.map(m => {
+        const button = el('button', { class:'familyPick', 'aria-pressed':String(selected.has(m)), onclick:() => {
+          if (selected.has(m)) selected.delete(m); else selected.add(m);
+          button.setAttribute('aria-pressed',String(selected.has(m))); update();
+        } }, label(m));
+        return button;
+      });
+      root.replaceChildren(careNowButton(current, () => {
+        openSheet(sheetHead('', L.title), root);
+        root.querySelector('.careNowOpen').focus({preventScroll:true});
+      }), el('div', {class:'familyDate'}, dateText), el('b', {}, meals.length ? L.pick : L.empty),
+        ...(meals.length ? [el('div', {class:'familyChoices'}, choices)] : []),
+        ...(include ? [include] : []), el('label', {}, L.note, note), el('div', {class:'muted'}, L.info), next);
+      update();
+      $('sheetBody').scrollTop = 0;
+    };
+    edit();
+    openSheet(sheetHead('', L.title), root);
+    sheet.addEventListener('close', cleanup);
+    window.addEventListener('storage', changed);
+    window.addEventListener('pagehide', dismiss);
+  };
 
   // Ecrã vazio: a nuvem, pequena, ao lado da mensagem.
   const emptyNote = text => { const n = nuvemArt(); n.dataset.mood = 'care'; return el('div', { class: 'nvempty' }, el('span', { class: 'nvemptyart', 'aria-hidden': 'true' }, n), el('p', { class: 'muted' }, text)); };
   const likeLabel = v => v === 1 ? t().liked : v === 0 ? t().neutral : v === -1 ? t().disliked : '';
 
   const foodInfo = food => [
+    food.id === 'tuna' && tunaNote(),
     food.allergen && el('p', { class: 'info' }, t().infoAllergen(t().allergenName[food.allergen])),
     food.min12 && el('p', { class: 'info' }, t().infoMin12),
     food.choke && el('p', { class: 'info' }, t().infoChoke)
@@ -324,6 +1433,11 @@
   // Refeição sugerida pela hora do dia (só para poupar um toque).
   const mealNow = () => { const h = new Date().getHours(); return h < 11 ? 'breakfast' : h < 15 ? 'lunch' : h < 18 ? 'snack' : 'dinner'; };
   // Registo de um alimento: novo, ou edição de um registo existente (entry).
+  const amountControl = (food, selected, change) => el('select', {
+    class: 'mealAmount', 'aria-label': fname(food) + ' · ' + t().amountOptional,
+    onchange: change && (e => change(e.currentTarget.value || null))
+  }, el('option', { value: '' }, change ? t().amountShort : t().amountOptional),
+  amounts.map(value => el('option', { value, selected: value === selected }, t().amountLabels[value])));
   const openLogForm = (food, date, meal, entry) => {
     let like = entry ? entry.like : null, m = entry ? entry.meal : (meal || mealNow());
     const likes = el('div', { class: 'likes', role: 'group', 'aria-label': t().howWasIt }, [1, 0, -1].map(v =>
@@ -339,6 +1453,7 @@
         if (m) e.currentTarget.setAttribute('aria-pressed', 'true');
       } }, t().meals[v])));
     const reaction = el('input', { type: 'checkbox', checked: !!(entry && entry.reaction) });
+    const amount = amountControl(food, entry?.amount);
     const note = el('textarea', { rows: 2, maxLength: 300, value: entry ? entry.note : '' });
     openSheet(
       sheetHead('', fname(food)),
@@ -346,14 +1461,19 @@
       !entry && foodInfo(food),
       el('h3', { class: 'sub' }, t().mealLabel), meals,
       el('h3', { class: 'sub' }, t().howWasIt), likes,
+      amount,
       el('label', { class: 'check' }, reaction, t().suspectReaction),
       el('label', { class: 'field' }, t().note, note),
       el('div', { class: 'btnrow' },
         el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
         el('button', { class: 'primary', onclick: () => {
-          if (entry) Object.assign(entry, { like, meal: m, reaction: reaction.checked, checked: entry.checked || reaction.checked, note: note.value.trim() });
-          else state.log.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), food: food.id, date, like, reaction: reaction.checked, checked: reaction.checked, note: note.value.trim(), meal: m });
-          save(); closeSheet(); render();
+          if (!sheetShown() || (entry && !state.log.includes(entry))) return;
+          const fields = { like, meal: m, reaction: reaction.checked, checked: !!entry?.checked || reaction.checked, note: note.value.trim() };
+          if (amount.value || entry?.amount) fields.amount = amount.value || undefined;
+          const next = entry ? state.log.map(x => x === entry ? { ...x, ...fields } : x) :
+            state.log.concat({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), food: food.id, date, ...fields });
+          if (!saveMealLog(next)) return;
+          closeSheet(); render();
         } }, t().save)));
   };
 
@@ -361,10 +1481,13 @@
   const SERVE = window.DiaryServe || {};
   const SERVE_STAGES = [6, 9, 12];
   const INFO = window.DiaryFoodInfo || {}, SERVE_PHOTOS = window.DiaryServePhotos || {};
+  const foodOnHold = food => healthPaused() || avoided(food) ||
+    state.log.some(e => e.reaction && (e.food === food.id ||
+      (food.allergen && F.byId.get(e.food)?.allergen === food.allergen)));
   const foodFacts = food => {
     const info = (INFO[state.lang] || {})[food.id];
     return el('div', { class: 'facts' },
-      el('span', { class: 'badge' }, t().fromAge(food.min12 ? 12 : 6)),
+      el('span', { class: 'badge' }, food.id === 'tuna' || foodOnHold(food) ? t().safety.noStage : t().fromAge(food.min12 ? 12 : 6)),
       food.allergen && el('span', { class: 'badge warn' }, t().badgeAllergen(t().allergenName[food.allergen])),
       info ? el('span', { class: 'badge choke-' + info.choke[0] }, t().chokeLevel[info.choke[0]]) : (food.choke && el('span', { class: 'badge warn' }, t().badgeChoke)),
       info && el('p', { class: 'chokeline' }, info.choke[1]));
@@ -378,19 +1501,20 @@
   // Sugestões da loja: só nos idiomas e nos sítios definidos em config.js > shop.
   const SHOP = CFG.shop || {};
   const shopOn = () => !!SHOP.enabled && (SHOP.languages || []).includes(state.lang);
-  const shopUrl = (h, camp) => SHOP.base + h + (SHOP.utm ? `?${SHOP.utm}&utm_campaign=${camp || 'app'}` : '');
-  const shopLink = h => el('a', { class: 'shoplink', href: shopUrl(h), target: '_blank', rel: 'noopener' }, el('span', {}, (SHOP.names || {})[h] || h), el('span', { 'aria-hidden': 'true' }, '›'));
+  const shopImages = new Set(["babete-com-bolsinho", "copinho-de-aprendizagem", "copo-de-treino-com-palhinha", "molde-para-congelar-comida", "pack-de-2-colheres-de-silicone", "potinho-para-snacks", "prato-de-silicone-com-ventosa", "tigela-com-ventosa-mushie"]);
+  const shopUrl = h => SHOP.base + h;
+  const shopLink = h => el('a', { class: 'shoplink', href: shopUrl(h), target: '_blank', rel: 'noopener noreferrer' }, el('span', {}, (SHOP.names || {})[h] || h), el('span', { 'aria-hidden': 'true' }, '›'));
   // Cartão «Para esta fase» no Hoje: 3 artigos da fase do bebé, que rodam de semana para semana. «Agora não» esconde-o 14 dias.
   const phaseKey = () => { const a = ageMonths(); return a === null || a < 7 ? 6 : a < 9 ? 7 : 9; };
   const phaseCard = () => {
-    if (!shopOn() || !SHOP.phases || Date.now() - state.shopHide < 14 * 864e5) return null;
-    const k = phaseKey(), list = (SHOP.phases[k] || []).filter(h => SHOP.images && SHOP.images[h]);
+    if (!stageKnown() || !shopOn() || !SHOP.phases || Date.now() - state.shopHide < 14 * 864e5) return null;
+    const k = phaseKey(), list = (SHOP.phases[k] || []).filter(h => shopImages.has(h));
     if (!list.length) return null;
     const week = Math.floor(Date.now() / (7 * 864e5)), pick = Array.from({ length: Math.min(3, list.length) }, (_, i) => list[(week + i) % list.length]);
     return el('div', { class: 'card phase' },
       el('p', { class: 'eyebrow' }, t().shopTitle), el('h2', {}, t().phaseTitle[k]),
-      el('div', { class: 'ptiles' }, pick.map(h => el('a', { class: 'ptile', href: shopUrl(h, 'fase-' + k), target: '_blank', rel: 'noopener' },
-        el('img', { src: SHOP.imageBase + SHOP.images[h] + '&width=300', alt: '', width: 300, height: 300, loading: 'lazy' }),
+      el('div', { class: 'ptiles' }, pick.map(h => el('a', { class: 'ptile', href: shopUrl(h), target: '_blank', rel: 'noopener noreferrer' },
+        el('img', { src: 'img/loja/' + h + '.webp', alt: '', width: 300, height: 300, loading: 'lazy' }),
         el('span', {}, (SHOP.names || {})[h] || h)))),
       el('div', { class: 'phasefoot' }, el('p', { class: 'fine' }, t().shopSugNote),
         el('button', { class: 'linkish', onclick: () => { state.shopHide = Date.now(); save(); render(); } }, t().notNow)));
@@ -399,25 +1523,22 @@
   const bookUrl = () => {
     const u = new URL(R.book.url);
     if (state.lang !== 'pt') u.pathname = `/${state.lang}${u.pathname}`;
-    return u.href + (SHOP.utm ? `?${SHOP.utm}&utm_campaign=livro-receitas` : '');
+    return u.href;
   };
   const shopBlock = handles => shopOn() && handles && handles.length ? el('div', { class: 'shopbox' },
     el('p', { class: 'eyebrow' }, t().shopTitle), handles.map(shopLink), el('p', { class: 'fine' }, t().shopSugNote)) : null;
   const serveSection = food => {
     const lines = (SERVE[state.lang] || {})[food.id];
-    if (!lines) return null;
-    const age = ageMonths(), now = age === null ? -1 : age >= 12 ? 2 : age >= 9 ? 1 : 0;
-    return [el('h3', { class: 'sub' }, t().serveTitle),
-      el('div', { class: 'serve' }, lines.map((txt, i) => el('div', { class: 'srow' + (i === now ? ' now' : '') },
-        el('span', { class: 'sage' }, t().stage(SERVE_STAGES[i]), i === now && el('b', {}, t().serveNow)),
-        SERVE_PHOTOS[`${food.id}-${SERVE_STAGES[i]}`] && el('img', { class: 'sphoto', src: SERVE_PHOTOS[`${food.id}-${SERVE_STAGES[i]}`], alt: '', loading: 'lazy', width: 640, height: 640 }),
-        el('p', {}, txt)))),
+    if (!lines || food.id === 'tuna') return null;
+    const age = ageMonths(), now = !stageKnown(age) || (food.min12 && age < 12) ? -1 : age >= 12 ? 2 : age >= 9 ? 1 : 0;
+    return [serveGuide(food, lines, now),
       el('p', { class: 'fine', style: 'margin-top:8px' }, t().serveNote),
-      shopOn() && SHOP.serve && SHOP.serve[SERVE_STAGES[Math.max(0, now)]] ? el('p', { class: 'shopline' }, t().shopServe + ' ', shopLink(SHOP.serve[SERVE_STAGES[Math.max(0, now)]])) : null];
+      now >= 0 && shopOn() && SHOP.serve && SHOP.serve[SERVE_STAGES[Math.max(0, now)]] ? el('p', { class: 'shopline' }, t().shopServe + ' ', shopLink(SHOP.serve[SERVE_STAGES[Math.max(0, now)]])) : null];
   };
   const openFoodDetail = food => {
     const hist = state.log.filter(e => e.food === food.id).sort((a, b) => b.date.localeCompare(a.date));
-    const withFood = hasRecipes() ? R.list.filter(r => r.foods.includes(food.id)) : [];
+    const hold = foodOnHold(food);
+    const withFood = hasRecipes() && !hold ? R.list.filter(r => r.foods.includes(food.id)) : [];
     openSheet(
       FOOD_PHOTOS[food.id] && foodArt(food, 'hero'),
       sheetHead('', fname(food)),
@@ -425,11 +1546,15 @@
       avoided(food) && el('p', { class: 'info warnbox' }, t().avoidWarn(t().allergenName[food.allergen])),
       !avoided(food) && dietOut(food) && el('p', { class: 'info' }, t().dietNote),
       foodFacts(food),
+      food.id === 'tuna' ? tunaNote() : !hold && ageNotice(food.min12 ? 12 : 6),
+      hold && (healthPaused() ? healthNotice() : !avoided(food) &&
+        el('p', { class: 'info warnbox' }, t().reactionFlag + '. ' + t().reactionAdvice)),
       el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => openLogForm(food, todayIso()) }, t().logThis), favBtn('favFoods', food.id)),
-      serveSection(food),
+      !hold && serveSection(food),
       food.allergen && [el('p', { class: 'info' }, t().infoAllergen(t().allergenName[food.allergen])), el('p', { class: 'fine', style: 'margin-top:6px' }, t().allergenKeep),
         el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { closeSheet(); tab = 'allergens'; render(); window.scrollTo(0, 0); } }, t().algTitle))],
-      foodExtras(food),
+      !hold && foodExtras(food),
+      foodSources(food),
       hist.length ? [el('h3', { class: 'sub' }, t().history), el('div', { class: 'card' }, hist.map(e => entryRow(e, true)))] : null,
       withFood.length ? [el('h3', { class: 'sub' }, t().recipesWith), el('div', { class: 'rlist' }, withFood.map(recipeRow))] : null);
   };
@@ -439,12 +1564,85 @@
     el('div', { class: 'addopts' }, MEALS.map(m => el('button', { class: 'addopt', onclick: () => openPicker(date, m) }, icon('recipes', 22),
       el('span', {}, el('b', {}, t().meals[m]), el('span', { class: 'muted' }, mealLine(date, m) || t().mealEmpty))))));
   const mealLine = (date, m) => state.log.filter(e => e.date === date && e.meal === m).map(e => fname(F.byId.get(e.food))).join(', ');
-  // Junta alimentos a uma refeição, sem repetir os que já lá estão. Devolve quantos entraram.
-  const addFoods = (date, meal, ids, recipe) => {
+  // O formulário conserva as escolhas. Só a lista confirmada pode aparecer no diário.
+  // Apenas neste navegador, por perfil e fora do diário e das exportações.
+  const healthKey = id => 'pn-health-v1-' + id;
+  const healthAllowed = (id = state.current) => {
+    try {
+      const c = JSON.parse(localStorage.getItem(healthKey(id)));
+      return c?.version === 1 && Number.isFinite(c.at) && c.at > 0;
+    } catch { return false; }
+  };
+  // Sem autorização ativa, os registos anteriores servem para consulta e avisos,
+  // nunca para escolher a próxima sugestão. Um perfil vazio continua a funcionar.
+  const healthPaused = () => !healthAllowed() && (state.baby.avoid.length > 0 ||
+    state.baby.eczema || state.baby.premature || state.log.some(e => e.reaction || e.checked));
+  const healthNotice = () => healthPaused() && el('div', { class: 'card healthPause' },
+    el('p', {}, t().privacyV2.hold), el('button', { class: 'linkish', onclick: openProfile }, t().profOpen));
+  const setHealthChoice = (yes, id = state.current) => {
+    try {
+      if (yes) localStorage.setItem(healthKey(id), JSON.stringify({ version: 1, at: Date.now(), lang: state.lang }));
+      else localStorage.removeItem(healthKey(id));
+      if (healthAllowed(id) === yes) return true;
+    } catch { /* avisar sem prosseguir */ }
+    toast(t().saveFail); return false;
+  };
+  const clearHealthChoices = () => {
+    try {
+      for (const key of Object.keys(localStorage)) if (key.startsWith('pn-health-v1-')) localStorage.removeItem(key);
+    } catch { toast(t().saveFail); }
+  };
+  const askHealth = () => {
+    if (healthAllowed()) return true;
+    const id = state.current;
+    // A confirmação deve partir do adulto, nunca de um «sim» da conversa.
+    const yes = window.confirm(t().privacyV2.health + '\n\n' + t().privacyV2.withdraw);
+    if (!yes || state.current !== id || !setHealthChoice(true, id)) {
+      if (!yes) toast(t().privacyV2.declined);
+      return false;
+    }
+    return true;
+  };
+  const checkMealData = rows => {
+    const old = new Map(state.log.map(e => [e.id, e]));
+    return !rows.some(e => (e.reaction || e.checked) &&
+      (old.get(e.id)?.reaction !== e.reaction || old.get(e.id)?.checked !== e.checked)) || askHealth();
+  };
+  const saveMealLog = next => {
+    if (!checkMealData(next)) return false;
+    const previous = state.log;
+    state.log = next;
+    if (save({ verify: true })) return true;
+    state.log = previous;
+    // O botão genérico voltaria a gravar a lista anterior, sem as escolhas da pessoa.
+    if (localProblem === 'saveFail') $('local-warning')?.querySelector('button')?.remove();
+    if (sheetShown()) {
+      const body = $('sheetBody');
+      const alert = $('meal-write-error') || el('p', { class: 'info', id: 'meal-write-error', role: 'alert' });
+      alert.textContent = localProblem === 'saveFail' ? t().mealSaveFailed : t()[localProblem];
+      const head = body.querySelector('.sheethead');
+      if (head) head.after(alert); else body.prepend(alert);
+      body.scrollTop = 0;
+    }
+    return false;
+  };
+  // Cada alimento entra uma única vez por refeição.
+  const mealEntries = (date, meal, ids, recipe) => {
     const have = new Set(state.log.filter(e => e.date === date && e.meal === meal).map(e => e.food)), stamp = Date.now().toString(36);
     const fresh = [...new Set(ids)].filter(id => !have.has(id));
-    fresh.forEach((id, i) => state.log.push({ id: stamp + i + Math.random().toString(36).slice(2, 6), food: id, date, like: null, reaction: false, checked: false, note: '', meal, recipe: recipe ?? null }));
-    save(); return fresh.length;
+    return fresh.map((id, i) => ({ id: stamp + i + Math.random().toString(36).slice(2, 6), food: id, date, like: null, reaction: false, checked: false, note: '', meal, recipe: recipe ?? null }));
+  };
+  // Preparar receitas e alimentos avulsos antes da única escrita. A primeira receita
+  // mantém a associação aos ingredientes partilhados. Zero é diferente de falha.
+  const addFoods = (date, meal, groups) => {
+    const source = new Map();
+    for (const [ids, recipe] of groups) {
+      for (const id of ids) if (!source.has(id)) source.set(id, recipe ?? null);
+    }
+    const fresh = mealEntries(date, meal, source.keys());
+    for (const row of fresh) row.recipe = source.get(row.food);
+    if (fresh.length && !saveMealLog(state.log.concat(fresh))) return null;
+    return fresh.length;
   };
   let pickMode = 'foods', pickCat = '';
   // Alimentos dados nos últimos 14 dias (até ao dia escolhido), do mais recente para o mais antigo.
@@ -460,12 +1658,16 @@
     const done = new Set(state.log.filter(e => e.date === date && e.recipe !== null).map(e => e.recipe));
     const plan = hasRecipes() ? planFor(date).find(r => r.meals.includes(m) && !done.has(r.id) && r.foods.length) : null;
     const out = [];
-    if (plan) out.push(el('button', { class: 'quick', onclick: () => { const n = addFoods(date, m, plan.foods, plan.id); render(); toast(t().mealAdded(n, t().meals[m])); } },
+    if (plan) out.push(el('button', { class: 'quick', onclick: () => {
+      if (variants(plan).length || optionalLines[plan.id]) return openRecipeLog(plan, date, m);
+      const n = addFoods(date, m, [[plan.foods, plan.id]]);
+      if (n === null) return;
+      render(); toast(t().mealAdded(n, t().meals[m]));
+    } },
       icon('check', 16), el('span', {}, el('b', {}, t().planDone), ' · ', rx(plan).t)));
     if (before.length) out.push(el('button', { class: 'quick', onclick: () => {
-      let n = 0; const byRecipe = new Map();
-      before.forEach(e => { const k = e.recipe === null ? 'x' : e.recipe; byRecipe.set(k, [...(byRecipe.get(k) || []), e.food]); });
-      for (const [k, ids] of byRecipe) n += addFoods(date, m, ids, k === 'x' ? undefined : k);
+      const n = addFoods(date, m, before.map(e => [[e.food], e.recipe]));
+      if (n === null) return;
       render(); toast(t().mealAdded(n, t().meals[m]));
     } }, icon('repeat', 16), el('span', {}, el('b', {}, t().sameYesterday), ' · ', [...new Set(before.map(e => fname(F.byId.get(e.food))))].join(', '))));
     return out.length ? el('div', { class: 'quicks' }, out) : null;
@@ -478,31 +1680,48 @@
     el('span', { class: 'pname' }, fname(x), state.favFoods.includes(x.id) && el('span', { class: 'pfav', 'aria-hidden': 'true' }, icon('heart', 14)), countFor(x.id) ? null : el('span', { class: 'newtag' }, t().newTag)),
     x.allergen && el('span', { class: 'palg' }, el('i', {}), t().allergenShort),
     el('span', { class: 'pbox', 'aria-hidden': 'true' }, icon('check', 16)));
-  const openPicker = (date, meal) => {
+  const openPicker = (date, meal, initialFood = null) => {
     if (!meal) return openMealPick(date);
-    if (!hasRecipes()) pickMode = 'foods';
-    const picked = new Set(), rpicked = new Set(), list = el('div', {});
+    if (initialFood || !hasRecipes()) pickMode = 'foods';
+    const draftScope = initialFood ? sleepScope() : null;
+    const picked = new Set(), rpicked = new Map(), list = el('div', {});
     let q = '', allRecipes = false;
-    const total = () => new Set([...picked, ...[...rpicked].flatMap(n => R.list[n].foods)]).size;
+    const total = () => new Set([...picked, ...[...rpicked.values()].flatMap(x => x.ids())]).size;
     const addBtn = el('button', { class: 'primary', disabled: true, onclick: () => {
-      let n = 0;
-      for (const r of rpicked) n += addFoods(date, meal, R.list[r].foods, r);
-      n += addFoods(date, meal, [...picked]);
+      if (!sheetShown() || addBtn.disabled) return;
+      if (draftScope && !draftScope()) { closeSheet(); toast(t().localChanged); return; }
+      const groups = [...rpicked].map(([id, selection]) => [selection.ids(), id]);
+      const n = addFoods(date, meal, [...groups, [picked]]);
+      if (n === null) return;
       closeSheet(); render(); toast(t().mealAdded(n, t().meals[meal]));
     } }, t().addN(0));
-    const sync = () => { addBtn.disabled = !total(); addBtn.textContent = t().addN(total()); };
+    const sync = () => {
+      const n = total();
+      addBtn.disabled = !n || [...rpicked.values()].some(x => !x.ready());
+      addBtn.textContent = t().addN(n);
+    };
     const fill = () => {
       const ql = q.toLowerCase();
       if (pickMode === 'recipes') {
         // Sem pesquisa, só as receitas próprias desta refeição; a pesquisa e "ver todas" mostram as restantes.
-        const all = eligible().filter(r => r.foods.length), fit = all.filter(r => r.meals.includes(meal));
+        const all = eligible().filter(r => r.foods.length && !incompatible(r)), fit = all.filter(r => r.meals.includes(meal));
         const narrowed = !ql && !allRecipes && fit.length > 0 && fit.length < all.length;
         const items = ql ? all.filter(r => rx(r).t.toLowerCase().includes(ql)) : narrowed ? fit : all;
         list.className = 'rlist'; cats.hidden = true;
-        list.replaceChildren(...(items.length ? items.map(r => el('button', { class: 'recipe rpick', 'aria-pressed': String(rpicked.has(r.id)),
-          onclick: e => { rpicked.has(r.id) ? rpicked.delete(r.id) : rpicked.add(r.id); e.currentTarget.setAttribute('aria-pressed', String(rpicked.has(r.id))); sync(); } },
-          recipeArt(r, 'thumb'), el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, rx(r).t), el('span', { class: 'muted' }, r.foods.map(id => fname(F.byId.get(id))).join(', '))),
-          el('span', { class: 'obtick', 'aria-hidden': 'true' }, icon('check', 16)))) : [el('p', { class: 'muted' }, t().recipesEmpty)]),
+        list.replaceChildren(...(items.length ? items.flatMap(r => [el('button', { class: 'recipe rpick', 'aria-pressed': String(rpicked.has(r.id)),
+          onclick: e => {
+            if (rpicked.has(r.id)) {
+              rpicked.get(r.id).panel?.remove();
+              rpicked.delete(r.id);
+            } else {
+              const selection = recipeLogSelection(r, sync);
+              rpicked.set(r.id, selection);
+              if (selection.panel) e.currentTarget.after(selection.panel);
+            }
+            e.currentTarget.setAttribute('aria-pressed', String(rpicked.has(r.id))); sync();
+          } },
+          recipeArt(r, 'thumb'), el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, rx(r).t), el('span', { class: 'muted' }, recipeFoodLabels(r))),
+          el('span', { class: 'obtick', 'aria-hidden': 'true' }, icon('check', 16))), rpicked.get(r.id)?.panel].filter(Boolean)) : [el('p', { class: 'muted' }, t().recipesEmpty)]),
           ...(narrowed ? [el('button', { class: 'linkish', style: 'align-self:center', onclick: () => { allRecipes = true; fill(); } }, t().recipesShowAll)] : []));
         return;
       }
@@ -534,12 +1753,52 @@
       input.value = q = ''; fill(); cats.hidden = pickMode === 'recipes';
     };
     setMode();
+    if (initialFood && F.byId.get(initialFood.id) === initialFood) {
+      picked.add(initialFood.id);
+      input.value = q = fname(initialFood);
+      fill(); sync();
+    }
     openSheet(sheetHead('', t().meals[meal]), modes, hint, input, cats, list, el('div', { class: 'pickbar' }, addBtn));
   };
-  // Registar uma receita inteira numa refeição de hoje.
-  const openRecipeLog = r => openSheet(sheetHead('', t().mealPick), el('p', { class: 'muted' }, rx(r).t),
-    el('div', { class: 'addopts' }, MEALS.map(m => el('button', { class: 'addopt', onclick: () => { const n = addFoods(todayIso(), m, r.foods, r.id); closeSheet(); render(); toast(t().mealAdded(n, t().meals[m])); } },
-      icon('recipes', 22), el('span', {}, el('b', {}, t().meals[m]), el('span', { class: 'muted' }, mealLine(todayIso(), m) || t().mealEmpty))))));
+  // Registo direto, plano e seleção múltipla partilham a mesma escolha.
+  // O registo histórico de ingredientes obrigatórios mantém-se manual.
+  const recipeLogSelection = (r, sync) => {
+    const alternatives = variants(r), extra = optionalLines[r.id]?.[0];
+    if (!alternatives.length && !extra) return { ids: () => r.foods, ready: () => true };
+    const options = recipeOptions(r), L = t().market;
+    let choice = options.length === 1 ? options[0] : null, includeExtra = false;
+    const ids = () => r.foods.filter(k => (!alternatives.includes(k) || k === choice) && (k !== extra || includeExtra));
+    const panel = el('div', { class: 'recipeLogChoice' });
+    if (alternatives.length) {
+      const chips = el('div', { class: 'chips', role: 'group', 'aria-label': L.choose });
+      for (const k of options) chips.append(el('button', { type: 'button', class: 'chip', 'data-choice': k,
+        'aria-pressed': String(k === choice), onclick: () => {
+          choice = k;
+          for (const b of chips.children) b.setAttribute('aria-pressed', String(b.dataset.choice === k));
+          sync();
+        } }, marketFoodName(k)));
+      panel.append(el('p', { class: 'fine' }, options.length ? L.choose : L.none), chips);
+    }
+    if (extra && recipeFits().fits(extra)) panel.append(el('button', { type: 'button', class: 'chip',
+      'data-optional': extra, 'aria-pressed': 'false', onclick: e => {
+        includeExtra = !includeExtra; e.currentTarget.setAttribute('aria-pressed', String(includeExtra)); sync();
+      } }, marketFoodName(extra), ' · ', L.optional));
+    return { ids, panel: panel.childElementCount ? panel : null, ready: () => !alternatives.length || !!choice };
+  };
+  const openRecipeLog = (r, date = todayIso(), meal) => {
+    const meals = el('div', { class: 'addopts' });
+    const sync = () => { for (const b of meals.children) b.disabled = !selection.ready(); };
+    const selection = recipeLogSelection(r, sync);
+    for (const m of meal ? [meal] : MEALS) meals.append(el('button', { class: 'addopt', onclick: () => {
+      if (!sheetShown() || !selection.ready()) return;
+      const n = addFoods(date, m, [[selection.ids(), r.id]]);
+      if (n === null) return;
+      closeSheet(); render(); toast(t().mealAdded(n, t().meals[m]));
+    } }, icon('recipes', 22), el('span', {}, el('b', {}, t().meals[m]),
+      el('span', { class: 'muted' }, mealLine(date, m) || t().mealEmpty))));
+    sync();
+    openSheet(sheetHead('', meal ? t().logRecipe : t().mealPick), el('p', { class: 'muted' }, rx(r).t), selection.panel, meals);
+  };
 
   // ---------- pieces ----------
   // Imagem do alimento: a foto, se existir; senão um quadrado com a inicial.
@@ -551,8 +1810,8 @@
     return box;
   };
   // Cartão com foto, para o ecrã Alimentos.
-  const foodTile = food => {
-    const n = countFor(food.id);
+  const foodTile = food => tileWithCount(food, countFor(food.id));
+  const tileWithCount = (food, n) => {
     return el('button', { class: 'tile' + (n ? ' tried' : ''), onclick: () => openFoodDetail(food),
       'aria-label': `${fname(food)}${food.allergen ? ', ' + t().allergenBadge : ''}${avoided(food) ? ', ' + t().avoidMark : ''}, ${n ? t().triedTimes(n) : t().notTried}` },
       foodArt(food, 'tileart'),
@@ -576,104 +1835,52 @@
       el('div', { class: 'body' },
         el('div', { class: 'name' }, showDate ? fmtDate(e.date, { day: 'numeric', month: 'short', year: 'numeric' }) : fname(food)),
         e.like !== null && el('div', { class: 'muted' }, likeLabel(e.like)),
+        e.amount && el('div', { class: 'muted' }, t().amountLabels[e.amount]),
         !showDate && e.recipe != null && hasRecipes() && el('div', { class: 'fromrecipe' }, t().fromRecipe(rx(R.list[e.recipe]).t)),
         e.note && el('div', { class: 'note' }, e.note),
         e.reaction && el('span', { class: 'flag' }, t().reactionFlag)),
       !showDate && el('button', { class: 'del', 'aria-label': `${t().edit}: ${fname(food)}`, onclick: () => openLogForm(food, e.date, e.meal, e) }, icon('edit', 20)),
       el('button', { class: 'del', 'aria-label': `${t().remove}: ${fname(food)}`, onclick: () => {
-        state.log = state.log.filter(x => x.id !== e.id); save();
+        if (!saveMealLog(state.log.filter(x => x.id !== e.id))) return;
         if (sheetShown()) openFoodDetail(food);
         render();
       } }, icon('trash', 20)));
   };
 
   // ---------- subscrição ----------
-  // Quem pagou só pode ser confirmado por um servidor. Até existir, entitled fica a false e,
-  // com enforce desligado em config.js, tudo está desbloqueado (modo de teste).
+  // O acesso depende da confirmação da conta da loja, com uma cópia local para uso sem rede.
   const SUB = Object.assign({ enabled: false, enforce: false }, CFG.subscription);
-  let entitled = false;
 
   // ---------- conta (conta de cliente da loja Shopify) ----------
   // Início de sessão OAuth com PKCE, sem segredo. A app guarda os tokens neste dispositivo e lê as encomendas
   // da própria pessoa para saber se comprou o Premium. A verificação é feita no dispositivo: serve para
   // reconhecer quem comprou, não é uma barreira contra quem altere os dados do browser.
-  // ---------- origem da visita (utm) ----------
-  // Guarda utm_source / utm_medium / utm_campaign da visita que trouxe a pessoa (só no telemóvel, «pn-utm»).
-  // Fica a primeira origem; uma origem nova só a substitui passados 30 dias. Quando a pessoa entra com a conta,
-  // a app grava-a na ficha de cliente da loja (metafields petit_app.*), para contar contas por campanha sem pixel.
-  const UTM_KEY = 'pn-utm';
-  const utmClean = v => String(v || '').replace(/[^\w .\-|+:]/g, '').trim().slice(0, 100);
-  let utm = (() => { try { return JSON.parse(localStorage.getItem(UTM_KEY)) || null; } catch { return null; } })();
-  (() => {
-    const q = new URLSearchParams(location.search), s = utmClean(q.get('utm_source'));
-    if (!s) return;
-    if (utm && utm.d && Date.now() - new Date(utm.d).getTime() < 30 * 864e5) return;
-    utm = { s, m: utmClean(q.get('utm_medium')), c: utmClean(q.get('utm_campaign')), d: new Date().toISOString().slice(0, 10) };
-    try { localStorage.setItem(UTM_KEY, JSON.stringify(utm)); } catch { /* sem armazenamento */ }
-  })();
 
-  // ---------- medição dos anúncios (pixel da Meta) ----------
-  // Nada é carregado nem enviado antes de a pessoa aceitar no aviso («pn-consent» = yes/no). Pode mudar nas Definições.
-  // Os dados do diário nunca vão para o pixel: só três acontecimentos (visita, conta criada, Premium aberto).
-  const PIX = Object.assign({ enabled: false, id: '' }, CFG.pixel);
-  const CONSENT_KEY = 'pn-consent';
-  const consent = () => { try { return localStorage.getItem(CONSENT_KEY) || ''; } catch { return ''; } };
-  const pixOn = () => !!PIX.enabled && !!PIX.id && consent() === 'yes';
-  let pixLoaded = false;
-  const pixLoad = () => {
-    if (pixLoaded || !pixOn()) return;
-    pixLoaded = true;
-    /* eslint-disable */
-    !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
-    /* eslint-enable */
-    window.fbq('init', PIX.id);
-    window.fbq('track', 'PageView');
-  };
-  const pixTrack = (ev, data) => { if (!pixOn()) return; pixLoad(); try { window.fbq('track', ev, data || {}); } catch { /* sem pixel */ } };
-  const setConsent = v => {
-    try { localStorage.setItem(CONSENT_KEY, v); } catch { /* sem armazenamento */ }
-    if (v === 'yes') pixLoad();
-    else if (pixLoaded) location.reload(); // retirar o consentimento: recarrega sem o pixel
-  };
-  // Primeiros passos de uso (sem dados pessoais nem do diário): «Lead» quando o perfil do bebé fica criado pela
-  // primeira vez (fim do arranque) e «PrimeiroRegisto» (evento personalizado) com o primeiro alimento ou refeição.
-  // Cada um só uma vez por telemóvel («pn-pix-first»). Quem já usava a app antes desta versão fica marcado sem enviar nada.
-  const FIRST_KEY = 'pn-pix-first';
-  const firsts = (() => { try { return JSON.parse(localStorage.getItem(FIRST_KEY)) || {}; } catch { return {}; } })();
-  const hasLog = () => (state.babies || []).some(b => b && b.log && b.log.length);
-  const firstMark = k => { firsts[k] = 1; try { localStorage.setItem(FIRST_KEY, JSON.stringify(firsts)); } catch { /* sem armazenamento */ } };
-  if (!firsts.lead && state.onboarded) firstMark('lead');
-  if (!firsts.reg && hasLog()) firstMark('reg');
-  const pixCustom = ev => { if (!pixOn()) return; pixLoad(); try { window.fbq('trackCustom', ev); } catch { /* sem pixel */ } };
-  save.after = () => {
-    if (!firsts.lead && state.onboarded) { firstMark('lead'); pixTrack('Lead', { content_name: 'perfil-bebe' }); }
-    if (!firsts.reg && state.onboarded && hasLog()) { firstMark('reg'); pixCustom('PrimeiroRegisto'); }
-  };
-  const consentBar = () => {
-    const old = $('consent');
-    if (!PIX.enabled || !PIX.id || consent()) { if (old) old.remove(); document.body.classList.remove('consent-open'); return; }
-    if (old) return;
-    const bar = el('div', { id: 'consent', class: 'consent', role: 'region', 'aria-label': t().consentTitle },
-      el('p', {}, el('strong', {}, t().consentTitle), ' ', t().consentText, ' ',
-        el('button', { class: 'linkish', onclick: () => openLegal('privacy') }, t().consentMore)),
-      el('div', { class: 'consentbtns' },
-        el('button', { class: 'ghost', onclick: () => { setConsent('no'); consentBar(); } }, t().consentNo),
-        el('button', { class: 'ghost', onclick: () => { setConsent('yes'); consentBar(); } }, t().consentYes)));
-    document.body.append(bar);
-    document.body.classList.add('consent-open');
-  };
-  const consentCard = () => PIX.enabled && PIX.id ? el('div', { class: 'card' }, el('h2', {}, t().consentTitle),
-    el('p', { class: 'muted' }, t().consentText),
-    el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: consent() === 'yes', onchange: e => { setConsent(e.target.checked ? 'yes' : 'no'); toast(e.target.checked ? t().consentOn : t().consentOff); } }), t().consentLabel)) : null;
-
+  // A campanha não acompanha a conta nem as ações da família.
+  // Limpar apenas os marcadores antigos desta app. Preservar o regresso de autenticação.
+  const entryUrl = new URL(location.href);
+  const publicVisit = !entryUrl.hash && [...entryUrl.searchParams.keys()].every(k => k.startsWith('utm_'));
+  const campaignKeys = [...entryUrl.searchParams.keys()].filter(k => k.startsWith('utm_'));
+  if (campaignKeys.length) {
+    campaignKeys.forEach(k => entryUrl.searchParams.delete(k));
+    try { history.replaceState(history.state, '', entryUrl.pathname + entryUrl.search + entryUrl.hash); } catch { /* sem medição */ }
+  }
+  for (const key of ['pn-consent', 'pn-campaign-consent', 'pn-utm', 'pn-pix-first', 'pn-device']) {
+    try { localStorage.removeItem(key); } catch { /* não usamos estes valores */ }
+  }
   const ACC = Object.assign({ enabled: false }, CFG.account);
+  const allowUploads = ACC.diaryUpload === true;
   const ACC_KEY = 'pn-account', OAUTH_KEY = 'pn-oauth';
   let acc = (() => { try { return JSON.parse(localStorage.getItem(ACC_KEY)) || {}; } catch { return {}; } })();
-  const accSave = () => { try { localStorage.setItem(ACC_KEY, JSON.stringify(acc)); } catch { /* sem armazenamento */ } };
+  const accSave = () => { try { if (!allowUploads && acc.sync) acc.sync = false; localStorage.setItem(ACC_KEY, JSON.stringify(acc)); return true; } catch { return false; } };
+  if (!allowUploads && acc.sync) accSave();
   const accOn = () => !!ACC.enabled && !!ACC.clientId && !!window.crypto && !!crypto.subtle;
   const signedIn = () => !!acc.refresh || (!!acc.access && acc.expires > Date.now());
-  const syncEntitled = () => { entitled = !!acc.until && acc.until > Date.now(); };
-  syncEntitled();
+  // Os prazos antigos podiam resultar de uma encomenda pendente.
+  // Rever uma vez na loja antes de os tratar como acesso confirmado.
+  const hasPaidAccess = () => acc.paymentVerified === true && Number.isFinite(acc.until) && acc.until > Date.now();
+  const verifyOldAccess = () => !!acc.until && !acc.paymentVerified;
+  const paymentNotice = () => acc.paymentPending || verifyOldAccess();
   const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const rand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
   // opts.news: a pessoa marcou a caixa das dicas por email. opts.ob: passo das boas-vindas a que voltar.
@@ -686,30 +1893,101 @@
     for (const [k, v] of Object.entries({ client_id: ACC.clientId, response_type: 'code', redirect_uri: ACC.redirect, scope: ACC.scope, state, nonce, code_challenge: challenge, code_challenge_method: 'S256' })) u.searchParams.set(k, v);
     location.href = u.toString();
   };
+  // Limitar também a descoberta e a renovação. Se uma delas ficar presa,
+  // o botão de recuperação tem de ficar disponível para nova tentativa.
+  const accountJson = async (url, options) => {
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      if (!res.ok) {
+        const e = new Error('api');
+        e.status = res.status;
+        if (res.status === 400) e.revoked = (await res.json().catch(() => null))?.error === 'invalid_grant';
+        throw e;
+      }
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  };
   const accToken = async params => {
-    const res = await fetch(ACC.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(Object.assign({ client_id: ACC.clientId }, params)) });
-    if (!res.ok) { const e = new Error('token'); e.status = res.status; throw e; }
-    const j = await res.json();
-    acc.access = j.access_token; acc.expires = Date.now() + (j.expires_in || 3600) * 1000 - 60000;
-    if (j.refresh_token) acc.refresh = j.refresh_token;
-    if (j.id_token) acc.idToken = j.id_token;
-    accSave();
+    const ref = acc;
+    const j = await accountJson(ACC.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(Object.assign({ client_id: ACC.clientId }, params)) });
+    if (ref !== acc || (params.grant_type === 'refresh_token' && !sessionValid(ref))) throw new Error('cancelled');
+    if (!j?.access_token || !Number.isFinite(j.expires_in) || j.expires_in <= 0) throw new Error('token');
+    if (params.grant_type !== 'refresh_token') { forgetWishes(); forgetFamily(); }
+    const next = { access: j.access_token, expires: Date.now() + j.expires_in * 1000 - Math.min(60000, j.expires_in * 100) };
+    if (j.refresh_token) next.refresh = j.refresh_token;
+    if (j.id_token) next.idToken = j.id_token;
+    localStorage.setItem(ACC_KEY, JSON.stringify({ ...ref, ...next }));
+    Object.assign(ref, next);
   };
-  const accForget = () => { acc = {}; accSave(); syncEntitled(); };
-  const accAccess = async () => {
-    if (acc.access && acc.expires > Date.now()) return acc.access;
-    if (!acc.refresh) throw new Error('signed-out');
-    try { await accToken({ grant_type: 'refresh_token', refresh_token: acc.refresh }); }
-    catch (e) { if (e.status === 400 || e.status === 401) accForget(); throw e; } // sessão revogada ou expirada
-    return acc.access;
+  const accForget = () => {
+    stopWrites(); endTestSession(); forgetPurchase(); retryPremium = false;
+    acc = {};
+    if (!accSave()) try { localStorage.removeItem(ACC_KEY); } catch { toast(t().saveFail); }
   };
-  const accGraphql = async (query, variables) => {
-    if (!acc.api) { acc.api = ACC.graphql || (await (await fetch(ACC.shop + '/.well-known/customer-account-api')).json()).graphql_api; accSave(); }
-    const res = await fetch(acc.api, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: await accAccess() }, body: JSON.stringify(variables ? { query, variables } : { query }) });
-    if (!res.ok) { const e = new Error('api'); e.status = res.status; throw e; }
-    const j = await res.json();
-    if (j.errors || !j.data) throw new Error('graphql');
-    return j.data;
+  const expiredSession = ref => {
+    if (!sessionValid(ref)) return;
+    accForget();
+    if (sheet.querySelector('.recoverPurchase')) closeSheet();
+    render(); toast(t().accFail);
+  };
+  // As encomendas e a cópia do diário podem pedir uma renovação ao mesmo tempo.
+  // Usar uma única rotação por sessão e ignorar erros de uma conta que já saiu.
+  let renewal = null;
+  const accAccess = async rejected => {
+    const ref = acc;
+    if (renewal?.ref === ref) return renewal.task;
+    if (ref.access && ref.access !== rejected && ref.expires > Date.now()) return ref.access;
+    if (!ref.refresh) {
+      if (rejected) expiredSession(ref);
+      throw new Error('signed-out');
+    }
+    const task = accToken({ grant_type: 'refresh_token', refresh_token: ref.refresh })
+      .then(() => ref.access)
+      .catch(e => { if (e.revoked || e.status === 401) expiredSession(ref); throw e; })
+      .finally(() => { if (renewal?.task === task) renewal = null; });
+    renewal = { ref, task };
+    return task;
+  };
+  // Um pedido iniciado numa sessão não pode usar as credenciais de outra.
+  const sessionValid = ref => {
+    if (ref !== acc || !signedIn()) return false;
+    try {
+      const current = JSON.parse(localStorage.getItem(ACC_KEY) || '{}');
+      return current.refresh === ref.refresh && current.access === ref.access;
+    } catch { return false; }
+  };
+  const accGraphql = async (query, variables, stillValid = () => true) => {
+    const ref = acc;
+    const valid = () => sessionValid(ref) && stillValid();
+    if (!valid()) throw new Error('cancelled');
+    if (!ref.api) {
+      const url = ACC.graphql || (await accountJson(ACC.shop + '/.well-known/customer-account-api')).graphql_api;
+      if (!valid()) throw new Error('cancelled');
+      if (!url) throw new Error('api');
+      ref.api = url; accSave();
+    }
+    const send = async token => {
+      if (!valid()) throw new Error('cancelled');
+      const j = await accountJson(ref.api, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: token },
+        body: JSON.stringify(variables ? { query, variables } : { query }) });
+      if (!valid()) throw new Error('cancelled');
+      if (j.errors || !j.data) throw new Error('graphql');
+      return j.data;
+    };
+    const token = await accAccess();
+    try { return await send(token); }
+    catch (e) {
+      // Repetir apenas a leitura do Premium, uma vez. Nunca repetir uma escrita.
+      if (e.status !== 401 || !valid() || !/^query Premium(Orders|Lines)\b/.test(query)) throw e;
+      const next = await accAccess(token);
+      try { return await send(next); }
+      catch (again) {
+        if (again.status === 401 && valid() && ref.access === next) expiredSession(ref);
+        throw again;
+      }
+    }
   };
   // Dicas e novidades por email: o consentimento fica gravado na conta de cliente da loja.
   // Precisa da permissão de escrita de clientes na Customer Account API; sem ela, o pedido fica pendente e é repetido.
@@ -720,132 +1998,704 @@
     if (errs.length) throw new Error('news');
     acc.news = on; acc.newsWanted = false; accSave();
   };
-  // Lê as encomendas e calcula até quando o Premium está ativo: a compra mais recente do artigo, mais os dias de config.
-  const accRefresh = async () => {
-    const PS = [].concat(ACC.premium || []), q = fields => `query { customer { emailAddress { emailAddress ${fields ? 'marketingState' : ''} } orders(first: 50, reverse: true) { nodes { processedAt ${fields} lineItems(first: 50) { nodes { title ${fields ? 'productId' : ''} } } } } } }`;
-    let data;
-    try { data = await accGraphql(q('financialStatus cancelledAt')); }
-    catch (e) { if (e.message !== 'graphql') throw e; data = await accGraphql(q('')); } // campos que a versão da API não conheça
-    const c = data.customer || {};
-    let until = 0;
-    for (const o of (c.orders && c.orders.nodes) || []) {
-      if (o.cancelledAt || ['REFUNDED', 'VOIDED'].includes(o.financialStatus)) continue;
-      // Artigo Premium comprado nesta encomenda (o de mais dias, se houver vários).
-      const days = Math.max(0, ...((o.lineItems && o.lineItems.nodes) || []).map(l => {
-        const P = PS.find(P => l.productId ? l.productId === P.productId : !!P.title && l.title === P.title);
-        return P ? P.days || 365 : 0;
-      }));
-      if (days) until = Math.max(until, new Date(o.processedAt).getTime() + days * 864e5);
+  // Só um pagamento confirmado prolonga o prazo. Ler até à última página relevante
+  // antes de trocar a cópia local. Nunca repetir a consulta sem o estado financeiro.
+  const orderLines = `pageInfo { hasNextPage endCursor }
+    nodes { productId quantity refundableQuantity }`;
+  const orderFields = 'id processedAt financialStatus cancelledAt';
+  const premiumOrders = `query PremiumOrders($after: String) {
+    customer {
+      id
+      emailAddress { emailAddress marketingState }
+      orders(first: 12, after: $after, sortKey: PROCESSED_AT, reverse: true) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ${orderFields} lineItems(first: 25) { ${orderLines} } }
+      }
     }
-    acc.email = (c.emailAddress && c.emailAddress.emailAddress) || acc.email || '';
-    acc.until = until; acc.checked = Date.now();
-    if (c.emailAddress && c.emailAddress.marketingState) acc.news = c.emailAddress.marketingState === 'SUBSCRIBED';
-    accSave(); syncEntitled();
-    if (acc.newsWanted && !acc.news) await accNews(true).catch(() => { /* fica pendente */ });
+  }`;
+  const premiumLines = `query PremiumLines($id: ID!, $after: String!) {
+    customer { id }
+    order(id: $id) { ${orderFields} lineItems(first: 50, after: $after) { ${orderLines} } }
+  }`;
+  const nextCursor = (page, seen) => {
+    const info = page?.pageInfo;
+    if (!Array.isArray(page?.nodes) || typeof info?.hasNextPage !== 'boolean') throw Error('incomplete');
+    if (!info.hasNextPage) return null;
+    const end = info.endCursor;
+    if (!page.nodes.length || typeof end !== 'string' || !end || seen.has(end) || seen.size >= 100) throw Error('incomplete');
+    seen.add(end);
+    return end;
   };
-  // Grava na ficha de cliente da loja a origem da visita guardada no telemóvel (só se a ficha ainda não tiver origem).
-  // Precisa dos metafields petit_app.utm_* com acesso de escrita para contas de cliente (criados no admin a 8/12).
-  const accUtm = async () => {
-    if (!utm || !utm.s || acc.utmSent) return;
-    const d = await accGraphql('query { customer { id metafield(namespace: "petit_app", key: "utm_source") { value } } }');
-    const c = d.customer || {};
-    if (!c.id) return;
-    if (!(c.metafield && c.metafield.value)) {
-      const f = (key, type, value) => value ? `{ ownerId: ${JSON.stringify(c.id)}, namespace: "petit_app", key: "${key}", type: "${type}", value: ${JSON.stringify(value)} }` : '';
-      const list = [f('utm_source', 'single_line_text_field', utm.s), f('utm_medium', 'single_line_text_field', utm.m), f('utm_campaign', 'single_line_text_field', utm.c), f('utm_date', 'date', utm.d)].filter(Boolean).join(', ');
-      const r = await accGraphql(`mutation { metafieldsSet(metafields: [${list}]) { userErrors { code message } } }`);
-      if (((r.metafieldsSet || {}).userErrors || []).length) throw new Error('utm');
-    }
-    acc.utmSent = true; accSave();
+  const readPremium = async ref => {
+    const plans = [].concat(ACC.premium || []).filter(p => p.productId && Number.isInteger(p.days) && p.days > 0);
+    if (!plans.length) throw Error('plans');
+    const seen = new Set(), now = Date.now(), longest = Math.max(...plans.map(p => p.days)) * 864e5;
+    let after = null, email, until = 0, pending = false, uncertain = false, revoked = false, keep = false;
+    let cid = ref.cid;
+    const sameAccount = () => ref === acc && (!ref.cid || !cid || ref.cid === cid);
+    const identify = customer => {
+      if (!customer?.id || (cid && cid !== customer.id) || (ref.cid && ref.cid !== customer.id)) throw Error('changed');
+      cid = customer.id;
+    };
+    do {
+      const { customer } = await accGraphql(premiumOrders, { after }, sameAccount);
+      identify(customer);
+      const orders = customer?.orders;
+      after = nextCursor(orders, seen);
+      email = customer.emailAddress;
+      for (const o of orders.nodes) {
+        const start = typeof o?.processedAt === 'string' ? Date.parse(o.processedAt) : NaN;
+        // A API ordena as encomendas por data de processamento, da mais recente para a mais antiga.
+        if (start + longest <= now) continue;
+        const cursors = new Set();
+        let lines = o?.lineItems, more;
+        do {
+          more = nextCursor(lines, cursors);
+          for (const line of lines.nodes) {
+            const plan = plans.find(p => p.productId === line?.productId);
+            if (!plan) continue;
+            const end = start + plan.days * 864e5;
+            if (end <= now) continue;
+            const status = o.financialStatus;
+            if (o.cancelledAt || ['REFUNDED', 'VOIDED', 'EXPIRED'].includes(status) || line.refundableQuantity === 0) {
+              if (end === acc.until) revoked = true;
+              continue;
+            }
+            if (['PENDING', 'AUTHORIZED', 'PARTIALLY_PAID'].includes(status)) {
+              pending = true;
+              if (end === acc.until) revoked = true;
+              continue;
+            }
+            // Um reembolso parcial pode dizer respeito a outro artigo. Não criar um
+            // direito novo com esse estado, nem transformar uma dúvida numa revogação.
+            if (status !== 'PAID' || o.cancelledAt !== null || !Number.isFinite(start) || start > now ||
+                !Number.isInteger(line.quantity) || !Number.isInteger(line.refundableQuantity) ||
+                line.refundableQuantity < 1 || line.refundableQuantity > line.quantity) {
+              // Uma dúvida sobre outra duração ou outro período não é prova do prazo anterior.
+              if (end === ref.until) keep = true;
+              uncertain = true;
+              continue;
+            }
+            until = Math.max(until, end);
+          }
+          if (more) {
+            if (!o.id) throw Error('incomplete');
+            const { customer: owner, order } = await accGraphql(premiumLines, { id: o.id, after: more }, sameAccount);
+            identify(owner);
+            if (!order || order.id !== o.id || order.financialStatus !== o.financialStatus ||
+                order.cancelledAt !== o.cancelledAt || order.processedAt !== o.processedAt) throw Error('changed');
+            lines = order.lineItems;
+          }
+        } while (more);
+      }
+    } while (after);
+    if (keep && !revoked && hasPaidAccess()) until = Math.max(until, ref.until);
+    return { cid, email, until, pending: pending || uncertain };
+  };
+  let premiumRequest = null, retryPremium = false;
+  const premiumDue = () => verifyOldAccess() || acc.paymentPending || retryPremium || !acc.checked || Date.now() - acc.checked > 12 * 36e5;
+  const accRefresh = () => {
+    const ref = acc;
+    if (premiumRequest?.ref === ref) return premiumRequest.task;
+    const checked = ref.checked || 0;
+    const task = readPremium(ref).then(async ({ cid, email, until, pending }) => {
+      if (!sessionValid(ref) || (ref.cid && cid !== ref.cid)) throw Error('cancelled');
+      // Outra janela pode já ter verificado um reembolso enquanto esta lia as páginas.
+      const current = JSON.parse(localStorage.getItem(ACC_KEY) || '{}');
+      if ((current.checked || 0) !== checked || (current.cid && current.cid !== cid)) throw Error('changed');
+      const next = { cid, email: email?.emailAddress || ref.email || '', until, paymentVerified: true,
+        paymentPending: pending, checked: Math.max(Date.now(), checked + 1) };
+      if (email?.marketingState) next.news = email.marketingState === 'SUBSCRIBED';
+      localStorage.setItem(ACC_KEY, JSON.stringify({ ...ref, ...next }));
+      Object.assign(ref, next);
+      retryPremium = false;
+      if (acc.newsWanted && !acc.news) await accNews(true).catch(() => { /* fica pendente */ });
+    }).catch(e => {
+      if (sessionValid(ref)) retryPremium = true;
+      throw e;
+    }).finally(() => { if (premiumRequest?.task === task) premiumRequest = null; });
+    premiumRequest = { ref, task };
+    return task;
   };
   // ---------- diário guardado na conta ----------
   // Cópia do diário na ficha de cliente da loja (metafield petit_app.diario, json, até 128 KB), para o recuperar noutro telemóvel.
   // Só com o «sim» da mãe (acc.sync: undefined = ainda não respondeu, true, false), porque leva as reações anotadas (dados de saúde).
   // Vai comprimida (gzip + base64) quando o browser sabe comprimir. As fotos e as gravações do Diário do bebé ficam só no telemóvel.
-  const DEV_KEY = 'pn-device', SYNC_MAX = 120000, SYNC_WAIT = 4000;
-  const devId = (() => { let d = ''; try { d = localStorage.getItem(DEV_KEY) || ''; if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem(DEV_KEY, d); } } catch { /* sem armazenamento */ } return d; })();
+  // Não há novos envios na versão para famílias. A escrita do marcador de eliminação
+  // continua disponível. O protocolo anterior só se exercita com a conta simulada.
+  const SYNC_MAX = 120000, SYNC_WAIT = 4000;
   // Campos deste telemóvel (lembretes, pontos): não vão na cópia e não mudam ao recuperar.
-  const SYNC_SKIP = ['inviteAt', 'backupAt', 'backupAsk', 'installAsk', 'installN', 'syncAsk', 'shopHide', 'dots'];
-  const syncOn = () => accOn() && signedIn() && acc.sync === true;
-  const syncBody = () => { const o = {}; for (const [k, v] of Object.entries(state)) if (!SYNC_SKIP.includes(k)) o[k] = v; return JSON.stringify(o); };
-  const syncHash = txt => { let h = 0; for (let i = 0; i < txt.length; i++) h = (h * 31 + txt.charCodeAt(i)) | 0; return String(h); };
+  // Limitar a cópia aos campos do diário. O Caderno, as sessões, os ficheiros,
+  // as preferências de privacidade e o armazenamento deste dispositivo ficam de fora.
+  const syncFields = (src, keys) => Object.fromEntries(keys.map(k => [k, src[k]]));
+  const syncBody = () => JSON.stringify({
+    ...syncFields(state, ['lang', 'onboarded', 'goals', 'started', 'hideStart', 'since', 'favFoods', 'favRecipes', 'current']),
+    babies: state.babies.map(b => syncFields(cleanBaby(b), ['id', 'name', 'birth', 'log', 'plan', 'notes', 'journal', 'jmoods', 'method',
+      'premature', 'eczema', 'diet', 'avoid', 'marcos', 'sky', 'ilha', 'ilhaVista', 'ilhaDeco', 'prizes', 'bought']))
+  });
+  const syncHash = async txt => b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)));
   const toB64 = u => { let x = ''; for (let i = 0; i < u.length; i += 0x8000) x += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(x); };
   const gzipB64 = async txt => toB64(new Uint8Array(await new Response(new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()));
-  const gunzipB64 = b => new Response(new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  const gunzipB64 = async b => {
+    const reader = new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    const parts = []; let size = 0;
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) return new Blob(parts).text();
+      if ((size += part.value.length) > 16000000) { await reader.cancel(); throw new Error('size'); }
+      parts.push(part.value);
+    }
+  };
   const syncRecords = o => (o.babies || []).reduce((n, b) => n + ((b && b.log) || []).length + ((b && b.journal) || []).length, 0);
-  let syncTimer = 0;
-  const accCid = async () => acc.cid || (acc.cid = ((await accGraphql('query { customer { id } }')).customer || {}).id, accSave(), acc.cid);
-  const accPush = async force => {
-    if (!syncOn() || !acc.syncReady || !state.onboarded) return;
-    const body = syncBody(), h = syncHash(body);
-    if (!force && h === acc.syncHash) return;
-    const p = { v: 1, at: Date.now(), dev: devId, n: syncRecords(state) };
+  const ownerKey = 'pn-diary-owner', deleteKey = cid => 'pn-delete-diary-' + cid;
+  let sendingHash = '', syncTimer = 0, syncEpoch = 0, syncReady = false, writing = null, deleting = false;
+  const hasDelete = (cid = acc.cid) => {
+    try { return !!cid && !!localStorage.getItem(deleteKey(cid)); } catch { return !!acc.deletePending; }
+  };
+  const stopWrites = () => { ++syncEpoch; syncReady = false; clearTimeout(syncTimer); syncTimer = 0; };
+  const paintSync = () => {
+    const panel = $('sync-panel');
+    if (panel && signedIn()) panel.replaceWith(syncPanel());
+  };
+  const markSync = status => { acc.copyStatus = status; if (!accSave()) toast(t().saveFail); paintSync(); };
+  const sameOwner = cid => {
+    try { const owner = localStorage.getItem(ownerKey); return !owner || owner === cid; } catch { return false; }
+  };
+  const bindOwner = cid => {
+    if (!cid || !sameOwner(cid)) return false;
+    try { localStorage.setItem(ownerKey, cid); return true; } catch { return false; }
+  };
+  const syncOn = () => allowUploads && accOn() && signedIn() && syncReady && acc.sync === true && !acc.deletePending && !hasDelete()
+    && !!acc.cid && sameOwner(acc.cid) && !localProblem;
+  const readCopy = async valid => {
+    const { customer } = await accGraphql('query { customer { id metafield(namespace: "petit_app", key: "diario") { value compareDigest } } }', undefined, valid);
+    if (!customer?.id || !Object.hasOwn(customer, 'metafield') || (customer.metafield !== null && !customer.metafield?.value)) throw new Error('incomplete');
+    return customer;
+  };
+  // A marca ocupa a mesma chave da cópia. Só é reconhecida se tiver exatamente
+  // um campo opaco. Nunca aceitar uma marca que traga também dados do diário.
+  const revocation = field => {
+    if (!field?.compareDigest) return null;
+    try {
+      const data = JSON.parse(field.value);
+      return data && Object.keys(data).length === 1 && typeof data.revoked === 'string' &&
+        /^[A-Za-z0-9_-]{22}$/.test(data.revoked) ? data.revoked : null;
+    } catch { return null; }
+  };
+  const replaceCopy = (cid, value, compareDigest, valid) => {
+    if (!allowUploads && !revocation({ value, compareDigest })) return Promise.reject(Error('readOnly'));
+    return accGraphql('mutation ($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { compareDigest } userErrors { code message } } }',
+      { m: [{ ownerId: cid, namespace: 'petit_app', key: 'diario', type: 'json', value, compareDigest }] }, valid);
+  };
+  const copyReceipt = result => {
+    const out = result?.metafieldsSet;
+    return Array.isArray(out?.userErrors) && !out.userErrors.length && out.metafields?.[0]?.compareDigest;
+  };
+  const copyValue = async customer => {
+    const field = customer.metafield;
+    if (!field || revocation(field)) return null;
+    const p = JSON.parse(field.value);
+    if (!field.compareDigest || p?.v !== 1 || !Number.isFinite(p.at) || p.at <= 0 || !Number.isFinite(new Date(p.at).getTime())) throw new Error('version');
+    const remote = p.z ? JSON.parse(await gunzipB64(p.z)) : p.d;
+    if (!remote?.onboarded || !Array.isArray(remote.babies) || !remote.babies.length || remote.babies.length > 6) throw new Error('bad');
+    // Uma cópia da conta nunca pode definir consentimentos ou introduzir períodos de sono.
+    delete remote.sleepGrants;
+    for (const b of remote.babies) if (b) delete b.sleep;
+    const next = checkedDiary(remote);
+    const ids = new Set();
+    remote.babies.forEach((b, i) => {
+      const x = next.babies[i];
+      if (!b?.id || b.id !== x.id || !Array.isArray(b.log) || b.log.length !== x.log.length || (b.journal || []).length !== x.journal.length) throw new Error('records');
+      for (const e of x.journal) {
+        if (ids.has(e.id)) throw new Error('ids');
+        ids.add(e.id);
+      }
+    });
+    return { p, remote, digest: field.compareDigest ?? null };
+  };
+
+  // Uma escrita de cada vez. A primeira exige ausência de cópia, as seguintes
+  // exigem a versão lida para não sobrescrever alterações de outro dispositivo.
+  const pushCopy = async (version, force) => {
+    const ref = acc, cid = ref.cid;
+    const valid = () => version === syncEpoch && syncOn() && ref === acc && ref.cid === cid &&
+      localStorage.getItem(KEY) === localRaw && JSON.parse(localStorage.getItem(ACC_KEY) || '{}').sync === true;
+    if (!valid() || !state.onboarded) return false;
+    const body = syncBody(), h = await syncHash(body);
+    if (!valid()) return false;
+    if (!force && h === ref.syncHash && !ref.copyStatus) return false;
+    const p = { v: 1, at: Date.now(), dev: rand(12), n: syncRecords(state) };
     if (window.CompressionStream) p.z = await gzipB64(body); else p.d = JSON.parse(body);
+    if (!valid()) return false;
     const value = JSON.stringify(p);
-    if (new Blob([value]).size > SYNC_MAX) { acc.syncBig = true; accSave(); return; }
-    const r = await accGraphql('mutation ($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { code message } } }',
-      { m: [{ ownerId: await accCid(), namespace: 'petit_app', key: 'diario', type: 'json', value }] });
-    if (((r.metafieldsSet || {}).userErrors || []).length) throw new Error('sync');
-    Object.assign(acc, { syncHash: h, syncAt: p.at, syncBig: false }); accSave();
-    if (tab === 'settings' && !sheetShown()) render();
+    if (new Blob([value]).size > SYNC_MAX) { markSync('syncBig'); return false; }
+    const hash = await syncHash(value);
+    if (!valid()) return false;
+    sendingHash = hash;
+    markSync('copySaving');
+    const r = await replaceCopy(cid, value, ref.syncDigest ?? null, valid);
+    if (!valid()) return false;
+    const receipt = copyReceipt(r);
+    if (!receipt) { stopWrites(); markSync('copyRecheck'); return false; }
+    const changed = syncBody() !== body;
+    Object.assign(ref, { syncHash: h, syncAt: p.at, syncDigest: receipt, syncBig: false });
+    markSync(changed ? 'copyWaiting' : '');
+    if (changed) syncSoon();
+    return !changed;
   };
-  const syncSoon = () => { if (!syncOn() || !acc.syncReady) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = 0; accPush().catch(() => { /* fica para a próxima */ }); }, SYNC_WAIT); };
+  const accPush = async (force = false) => {
+    const ref = acc, version = syncEpoch;
+    while (writing) await writing;
+    if (version !== syncEpoch || !sessionValid(ref) || !syncOn()) return false;
+    writing = pushCopy(version, force).catch(() => {
+      if (version === syncEpoch && sessionValid(ref)) markSync('copyWaiting');
+      return false;
+    }).finally(() => { sendingHash = ''; writing = null; });
+    return writing;
+  };
+  const flushSync = () => { clearTimeout(syncTimer); syncTimer = 0; accPush(); };
+  const syncSoon = () => {
+    if (!syncOn()) return;
+    clearTimeout(syncTimer); syncTimer = setTimeout(flushSync, SYNC_WAIT);
+  };
   save.sync = syncSoon;
-  // Ao sair da app, guarda logo o que estiver pendente.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && syncTimer) { clearTimeout(syncTimer); syncTimer = 0; accPush().catch(() => {}); } });
-  const syncStart = force => { acc.sync = true; acc.syncReady = true; accSave(); return accPush(force); };
-  const syncOff = async () => {
-    acc.sync = false; acc.syncReady = false; accSave();
-    const r = await accGraphql('mutation ($m: [MetafieldIdentifierInput!]!) { metafieldsDelete(metafields: $m) { userErrors { code message } } }',
-      { m: [{ ownerId: await accCid(), namespace: 'petit_app', key: 'diario' }] });
-    if (((r.metafieldsDelete || {}).userErrors || []).length) throw new Error('sync');
-    Object.assign(acc, { syncAt: 0, syncHash: '' }); accSave();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && syncTimer) flushSync(); });
+  const syncStart = async (cid, digest, force = false) => {
+    if (!allowUploads) return false;
+    if (!sessionValid(acc) || acc.cid !== cid || hasDelete(cid) || acc.deletePending || localProblem || !bindOwner(cid)) return false;
+    stopWrites();
+    Object.assign(acc, { sync: true, syncDigest: digest, copyStatus: '' });
+    if (!accSave()) { acc.sync = false; paintSync(); toast(t().saveFail); return false; }
+    syncReady = true; paintSync();
+    const ok = await accPush(force);
+    if (force && syncOn()) toast(ok ? t().syncSaved : t()[acc.copyStatus || 'copyWaiting']);
+    return ok;
   };
-  // Troca o diário deste telemóvel pelo da conta (os campos deste telemóvel ficam).
-  const syncRestore = async (remote, p) => {
-    const keep = {}; for (const k of SYNC_SKIP) keep[k] = state[k];
-    const next = clean(Object.assign({}, remote, keep));
-    // As fotos e gravações não vêm na cópia: só ficam marcadas as que este telemóvel já tiver.
-    for (const b of next.babies) for (const e of b.journal) {
-      if (e.audio && !(await audioStore.get(e.id).catch(() => null))) e.audio = false;
-      if (e.photo && !(await audioStore.get(e.id + ':photo').catch(() => null))) e.photo = false;
+
+  // O pedido guarda a revisão autorizada, sem o diário. Um pedido antigo ('1')
+  // não identifica uma revisão e não autoriza apagar conteúdo que existe agora.
+  const deleteTicket = ref => {
+    try { return (ref.cid && localStorage.getItem(deleteKey(ref.cid))) || (ref.deletePending && ref.deleteTicket) || ''; }
+    catch { return ref.deletePending && ref.deleteTicket || ''; }
+  };
+  const endDelete = (ref, keep = false) => {
+    const earlier = ref.deleteTicket;
+    Object.assign(ref, { sync: false, syncAt: 0, syncHash: '', syncDigest: null,
+      deletePending: false, copyStatus: keep ? 'copyPaused' : '' });
+    delete ref.deleteTicket;
+    try {
+      if (!accSave()) throw new Error('storage');
+      localStorage.removeItem(deleteKey(ref.cid));
+    } catch {
+      ref.deletePending = true; ref.deleteTicket = earlier;
+      toast(t().saveFail); paintSync(); return;
     }
-    firstMark('lead'); firstMark('reg'); // quem recupera o diário não é uma mãe nova para o pixel
-    state = next; save();
-    Object.assign(acc, { sync: true, syncReady: true, syncAt: p.at, syncHash: syncHash(syncBody()) }); accSave();
-    tab = 'today'; render(); window.scrollTo(0, 0); toast(t().syncRestored(syncRecords(state)));
+    paintSync();
+    if (!keep) toast(t().syncDeleted);
   };
-  const syncAskWhich = (remote, p) => {
-    const here = syncRecords(state), when = longDay(p.at);
-    const later = () => { acc.syncLater = Date.now(); accSave(); closeSheet(); };
-    if (!here) return openSheet(sheetHead('', t().syncFoundTitle), el('p', { class: 'muted' }, t().syncFoundLead(when, p.n || syncRecords(remote))),
-      el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); syncRestore(remote, p); } }, t().syncFoundBtn)),
+  const reviewDelete = async (customer, valid) => {
+    const ref = acc, digest = customer.metafield.compareDigest;
+    let summary;
+    try {
+      const copy = await copyValue(customer);
+      if (copy) summary = t().syncFoundLead(longDay(copy.p.at), syncRecords(copy.remote));
+    } catch { /* uma cópia ilegível nunca é eliminada sem nova confirmação */ }
+    if (!valid() || sheetShown()) return;
+    const decide = keep => () => {
+      closeSheet();
+      if (!valid()) return;
+      if (keep) endDelete(ref, true);
+      else syncOff(digest);
+    };
+    openSheet(sheetHead('', t().deleteReview), el('p', {}, t().deleteChanged),
+      summary && el('p', { class: 'info' }, summary), el('p', { class: 'fine' }, t().deleteNotice),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: decide(true) }, t().deleteKeep)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'danger', onclick: decide(false) }, t().deleteCurrent)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().cancel)));
+  };
+  const finishDelete = async (review = false) => {
+    const ref = acc, cid = ref.cid, ticket = deleteTicket(ref), epoch = syncEpoch;
+    const valid = () => epoch === syncEpoch && sessionValid(ref) && cid === ref.cid && sameOwner(cid) && !ref.sync &&
+      (hasDelete(cid) || ref.deletePending) && deleteTicket(ref) === ticket;
+    if (!cid || deleting || !valid()) return;
+    deleting = true; paintSync();
+    try {
+      if (writing) await writing;
+      const owner = await readCopy(valid);
+      if (owner.id !== cid || !valid()) return;
+      const field = owner.metafield;
+      if (revocation(field)) return endDelete(ref);
+      const digest = field?.compareDigest ?? null;
+      if (field && !digest) throw new Error('version');
+      let target;
+      try { target = JSON.parse(ticket); } catch { /* pedido sem revisão */ }
+      // A única outra versão admissível é a nossa própria gravação ainda em trânsito
+      // quando a família desligou a cópia. Nunca adotar a última revisão por conveniência.
+      if (field && digest !== target?.digest && !(target?.flight && target.flight === await syncHash(field.value))) {
+        if (!valid()) return;
+        markSync('deleteChanged');
+        if (review) await reviewDelete(owner, valid);
+        return;
+      }
+      // A substituição condicional retira o conteúdo e deixa apenas uma marca
+      // aleatória. Mesmo que o campo esteja vazio, fecha a porta a um primeiro
+      // envio antigo com compareDigest nulo. Não há uma eliminação separada.
+      const revoked = rand(16);
+      const r = await replaceCopy(cid, JSON.stringify({ revoked }), digest, valid);
+      if (!valid()) return;
+      const receipt = copyReceipt(r);
+      if (!receipt) { markSync('deleteChanged'); return; }
+      const check = await readCopy(valid);
+      if (!valid() || check.id !== cid || check.metafield?.compareDigest !== receipt ||
+          revocation(check.metafield) !== revoked) throw new Error('unconfirmed');
+      endDelete(ref);
+    } catch { if (valid() && !$('sync-panel')) toast(t().deleteWaiting); }
+    finally { deleting = false; paintSync(); }
+  };
+  const syncOff = confirmedDigest => {
+    if (!sessionValid(acc)) return;
+    stopWrites();
+    const cid = acc.cid;
+    if (cid && !sameOwner(cid)) { acc.sync = false; markSync('copyOwner'); return; }
+    const ticket = JSON.stringify({ digest: confirmedDigest ?? acc.syncDigest ?? null,
+      flight: !confirmedDigest && writing && sendingHash ? sendingHash : undefined });
+    Object.assign(acc, { sync: false, deletePending: true, deleteTicket: ticket, copyStatus: '' });
+    let persisted = false;
+    try { if (cid) { localStorage.setItem(deleteKey(cid), ticket); persisted = true; } } catch { /* segunda via abaixo */ }
+    if (!accSave() && !persisted) { toast(t().saveFail); paintSync(); return; }
+    paintSync();
+    if (cid) finishDelete(); else accSyncCheck(true);
+  };
+
+  const pauseAfterImport = () => {
+    stopWrites();
+    if (!signedIn()) return true;
+    acc.sync = false;
+    acc.copyStatus = acc.syncAt ? 'copyPaused' : '';
+    return accSave();
+  };
+  // A cópia não contém o Caderno. Nunca revelar o seu conteúdo na pré-visualização.
+  // A decisão só vale para o que estava neste aparelho quando se abriu o painel.
+  const importChoice = () => {
+    const raw = localStorage.getItem(ME_KEY), m = raw === null ? {} : JSON.parse(raw), P = t().privacyV2;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) throw Error('notebook');
+    const retained = !!(m.name || m.met || m.days?.length || Object.keys(m.moods || {}).length || m.checkin || m.told);
+    const buttons = [];
+    let choice = retained ? '' : 'forget', locked = false;
+    const option = (id, label) => el('label', { class: 'check' },
+      el('input', { type: 'radio', id: 'bk-' + id, name: 'bk-memory', value: id, autocomplete: 'off',
+        onchange: e => {
+          if (locked || !e.target.checked) return;
+          choice = id;
+          buttons.forEach(b => { b.disabled = false; });
+        } }), label);
+    const panel = retained && el('div', { class: 'card', role: 'group', 'aria-labelledby': 'bk-memory-title' },
+      el('h3', { id: 'bk-memory-title' }, P.previous), el('p', { class: 'fine' }, P.visible),
+      option('keep', P.keep), option('forget', P.forget));
+    return {
+      panel,
+      button: (kind, action, label) => {
+        const button = el('button', { type: 'button', class: kind, disabled: !choice, onclick: event => {
+          if (locked || !choice || !button.isConnected) return;
+          locked = true;
+          buttons.forEach(b => { b.disabled = true; });
+          if (panel) panel.querySelectorAll('input').forEach(input => { input.disabled = true; });
+          action(event);
+        } }, label);
+        buttons.push(button);
+        return el('div', { class: 'btnrow' }, button);
+      },
+      check: () => !!choice && locked && (!panel || panel.isConnected) && localStorage.getItem(ME_KEY) === raw,
+      paused: () => {
+        if (choice !== 'keep') return { off: true };
+        const { name, met, days, moods, checkin, told } = m;
+        return { name, met, days, moods, checkin, told, off: true };
+      }
+    };
+  };
+  // Não há transações entre chaves de localStorage. Verificar cada escrita síncrona
+  // e repor as escolhas se o diário falhar, sem sobrescrever edições de outra janela.
+  const commitImport = (next, decision, importing = false) => {
+    if (!decision.check()) throw Error('changed');
+    const original = state, undo = [];
+    const put = (key, value) => {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+      if (localStorage.getItem(key) !== value) throw Error('storage');
+    };
+    const replace = (key, value) => {
+      const prior = localStorage.getItem(key);
+      if (prior === value) return;
+      undo.push(() => { if (localStorage.getItem(key) === value) put(key, prior); });
+      put(key, value);
+    };
+    try {
+      replace(ME_KEY, JSON.stringify(decision.paused()));
+      for (const key of [AI_MEM, AI_CHAT, AI_TIMES, AI_KEY, KITCHEN_KEY, ...Object.keys(localStorage).filter(k => k.startsWith('pn-health-v1-'))])
+        replace(key, null);
+      state = next;
+      if (!save({ sync: false, importing, verify: true })) throw Error('storage');
+    } catch (error) {
+      state = original;
+      for (const restore of undo.reverse()) { try { restore(); } catch { toast(t().saveFail); } }
+      throw error;
+    }
+    familyWelcome.clear();
+    invalidateNuvem();
+    obDraft = null;
+  };
+  // Não associar ficheiros de outro bebé a uma entrada remota com o mesmo id.
+  const syncRestore = async (copy, cid, keepSending, decision) => {
+    const { remote, p, digest } = copy, ref = acc, original = state, initial = localRaw, version = syncEpoch;
+    const valid = () => decision.check() && sheetShown() && sessionValid(ref) && cid === ref.cid && original === state && version === syncEpoch &&
+      initial === localRaw && !hasDelete(cid) && !ref.deletePending && sameOwner(cid);
+    if (!valid()) return;
+    const next = clean({ ...remote, ...syncFields(state, ['inviteAt','backupAt','backupAsk','installAsk','installN','syncAsk','shopHide','dots','mediaSlot','nuvemVoice']) });
+    const retained = new Set();
+    for (const b of next.babies) {
+      const here = state.babies.find(x => x.id === b.id);
+      for (const e of b.journal) {
+        const old = here?.journal.find(x => x.id === e.id && x.book === e.book);
+        e.audio = !!(old?.audio && await audioStore.get(e.id));
+        e.photo = !!(old?.photo && await audioStore.get(e.id + ':photo'));
+        if (e.audio) { retained.add(e.id); e.secs = old.secs; } else e.secs = 0;
+        if (e.photo) retained.add(e.id + ':photo');
+      }
+    }
+    const detached = state.babies.some(b => b.journal.some(e => (e.audio && !retained.has(e.id)) || (e.photo && !retained.has(e.id + ':photo'))));
+    if (!valid()) { if (sheetShown() && !decision.check()) toast(t().saveFail); return; }
+    if (sleepTotal(state)) {
+      openSheet(sheetHead('',t().syncFoundTitle),el('p',{},t().sleep.protect),
+        el('div',{class:'btnrow'},sleepBtn(t().exportData,'primary',() => doBackup()),sleepBtn(t().cancel,'ghost',closeSheet)));
+      return;
+    }
+    if (detached) {
+      openSheet(sheetHead('', t().syncFoundTitle), el('p', {}, t().copyAttachments),
+        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => doBackup() }, t().exportData), el('button', { class: 'ghost', onclick: closeSheet }, t().cancel)));
+      return;
+    }
+    if (!bindOwner(cid) || !pauseAfterImport()) throw new Error('storage');
+    commitImport(next, decision);
+    const h = await syncHash(syncBody());
+    if (!sessionValid(ref) || ref.cid !== cid || state !== next || hasDelete(cid)) { closeSheet(); render(); return; }
+    Object.assign(ref, { sync: keepSending, syncAt: p.at, syncHash: h, syncDigest: digest, copyStatus: keepSending ? '' : 'copyPaused' });
+    syncReady = keepSending;
+    if (!accSave()) { stopWrites(); ref.sync = false; toast(t().saveFail); }
+    else toast(t().syncRestored(syncRecords(next)));
+    closeSheet(); tab = 'today'; render(); window.scrollTo(0, 0);
+  };
+  const syncAskWhich = (copy, cid) => {
+    const { p, remote, digest } = copy, here = syncRecords(state) + sleepTotal(state), when = longDay(p.at), n = syncRecords(remote);
+    const ref = acc, version = syncEpoch;
+    const valid = () => sessionValid(ref) && cid === ref.cid && version === syncEpoch && !hasDelete(cid);
+    const later = () => { if (valid()) { ref.syncLater = Date.now(); accSave(); } closeSheet(); };
+    const decision = importChoice();
+    const restore = keep => async e => {
+      if (!valid()) return closeSheet();
+      e.currentTarget.disabled = true;
+      try {
+        if (!decision.check()) throw Error('changed');
+        await syncRestore(copy, cid, keep, decision);
+      }
+      catch { closeSheet(); toast(t().saveFail); }
+    };
+    const remoteFile = () => {
+      const data = clean({ ...remote, mediaSlot: '' });
+      for (const b of data.babies) for (const e of b.journal) { e.photo = e.audio = false; e.secs = 0; }
+      downloadBlob(new Blob([JSON.stringify(data)], { type: 'application/json' }), 'petit-nuvem-conta-' + todayIso() + '.json');
+    };
+    openSheet(sheetHead('', here ? t().syncWhichTitle : t().syncFoundTitle),
+      el('p', { class: 'muted' }, here ? t().syncWhichLead(when, n, here) : t().syncFoundLead(when, n)),
+      sleepTotal(state) > 0 && el('p',{class:'info'},t().sleep.protect),
+      el('p', { class: 'fine' }, t().copyDetails),
+      !allowUploads && el('p', { class: 'fine' }, t().privacyV2.oldCopy),
+      decision.panel,
+      decision.button('primary', restore(false), t().copyLocalOnly),
+      allowUploads && decision.button('ghost', restore(true), (here ? t().syncUseAccount : t().syncFoundBtn) + t().copyAndSync),
+      here ? [allowUploads && el('p', { class: 'fine' }, t().syncWhichFine),
+        el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => doBackup() }, t().exportData),
+          el('button', { class: 'ghost', onclick: remoteFile }, t().copyRemoteFile)),
+        allowUploads && el('div', { class: 'btnrow' }, el('button', { class: 'danger', onclick: () => {
+          closeSheet(); if (valid()) syncStart(cid, digest, true);
+        } }, t().syncKeepHere))] : null,
+      !allowUploads && el('div', { class: 'btnrow' }, el('button', { class: 'danger', onclick: () => {
+        if (!valid()) return closeSheet();
+        openSheet(sheetHead('', t().deleteRemote), el('p', {}, t().privacyV2.remove),
+          el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
+            el('button', { class: 'danger', onclick: () => {
+              closeSheet(); if (valid()) syncOff(digest);
+            } }, t().deleteRemote)));
+      } }, t().deleteRemote)),
       el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: later }, t().accLater)));
-    openSheet(sheetHead('', t().syncWhichTitle), el('p', { class: 'muted' }, t().syncWhichLead(when, p.n || syncRecords(remote), here)),
-      el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); syncRestore(remote, p); } }, t().syncUseAccount)),
-      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { closeSheet(); syncStart(true).then(() => toast(t().syncSaved)).catch(() => toast(t().accOffline)); } }, t().syncKeepHere)),
-      el('p', { class: 'fine', style: 'margin-top:8px' }, t().syncWhichFine));
   };
-  const syncAskConsent = () => (acc.syncLater = Date.now(), accSave(), openSheet(sheetHead('', t().syncAskTitle), el('p', { class: 'muted' }, t().syncAskLead), el('p', { class: 'fine', style: 'margin-top:8px' }, t().syncAskFine),
-    el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); syncStart().then(() => toast(t().syncSaved)).catch(() => toast(t().accOffline)); } }, t().syncAskYes)),
-    el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { acc.sync = false; accSave(); closeSheet(); toast(t().syncNo); } }, t().accLater))));
-  // Depois de entrar e sempre que a app abre com conta: vê se a conta tem um diário vindo de outro telemóvel.
-  const accSyncCheck = async afterSignIn => {
-    if (!accOn() || !signedIn() || acc.sync === false || navigator.onLine === false) return;
-    if (!afterSignIn && (sheetShown() || (acc.sync !== true && acc.syncLater && Date.now() - acc.syncLater < 864e5))) return;
-    const d = await accGraphql('query { customer { id metafield(namespace: "petit_app", key: "diario") { value } } }');
-    if (!afterSignIn && sheetShown()) return;
-    const c = d.customer || {};
-    if (c.id && c.id !== acc.cid) { acc.cid = c.id; accSave(); }
-    let p = null;
-    try { p = JSON.parse((c.metafield && c.metafield.value) || 'null'); } catch { /* cópia ilegível: fica como se não houvesse */ }
-    if (p && p.dev !== devId && !(acc.syncAt && p.at <= acc.syncAt)) {
-      const remote = p.z ? JSON.parse(await gunzipB64(p.z)) : p.d;
-      if (remote && Array.isArray(remote.babies) && remote.onboarded) return syncAskWhich(remote, p);
+  const syncAskConsent = (cid, digest) => {
+    const ref = acc, version = syncEpoch;
+    ref.syncLater = Date.now(); accSave();
+    openSheet(sheetHead('', t().syncAskTitle), el('p', { class: 'muted' }, t().syncAskLead),
+      el('p', { class: 'fine', style: 'margin-top:8px' }, t().syncAskFine),
+      el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => {
+        closeSheet(); if (ref === acc && version === syncEpoch) syncStart(cid, digest, true);
+      } }, t().syncAskYes)),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => {
+        if (ref === acc && version === syncEpoch) { acc.sync = false; accSave(); } closeSheet(); toast(t().syncNo);
+      } }, t().accLater)));
+  };
+  // Ler primeiro, mesmo num segundo dispositivo. A falta inesperada de uma cópia
+  // ou uma versão ilegível nunca é uma autorização para a substituir.
+  const accSyncCheck = async (afterSignIn, manual = false) => {
+    if (!accOn() || !signedIn() || !sessionValid(acc)) return;
+    if (!allowUploads && !manual && !acc.deletePending && !hasDelete()) return;
+    if (!manual && !afterSignIn && acc.sync === false && !acc.deletePending && !hasDelete()) return;
+    if (navigator.onLine === false) { if (manual) toast(t().accOffline); return; }
+    if (writing || deleting) return;
+    const ref = acc, version = syncEpoch, valid = () => sessionValid(ref) && version === syncEpoch;
+    if (!manual && !afterSignIn && !hasDelete() && !ref.deletePending &&
+      (sheetShown() || (ref.sync !== true && ref.syncLater && Date.now() - ref.syncLater < 864e5))) return;
+    try {
+      const c = await readCopy(valid);
+      if (!valid()) return;
+      if (ref.cid && c.id !== ref.cid) {
+        stopWrites(); endTestSession(); ref.sync = false; markSync('copyOwner'); return;
+      }
+      ref.cid = c.id; accSave();
+      if (!sameOwner(c.id)) { stopWrites(); ref.sync = false; markSync('copyOwner'); return; }
+      if (hasDelete() || ref.deletePending) {
+        stopWrites(); ref.sync = false; ref.deletePending = true; accSave();
+        return finishDelete(manual);
+      }
+      if (localProblem) { stopWrites(); localNotice(); return; }
+      const copy = await copyValue(c);
+      if (!valid() || (!manual && sheetShown())) return;
+      if (!allowUploads) {
+        stopWrites();
+        ref.sync = false;
+        if (copy) return syncAskWhich(copy, c.id);
+        Object.assign(ref, { syncAt: 0, syncHash: '', syncDigest: null });
+        markSync(''); toast(t().privacyV2.absent); return;
+      }
+      if (copy && (ref.sync !== true || copy.digest !== ref.syncDigest || !ref.syncAt || ref.syncAt !== copy.p.at)) {
+        stopWrites(); markSync('copyRecheck'); syncAskWhich(copy, c.id); return;
+      }
+      if (revocation(c.metafield) && !manual) {
+        const hadCopy = !!ref.syncAt || ref.sync === true;
+        stopWrites();
+        Object.assign(ref, { sync: false, syncAt: 0, syncHash: '', syncDigest: null });
+        markSync(hadCopy ? 'copyGone' : ''); return;
+      }
+      if (!copy && ref.syncAt && !manual) {
+        stopWrites(); ref.sync = false; markSync('copyGone'); return;
+      }
+      if (ref.sync === true && copy) return syncStart(c.id, copy.digest);
+      if (state.onboarded) syncAskConsent(c.id, c.metafield?.compareDigest ?? null);
+    } catch (e) {
+      if (!valid()) return;
+      stopWrites(); markSync('copyRecheck');
+      if (manual) toast(t().copyRecheck);
     }
-    if (acc.sync === true) return syncStart();
-    if (state.onboarded) syncAskConsent();
   };
+  window.addEventListener('online', () => {
+    if (acc.sync || acc.deletePending || hasDelete()) accSyncCheck(false);
+    if (signedIn() && premiumDue())
+      accRefresh().then(() => { if (tab === 'settings' || tab === 'recipes') render(); }).catch(() => {});
+    if (state.onboarded) afterBuy();
+  });
+  window.addEventListener('storage', e => {
+    // A verificação ou revogação feita noutro separador também vale aqui.
+    if (e.key === ACC_KEY && e.newValue && sessionValid(acc)) {
+      const current = JSON.parse(localStorage.getItem(ACC_KEY) || '{}');
+      if (current.paymentVerified && (current.checked || 0) > (acc.checked || 0) &&
+          (!acc.cid || current.cid === acc.cid)) {
+        const changed = current.until !== acc.until || current.paymentPending !== acc.paymentPending || !acc.paymentVerified;
+        Object.assign(acc, { cid: current.cid, until: current.until, paymentVerified: true, paymentPending: current.paymentPending, checked: current.checked });
+        if (changed && (tab === 'settings' || tab === 'recipes')) render();
+      }
+    }
+    if (e.key === ACC_KEY && (!sessionValid(acc) || !signedIn())) {
+      stopWrites(); invalidateNuvem(); location.reload();
+    } else if (acc.cid && e.key === deleteKey(acc.cid)) {
+      stopWrites(); acc.sync = false; acc.deletePending = !!e.newValue;
+      if (e.newValue) acc.deleteTicket = e.newValue; else delete acc.deleteTicket;
+      if (!e.newValue) Object.assign(acc, { syncAt: 0, syncHash: '', syncDigest: null, copyStatus: '' });
+      paintSync();
+    } else if (e.key === ACC_KEY && e.newValue && JSON.parse(e.newValue).sync === false) {
+      stopWrites(); acc.sync = false; paintSync();
+    } else if (e.key === KEY && e.newValue !== localRaw) {
+      stopWrites(); localProblem = 'localChanged'; localNotice();
+    }
+  });
+
+  const syncPanel = () => {
+    const pending = acc.deletePending || hasDelete(), active = allowUploads && acc.sync === true && !pending;
+    const changed = pending && acc.copyStatus === 'deleteChanged';
+    const status = pending && !changed && acc.copyStatus !== 'copyOwner' ? 'deleteWaiting' : acc.copyStatus;
+    const when = acc.syncAt ? new Intl.DateTimeFormat(state.lang, { dateStyle: 'medium', timeStyle: 'short' }).format(acc.syncAt) : '';
+    const retry = !pending && ['copyWaiting', 'copyRecheck', 'copyGone', 'syncBig', 'copyPaused'].includes(status);
+    return el('div', { id: 'sync-panel' },
+      !allowUploads && el('p', { class: 'fine' }, t().privacyV2.paused),
+      !allowUploads && !pending && el('button', { class: 'ghost small', id: 'check-old-copy',
+        onclick: () => accSyncCheck(true, true) }, t().privacyV2.recover),
+      allowUploads && el('label', { class: 'check' }, el('input', { id: 'sync-box', type: 'checkbox', checked: active, disabled: !!pending,
+        onchange: e => {
+          if (!e.target.checked) { syncOff(); return; }
+          e.target.checked = false; accSyncCheck(true, true);
+        } }), t().syncLabel),
+      el('div', { class: 'copy-state' + (status && status !== 'copySaving' ? ' pending' : ''), role: 'status' },
+        (pending || allowUploads || ['copyOwner', 'copyRecheck'].includes(status)) && status && el('strong', {}, t()[status]),
+        (allowUploads || pending) && el('span', {}, active && when ? t().syncLast(when) : pending ? t().copySafeHere : t().syncNote)),
+      active && el('p', { class: 'fine' }, t().copyOffNote),
+      ((allowUploads && retry) || pending) && el('div', { class: 'btnrow' }, el('button', { class: 'ghost small', disabled: deleting,
+        onclick: () => accSyncCheck(true, true) }, changed ? t().deleteReview : pending ? t().deleteRetry : t().copyRetry)),
+      allowUploads && !active && !pending && status !== 'copyOwner' && !!acc.syncAt && el('button', { class: 'linkish', onclick: () => openSheet(
+        sheetHead('', t().deleteRemote), el('p', {}, t().copyOffNote),
+        el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
+          el('button', { class: 'danger', onclick: () => { closeSheet(); syncOff(); } }, t().deleteRemote))) }, t().deleteRemote));
+  };
+  const removeHere = (logout = false) => {
+    const ref = acc, original = state;
+    openSheet(sheetHead('', t().clearData), el('p', {}, t().confirmClear),
+      el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => doBackup() }, t().exportData)),
+      el('div', { class: 'btnrow' },
+        el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
+        el('button', { class: 'danger', onclick: async e => {
+          if (acc !== ref || state !== original || deleting || writing) return toast(t().copyRetry);
+          e.currentTarget.disabled = true;
+          if (!pauseAfterImport()) { closeSheet(); toast(t().saveFail); return; }
+          // Mesmo que falte espaço, nunca apagar os anexos da geração em uso.
+          try {
+            await withBackupLock(async () => {
+              await finishBackupSwap();
+              await finishMediaRemoval();
+              if (state !== original || acc !== ref) throw Error('changed');
+              const mediaSlot = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+              localStorage.setItem('pn-clear-media', JSON.stringify({ from: original.mediaSlot, to: mediaSlot }));
+              state = clean({ lang: original.lang, onboarded: true, mediaSlot });
+              if (!save({ sync: false })) { state = original; localStorage.removeItem('pn-clear-media'); throw Error('save'); }
+            });
+          } catch { closeSheet(); toast(t().saveFail); return; }
+          endTestSession(); lsSet(ME_KEY, null);
+          clearHealthChoices();
+          try {
+            localStorage.removeItem(ownerKey);
+            await withBackupLock(finishMediaRemoval);
+          } catch { closeSheet(); render(); toast(t().clearPending); return; }
+          closeSheet();
+          if (logout) accSignOut(); else render();
+        } }, t().clearData)));
+  };
+  const finishMediaRemoval = async () => {
+    const marker = localStorage.getItem('pn-clear-media');
+    if (!marker) return;
+    const { from, to } = JSON.parse(marker);
+    const current = JSON.parse(localStorage.getItem(KEY) || '{}').mediaSlot || '';
+    if (from !== '' && !/^[0-9a-f]{32}$/.test(from)) throw new Error('slot');
+    if (current === to && from !== to) { localStorage.removeItem(ZONE_KEY); await audioStore.clear(from); }
+    if (localStorage.getItem('pn-clear-media') === marker) localStorage.removeItem('pn-clear-media');
+  };
+  const askSignOut = () => openSheet(sheetHead('', t().accSignOut), el('p', {}, t().exitNote),
+    (acc.deletePending || hasDelete()) && el('p', { class: 'info' }, t().deleteWaiting),
+    el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); accSignOut(); } }, t().exitKeep)),
+    el('div', { class: 'btnrow' }, el('button', { class: 'danger', onclick: () => removeHere(true) }, t().exitRemove)),
+    el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().cancel)));
   const accSignOut = () => {
     const hint = acc.idToken;
     accForget();
@@ -862,22 +2712,31 @@
       localStorage.removeItem(OAUTH_KEY);
       history.replaceState(null, '', location.pathname);
       const inWelcome = !state.onboarded && saved && Number.isInteger(saved.ob);
-      if (!code || !saved || saved.state !== back) { if (inWelcome) { obStep = saved.ob - 1; render(); } return toast(t().accFail); }
+      if (!code || q.get('error') || !back || saved?.state !== back || !saved.verifier ||
+          !Number.isFinite(saved.at) || saved.at > Date.now() || Date.now() - saved.at > 15 * 60000) {
+        if (inWelcome) { obStep = saved.ob - 1; render(); }
+        return toast(t().accFail);
+      }
       try {
+        stopWrites(); endTestSession(); acc = {}; accSave();
         await accToken({ grant_type: 'authorization_code', redirect_uri: ACC.redirect, code, code_verifier: saved.verifier });
         if (saved.news) { acc.newsWanted = true; accSave(); }
-        await accRefresh();
-        accUtm().catch(() => { /* tenta outra vez na próxima verificação */ });
-        pixTrack('CompleteRegistration', { content_name: 'conta-app' });
+        // A sessão iniciou-se mesmo que o serviço de encomendas esteja indisponível.
+        const ref = acc;
+        try { await accRefresh(); }
+        catch {
+          if (!sessionValid(ref)) throw Error('cancelled');
+          acc.paymentPending = true; accSave();
+        }
+        if (!sessionValid(ref)) return;
         if (inWelcome) obStep = saved.ob; else tab = 'settings';
-        render(); toast(entitled ? t().accPremiumOn : t().accSignedIn);
+        render(); toast(hasPaidAccess() ? t().accPremiumOn : paymentNotice() ? t().paymentWaiting : t().accSignedIn);
         accSyncCheck(true).catch(() => { /* tenta outra vez ao abrir */ });
       } catch { if (inWelcome) obStep = saved.ob - 1; render(); toast(t().accFail); }
       return;
     }
-    if (signedIn() && navigator.onLine !== false && (!acc.checked || Date.now() - acc.checked > 12 * 36e5)) {
+    if (signedIn() && navigator.onLine !== false && premiumDue()) {
       try { await accRefresh(); render(); } catch { /* fica com o que estava guardado */ }
-      accUtm().catch(() => { /* fica pendente */ });
     }
     if (signedIn() && state.onboarded) accSyncCheck(false).catch(() => { /* sem rede: tenta na próxima vez */ });
     // Convite a quem continuou sem conta: ao fim de 7 dias de uso e, depois, no máximo uma vez por semana.
@@ -903,21 +2762,40 @@
       el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => accSignIn({ news: cardNews }).catch(() => toast(t().accFail)) }, t().accSignIn)));
     return el('div', { class: 'card' }, el('h2', {}, t().accTitle),
       acc.email && el('p', { class: 'muted' }, t().accAs(acc.email)),
-      el('p', { style: 'margin-top:6px;font-weight:600' }, entitled ? t().accPremiumUntil(longDate(acc.until)) : t().accNoPremium),
-      el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: acc.sync === true, onchange: e => {
-        const on = e.target.checked, box = e.target;
-        (on ? syncStart(true) : syncOff()).then(() => { render(); toast(on ? t().syncSaved : t().syncDeleted); }).catch(() => { box.checked = !on; if (on) { acc.sync = undefined; accSave(); } toast(t().accOffline); });
-      } }), t().syncLabel),
-      el('p', { class: 'fine', style: 'margin-top:4px' }, acc.sync !== true ? t().syncNote : acc.syncBig ? t().syncBig : acc.syncAt ? t().syncLast(longDate(acc.syncAt)) : t().syncNote),
+      el('p', { style: 'margin-top:6px;font-weight:600' }, hasPaidAccess() ? t().accPremiumUntil(longDate(acc.until)) : paymentNotice() ? t().paymentWaiting : t().accNoPremium),
+      hasPaidAccess() && paymentNotice() && el('p', { class: 'muted' }, t().paymentWaiting),
+      syncPanel(),
       newsBox(acc.news, e => {
         const on = e.target.checked, box = e.target;
         accNews(on).then(() => toast(on ? t().newsOn : t().newsOff)).catch(() => { box.checked = !on; toast(t().newsFail); });
       }),
       el('div', { class: 'btnrow' },
-        el('button', { class: 'ghost', onclick: () => accRefresh().then(() => { render(); toast(t().accChecked); }).catch(() => { render(); toast(t().accOffline); }) }, t().accRefresh),
-        el('button', { class: 'ghost', onclick: accSignOut }, t().accSignOut)));
+        el('button', { class: 'ghost', onclick: () => verifyPurchase() }, t().accRefresh),
+        el('button', { class: 'ghost', onclick: askSignOut }, t().accSignOut)));
   };
-  const isPremium = () => !SUB.enabled || !SUB.enforce || entitled;
+  const verifyPurchase = async button => {
+    const ref = acc;
+    if (button) button.disabled = true;
+    try {
+      await accRefresh();
+      if (!sessionValid(ref)) return;
+      if (button && (!button.isConnected || !sheetShown())) return;
+      if (button && hasPaidAccess()) closeSheet();
+      render();
+      const message = hasPaidAccess() ? t().accPremiumUntil(new Intl.DateTimeFormat(state.lang, { dateStyle: 'long' }).format(acc.until))
+        : paymentNotice() ? t().paymentWaiting : t().accNoPremium;
+      if (button && !hasPaidAccess()) button.parentNode.querySelector('[role=status]').textContent = message;
+      else toast(button || paymentNotice() ? message : t().accChecked);
+    } catch {
+      if (button?.isConnected && sheetShown()) button.parentNode.querySelector('[role=status]').textContent = t().accOffline;
+      else if (!button && ref === acc) toast(t().accOffline);
+    } finally { if (button) button.disabled = false; }
+  };
+  const recoverPurchase = () => accOn() && !hasPaidAccess() && el('div', { class: 'recoverPurchase' },
+    el('button', { type: 'button', class: 'ghost', onclick: e => signedIn() ? verifyPurchase(e.currentTarget)
+      : accSignIn().catch(() => toast(t().accFail)) }, signedIn() ? t().paymentRecover : t().accHave),
+    el('p', { class: 'fine', role: 'status' }, paymentNotice() ? t().paymentWaiting : ''));
+  const isPremium = () => !SUB.enabled || !SUB.enforce || hasPaidAccess();
   const locked = r => SUB.enabled && r.min > SUB.freeStage;
   const PREM = Object.assign({ parentsJournal: true, journalBook: true, report: true, extraBabies: true, weekPlan: true }, SUB.premium);
   const guideLocked = g => SUB.enabled && Array.isArray(SUB.freeGuides) && !SUB.freeGuides.includes(g.id);
@@ -931,47 +2809,180 @@
   // Preço do plano anual: o de lançamento, enquanto estiver ativo (config.js > subscription.launch), ou o normal.
   const launchOn = () => { const L = SUB.launch || {}; return L.yearly > 0 && L.yearly < SUB.yearly && (!DATE.test(L.until) || todayIso() <= L.until); };
   const yearPrice = () => launchOn() ? SUB.launch.yearly : SUB.yearly;
-  const openPaywall = () => {
-    pixTrack('ViewContent', { content_name: 'premium', content_category: 'app' });
+  const premiumCompare = () => {
+    if (!hasRecipes() || !R.list.length) return null;
+    const L = {
+      pt: {
+        plan:'Exemplo de planeamento · sem guardar', next:'Próxima semana',
+        now:'Podes escolher e trocar os pratos gratuitos desta semana sem subscrever.',
+        ahead:'Com Premium podes planear a próxima semana já hoje. A partir de segunda-feira, podes fazê-lo sem subscrição com os pratos gratuitos.',
+        extra:n=>'O Premium acrescenta '+n+(n===1?' prato.':' pratos.'),
+        longer:n=>'Até 30 min, a diferença passa para '+n+(n===1?' prato.':' pratos.'),
+        free:'Grátis', recipes:'receitas', week:'Esta semana', weeks:'Esta e outras semanas',
+        cloud:'Desabafar com a Nuvem é sempre gratuito.',
+        compare:'Comparar almoços e jantares', age:'Idade em meses', time:'Tempo máximo', any:'Todas', anyTime:'Sem limite',
+        count:(f,n)=>f+' grátis · '+n+' com Premium', equal:'Todos estes pratos são gratuitos.', none:'Sem pratos nesta seleção.',
+        note:'Cada receita conta uma vez. Idades indicativas e tempos estimados, sem os filtros do perfil.'
+      },
+      es: {
+        plan:'Ejemplo de planificación · sin guardar', next:'Próxima semana',
+        now:'Puedes elegir y cambiar los platos gratuitos de esta semana sin suscribirte.',
+        ahead:'Con Premium puedes planificar esa semana hoy. A partir del lunes podrás organizarla sin suscripción con los platos gratuitos.',
+        extra:n=>'Premium añade '+n+(n===1?' plato.':' platos.'),
+        longer:n=>'Hasta 30 min, la diferencia pasa a ser de '+n+(n===1?' plato.':' platos.'),
+        free:'Gratis', recipes:'recetas', week:'Esta semana', weeks:'Esta y otras semanas',
+        cloud:'Desahogarte con la Nube siempre es gratis.',
+        compare:'Comparar comidas y cenas', age:'Edad en meses', time:'Tiempo máximo', any:'Todas', anyTime:'Sin límite',
+        count:(f,n)=>f+' gratis · '+n+' con Premium', equal:'Todos estos platos son gratuitos.', none:'No hay platos con estos filtros.',
+        note:'Cada receta cuenta una vez. Edades orientativas y tiempos estimados, sin los filtros del perfil.'
+      },
+      en: {
+        plan:'Planning example · nothing saved', next:'Next week',
+        now:'You can choose and swap free dishes this week without subscribing.',
+        ahead:'Premium lets you plan next week today. From Monday you can plan it for free using the free dishes.',
+        extra:n=>'Premium adds '+n+(n===1?' dish.':' dishes.'),
+        longer:n=>'With up to 30 min, the difference is '+n+(n===1?' dish.':' dishes.'),
+        free:'Free', recipes:'recipes', week:'This week', weeks:'This and other weeks',
+        compare:'Compare lunches and dinners', age:'Age in months', time:'Time limit', any:'All', anyTime:'No limit',
+        count:(f,n)=>f+' free · '+n+' with Premium', equal:'All these dishes are free.', none:'No dishes match these filters.',
+        note:'Each recipe counts once. Ages and times are estimates. Profile filters are not applied.'
+      },
+      fr: {
+        plan:'Exemple de planning · sans enregistrement', next:'Semaine prochaine',
+        now:'Vous pouvez choisir et remplacer les plats gratuits de cette semaine sans abonnement.',
+        ahead:'Avec Premium, vous pouvez déjà planifier la semaine prochaine. Dès lundi, vous pourrez le faire sans abonnement avec les plats gratuits.',
+        extra:n=>'Premium ajoute '+n+(n===1?' plat.':' plats.'),
+        longer:n=>'Avec 30 min au maximum, la différence passe à '+n+(n===1?' plat.':' plats.'),
+        free:'Gratuit', recipes:'recettes', week:'Cette semaine', weeks:'Cette semaine et les autres',
+        compare:'Comparer les déjeuners et dîners', age:'Âge en mois', time:'Durée maximale', any:'Tous', anyTime:'Sans limite',
+        count:(f,n)=>f+' en accès libre · '+n+' avec Premium', equal:'Tous ces plats sont gratuits.', none:'Aucun plat avec ces filtres.',
+        note:'Chaque recette compte une fois. Âges indicatifs et durées estimées, sans les filtres du profil.'
+      }
+    }[state.lang];
+    if (!L) return null;
+    // A mesma regra de acesso da lista, tanto na web como no catálogo móvel.
+    // As escolhas são exemplos locais que desaparecem ao fechar, sem consultar o bebé.
+    const freeCount = dishes => dishes.filter(r => !locked(r)).length;
+    const plan = (name, count, scope) => el('div', {},
+      el('strong', {}, name), el('span', {}, el('b', {}, count), ' ', L.recipes),
+      PREM.weekPlan && el('span', {}, scope));
+    const select = (cls, all, options, unit) => el('select', { class:cls },
+      el('option', { value:'0' }, all), options.map(n => el('option', { value:String(n) }, n + unit)));
+    const age = select('pvAge', L.any, R.stages, '');
+    const time = select('pvTime', L.anyTime, [10, 15, 20, 30], ' min');
+    const result = el('p', { class:'pvSummary' });
+    const delta = el('p', { class:'pvDelta' });
+    const refresh = () => {
+      const months = Number(age.value), minutes = Number(time.value);
+      const meals = R.list.filter(r => r.meals.some(m => m === 'lunch' || m === 'dinner') &&
+        (!months || r.min <= months));
+      const within = limit => meals.filter(r => !limit || parseInt(r.tempo, 10) <= limit);
+      const dishes = within(minutes), n = dishes.length, f = freeCount(dishes);
+      result.textContent = !n ? L.none : L.count(f, n) + (f === n ? ' · ' + L.equal : '');
+      const lines = [];
+      if (n > f) lines.push(L.extra(n - f));
+      if (n && minutes && minutes < 30) {
+        const batch = within(30), gap = batch.length - freeCount(batch);
+        if (gap > n - f) lines.push(n === f ? '30 min · ' + L.extra(gap) : L.longer(gap));
+      }
+      delta.textContent = lines.join(' ');
+    };
+    // Os dois intervalos são exemplos do calendário. Não lê nem escreve a ementa da família.
+    const demo = () => {
+      if (!PREM.weekPlan) return null;
+      const explanation = el('p', { class:'pvExplain', 'aria-live':'polite', 'aria-atomic':'true' }, L.now);
+      const format = d => fmtDate(d, { day:'numeric', month:'short' });
+      const choices = [L.week, L.next].map((label, i) => {
+        const dates = weekOf(i);
+        return el('button', { type:'button', 'aria-pressed':String(i === 0), onclick:() => {
+          choices.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+          explanation.textContent = i ? L.ahead : L.now;
+        } }, label, el('small', {}, format(dates[0]) + ' – ' + format(dates[6])));
+      });
+      return el('div', { class:'pvDemo' },
+        el('p', { class:'pvDemoTitle' }, L.plan),
+        el('div', { class:'pvWeeks', role:'group', 'aria-label':L.plan }, choices), explanation);
+    };
+    age.addEventListener('change', refresh);
+    time.addEventListener('change', refresh);
+    refresh();
+    return el('div', { class:'premiumCompare' },
+      el('div', { class:'pvPlans' }, plan(L.free, freeCount(R.list), L.week), plan(t().premium, R.list.length, L.weeks)),
+      L.cloud && el('p', { class:'pvCloud' }, L.cloud),
+      el('details', {}, el('summary', {}, L.compare),
+        el('div', { class:'pvFilters' }, el('label', {}, L.age, age), el('label', {}, L.time, time)),
+        el('div', { role:'status', 'aria-atomic':'true' }, result, delta),
+        el('p', { class:'pvNote' }, L.note), demo()));
+  };
+  const openPaywall = backToSample => {
     const hasMonthly = SUB.monthly > 0, launch = launchOn(), year = yearPrice(), trial = SUB.trialDays > 0;
-    const short = SUB.showPrice ? (SUB.short || []).filter(x => x.price > 0 && SUB.checkout && SUB.checkout[x.id]) : [];
+    const short = (SUB.short || []).filter(x => x.price > 0 && SUB.checkout && SUB.checkout[x.id]);
     let pick = ((short.find(x => x.best) || {}).id) || 'yearly';
     const saving = hasMonthly ? Math.round((1 - year / (SUB.monthly * 12)) * 100) : 0;
     const opt = (id, name, price, badge) => el('button', { class: 'planopt', 'aria-pressed': String(pick === id), onclick: e => {
       pick = id; [...plans.children].forEach(b => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
-    } }, el('span', {}, el('b', {}, name), el('span', { class: 'muted' }, price)), badge && el('span', { class: 'ptag' }, badge));
+    } }, el('span', {}, el('b', {}, name), SUB.showPrice && el('span', { class: 'muted' }, price)), badge && el('span', { class: 'ptag' }, badge));
     // Dia seguinte ao fim do lançamento: a partir daí vale o preço normal.
     const after = launch && DATE.test(SUB.launch.until) ? (() => { const d = parse(SUB.launch.until); d.setDate(d.getDate() + 1); return fmtDate(iso(d), { day: 'numeric', month: 'long', year: 'numeric' }); })() : '';
-    const plans = hasMonthly && SUB.showPrice ? el('div', { class: 'plans', role: 'group', 'aria-label': t().subscription },
-      opt('yearly', t().planYearly, launch ? t().launchLine(money(year)) : t().perYear(money(year)), saving > 0 && !launch && t().subSave(saving)),
+    const plans = hasMonthly ? el('div', { class: 'plans', role: 'group', 'aria-label': t().subscription },
+      opt('yearly', t().planYearly, launch ? t().launchLine(money(year)) : t().perYear(money(year)), SUB.showPrice && saving > 0 && !launch && t().subSave(saving)),
       opt('monthly', t().planMonthly, t().perMonth(money(SUB.monthly))))
       // Planos curtos de compra única (1 e 3 meses) ao lado do anual; o de destaque vem escolhido.
       : short.length ? el('div', { class: 'plans', role: 'group', 'aria-label': t().subscription },
-        short.map(x => opt(x.id, t().planMonths(x.months), x.months > 1 ? t().planEach(money(x.price), money(x.price / x.months)) : money(x.price), x.best && t().planBest)),
-        opt('yearly', t().planMonths(12), t().planEach(launch ? t().launchLine(money(year)) : money(year), money(year / 12)))) : null;
+        short.map(x => opt(x.id, t().privacyV2.days(x.months * 30), x.months > 1 ? t().planEach(money(x.price), money(x.price / x.months)) : money(x.price), x.best && t().planBest)),
+        opt('yearly', t().privacyV2.days(365), t().planEach(launch ? t().launchLine(money(year)) : money(year), money(year / 12)))) : null;
     const list = items => el('ul', { class: 'points' }, items.map(x => el('li', {}, icon('check', 16), el('span', {}, x))));
+    const notice = el('p', { class: 'renew purchase-check', role: 'status' }, t().privacyV2.purchase);
+    let checking = false;
+    const buy = async event => {
+      const button = event.currentTarget;
+      if (checking || !button.isConnected) return;
+      const chosen = pick, url = SUB.checkout?.[chosen];
+      if (!url || !accOn()) { notice.textContent = t().subSoon; return; }
+      if (!signedIn()) {
+        try { await accSignIn(); } catch { notice.textContent = t().accFail; }
+        return;
+      }
+      const ref = acc;
+      checking = true; button.disabled = true;
+      notice.textContent = t().privacyV2.checking;
+      const current = () => button.isConnected && sheetShown() && pick === chosen && sessionValid(ref);
+      try {
+        await accRefresh();
+        if (!current()) { notice.textContent = t().privacyV2.purchase; return; }
+        if (hasPaidAccess()) { notice.textContent = t().accPremiumUntil(longDate(acc.until)); return; }
+        if (paymentNotice()) { notice.textContent = t().paymentWaiting; return; }
+        // Evitar um segundo clique imediato, até outra janela confirmar a compra.
+        const now = Date.now(), previous = Number(localStorage.getItem(BUY_KEY));
+        if (previous > 0 && now - previous >= 0 && now - previous < 120000) {
+          notice.textContent = t().privacyV2.recent; return;
+        }
+        localStorage.setItem(BUY_KEY + '-until', '0');
+        localStorage.setItem(BUY_KEY, String(now));
+        location.href = url;
+      } catch {
+        if (button.isConnected) notice.textContent = t().accOffline;
+      } finally { checking = false; button.disabled = false; }
+    };
     openSheet(sheetHead('', t().subTitle),
+      typeof backToSample === 'function' && el('button', { type: 'button', class: 'linkish backSample', onclick: backToSample }, '‹ ', t().firstSteps.back),
       el('div', { class: 'trialhead' },
-        // O valor cobrado é o que aparece em grande. Sem preço riscado e sem percentagem de poupança.
+        // A escolha da duração não depende da apresentação dos preços.
         SUB.showPrice && !short.length && el('p', { class: 'trialbig' }, launch ? t().launchLine(money(year)) : money(year)),
         SUB.showPrice && launch && !short.length && el('p', { class: 'trialsub' }, after ? t().launchFrom(after, money(SUB.yearly)) : t().launchLater(money(SUB.yearly))),
         el('p', { class: 'trialsub' }, short.length ? t().onePay : t().oneYear),
         trial && el('p', { class: 'trialsub strong' }, t().trialHead(SUB.trialDays))),
+      premiumCompare(),
       el('h3', { class: 'sub' }, t().premiumTitle), list(t().subPoints),
       plans,
-      short.length && launch && el('p', { class: 'fine', style: 'margin-top:8px' }, t().planLaunchNote(after ? t().launchFrom(after, money(SUB.yearly)) : t().launchLater(money(SUB.yearly)))),
-      el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => {
-        const url = SUB.checkout && SUB.checkout[pick];
-        if (!url) return toast(t().subSoon);
-        // Email da conta já preenchido no checkout (para a compra ficar com o mesmo email da app) e origem da venda na Shopify.
-        const q = new URLSearchParams({ utm_source: 'app', utm_medium: 'premium', utm_campaign: pick });
-        if (signedIn() && acc.email) q.set('checkout[email]', acc.email);
-        try { localStorage.setItem(BUY_KEY, String(Date.now())); } catch { /* sem armazenamento: não verifica ao voltar */ }
-        location.href = url + (url.includes('?') ? '&' : '?') + q;
-      } }, trial ? t().subStart : t().subBuy)),
-      el('p', { class: 'renew' }, SUB.autoRenew ? t().renewAuto : t().renewNone),
+      SUB.showPrice && !!short.length && launch && el('p', { class: 'fine', style: 'margin-top:8px' }, t().planLaunchNote(after ? t().launchFrom(after, money(SUB.yearly)) : t().launchLater(money(SUB.yearly)))),
+      notice,
+      el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: buy },
+        !signedIn() ? t().privacyV2.login : trial ? t().subStart : SUB.showPrice ? t().subBuy : t().subShop)),
+      el('p', { class: 'renew' }, !SUB.showPrice && !SUB.autoRenew && short.length ? t().subShopHint : SUB.autoRenew ? t().renewAuto : t().renewNone),
       accOn() && el('p', { class: 'renew' }, t().accBuyHint),
-      accOn() && !signedIn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => accSignIn().catch(() => toast(t().accFail)) }, t().accHave)),
+      el('button', { type: 'button', class: 'ghost skipPremium', onclick: closeSheet }, hasPaidAccess() ? t().close : t().firstSteps.free),
+      recoverPurchase(),
       trial && el('p', { class: 'fine', style: 'margin-top:6px;text-align:center' }, t().trialNote(SUB.trialDays)),
       el('h3', { class: 'sub' }, t().freeTitle), list(t().freePoints),
       !SUB.enforce && el('p', { class: 'info' }, t().subTest),
@@ -982,17 +2993,28 @@
   // Com conta: lê as encomendas e avisa quando o Premium fica ativo. Sem conta: pede uma vez para entrar com o email da compra.
   const BUY_KEY = 'pn-buy';
   let buyCheckAt = 0;
+  const forgetPurchase = () => {
+    buyCheckAt = 0;
+    try { for (const suffix of ['', '-asked', '-until']) localStorage.removeItem(BUY_KEY + suffix); } catch { /* nada */ }
+  };
   const afterBuy = async () => {
-    let at = 0, asked = false;
-    try { at = Number(localStorage.getItem(BUY_KEY)) || 0; asked = localStorage.getItem(BUY_KEY + '-asked') === String(at); } catch { return; }
+    let at = 0, asked = false, previous = 0;
+    try { at = Number(localStorage.getItem(BUY_KEY)) || 0; previous = Number(localStorage.getItem(BUY_KEY + '-until')) || 0; asked = localStorage.getItem(BUY_KEY + '-asked') === String(at); } catch { return; }
     if (!at || !accOn()) return;
-    const forget = () => { try { localStorage.removeItem(BUY_KEY); localStorage.removeItem(BUY_KEY + '-asked'); } catch { /* nada */ } };
-    if (Date.now() - at > 2 * 864e5 || (entitled && acc.checked > at)) return forget();
+    if (Date.now() - at > 2 * 864e5 || (hasPaidAccess() && acc.until > previous && acc.checked > at && !paymentNotice())) return forgetPurchase();
     if (Date.now() - buyCheckAt < 15000 || navigator.onLine === false) return;
     buyCheckAt = Date.now();
     if (signedIn()) {
-      try { await accRefresh(); } catch { return; }
-      if (entitled) { forget(); render(); openSheet(sheetHead('', t().buyDoneTitle), el('p', { class: 'lead' }, t().accPremiumUntil(new Intl.DateTimeFormat(state.lang, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(acc.until)))), el('p', { class: 'muted' }, t().buyDoneText), el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => sheet.close() }, t().buyDoneBtn))); }
+      const ref = acc;
+      try { await accRefresh(); }
+      catch { if (ref === acc) { buyCheckAt = 0; toast(t().accOffline); } return; }
+      if (!sessionValid(ref)) return;
+      if (!hasPaidAccess() || acc.until <= previous || paymentNotice()) {
+        if (tab === 'settings' || tab === 'recipes') render();
+        if (paymentNotice()) toast(t().paymentWaiting);
+        return;
+      }
+      forgetPurchase(); render(); openSheet(sheetHead('', t().buyDoneTitle), el('p', { class: 'lead' }, t().accPremiumUntil(new Intl.DateTimeFormat(state.lang, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(acc.until)))), el('p', { class: 'muted' }, t().buyDoneText), el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => sheet.close() }, t().buyDoneBtn)));
       return;
     }
     if (asked || sheetShown()) return;
@@ -1012,38 +3034,417 @@
     banana: '#f3d86b', apple: '#e98b7a', pear: '#cfd87a', avocado: '#a9c77a', mango: '#f5b647', peach: '#f6b08a', plum: '#a977b0', blueberry: '#7f8fd0', strawberry: '#e86a7a',
     rice: '#f1e9d6', oats: '#e3cfa6', pasta: '#f0d79a', bread: '#dfbf8f', chicken: '#edc9a0', turkey: '#e8c4a3', beef: '#b9775f', whitefish: '#cfdde6', salmon: '#f29b82',
     egg: '#f6d977', lentils: '#d98a5a', chickpeas: '#e3c184', beans: '#b98a6a', yogurt: '#f3efe6', cheese: '#f3d88a', freshcheese: '#f5f0e2', coconut: '#efe9df' };
+  // Na falta de uma fotografia, a taça é ilustrativa e as imagens identificam ingredientes.
+  const bowlColours = [
+    'e7a04e','98a660','dbbf80','9c655f', 'f1a36e','efb544','a25b78','e89849',
+    'd6a960','d47e52','edab51','9eaf63', 'dc985d','ce9959','c4a683','bd8653',
+    'f4b451','aab862','ecaa54','e5c57c', 'e59f44','93ad68','905f53','c6ad75',
+    'd9a971','c88455','d49c59','b7b263', 'eaa452','bb7653','dbbe8e','d98742',
+    'ec9b4e','8fab52','b9c773','eda335','d67d57','d5bd71',
+    'cd824e','e6ad58','eaca80','e6b645','cccd89','f8e9be',
+    'f4cea1','f2ac65'
+  ];
+  const kitchenBowl = (box, r, cls) => {
+    const n = r.id - 68, fruit = n >= 4 && n < 8;
+    const colour = '#' + bowlColours[n];
+    const rim = ['#7aa79b','#c67a72','#8295b4','#b78c5a'][n % 4];
+    const grain = n < 8 ? '' : Array.from({length:28}, (_, k) => {
+      const a = k * 2.4 + n, d = Math.sqrt(k) * 5.85;
+      const x = Math.round(54 + Math.cos(a)*d), y = Math.round(60 + Math.sin(a)*d);
+      const pasta = (n >= 20 && n < 24) || r.id === 110;
+      return '<path transform="translate('+x+' '+y+') rotate('+((n + k*47)%180)+')" d="'+
+        (pasta ? 'M-2 1Q0-3 2 1' : 'M-1 0h2')+'" stroke="'+(k%3 ? '#fff5cb' : '#804529')+
+        '" stroke-width="'+(pasta ? 3.5 : 2.6)+'" stroke-linecap="round" fill="none" opacity="'+(pasta ? .68 : .34)+'"/>';
+    }).join('');
+    // Uma ilustração por prato. Só geometria local, sem novas fotografias.
+    const texture = {
+      106: '<path d="M37 47l17 6m5 20 11-7M38 66l8 3m16-28 7 11" fill="none" stroke="#f8be74" stroke-width="4" stroke-linecap="round"/>',
+      107: '<path d="M33 59q5-9 10 0t10 0 10 0 10 0M40 69q4-6 10 0t10 0 9 0" fill="none" stroke="#f7db9d" stroke-width="3" stroke-linecap="round"/>',
+      108: '<path d="M35 44q30 10 15 24t23-9M35 60q13 6 6 14" stroke="#77454a" fill="none" opacity=".8" stroke-linecap="round" stroke-width="6"/>',
+      109: '<path d="M40 46l6 3-3 5-7-3ZM57 67l7-1 1 5-6 3ZM64 47l5-3 2 7-5 1ZM38 68l6-3 3 6-7 2Z" fill="#ca6340"/>',
+      110: '<path d="M31 59q6-15 9-9t9 1m5 20q5-9 10-7t10-6" fill="none" stroke-linecap="round" stroke-width="3" stroke="#739259"/>',
+      111: '<g transform="rotate(-23 54 60)" stroke="#ad642d" stroke-width="1.5" fill="#f3c575"><rect x="36" y="41" width="38" height="10" rx="4"/><rect x="30" y="54" width="47" height="10" rx="4"/><rect x="35" y="67" width="37" height="10" rx="4"/><path d="M45 46h8m6 13h8m-21 13h6" stroke="#d69448" stroke-width="3" stroke-linecap="round"/></g>',
+      112: '<g transform="rotate(-18 54 60)" stroke="#ae592d" stroke-width="1.6" fill="#eaa457"><rect x="34" y="41" width="38" height="10" rx="4"/><rect x="29" y="54" width="48" height="10" rx="4"/><rect x="33" y="67" width="40" height="10" rx="4"/><path d="M43 46l5 1m10-2 4 2m-23 13 8-2m11 1 4 2M42 71l5 2m6-1 6-1" stroke="#bc5828" stroke-linecap="round" stroke-width="3"/></g>',
+      113: '<path d="M32 52q6-17 19-9t18 2q17 8 4 20t-26 8q-8 9-15-3t0-18" fill="#ffb951"/><path d="M36 58q13-12 21-1t17-5M43 69q7-6 15 0t9-1M46 47l8 1" stroke="#638548" fill="none" stroke-width="5" stroke-linecap="round"/>'
+    }[r.id] || '';
+    box.classList.add('kitchenBowl');
+    box.style.setProperty('--linen',rim);
+    box.innerHTML = `<svg viewBox="0 0 128 120" width="100%" height="100%">
+      <ellipse cx="57" cy="65" rx="45" ry="44" fill="#844a29" opacity=".14"/>
+      <circle cx="54" cy="60" r="44" fill="${rim}"/>
+      <circle cx="54" cy="60" r="40.5" stroke="#fff5df" stroke-width="1.2" stroke-dasharray="3 2.8" fill="none"/>
+      <circle cx="54" cy="60" r="37" fill="#fff9ee"/>
+      <circle cx="54" cy="60" r="34" fill="${fruit ? '#f5ead7' : colour}"/>
+      <path d="M25 67C12 21 91 17 75 66C68 90 23 76 41 52C51 40 68 51 59 63" fill="none"
+        stroke="${fruit ? colour : '#fff3d4'}" stroke-linecap="round" opacity="${fruit ? .9 : .4}" stroke-width="${fruit ? 7 : 4}"
+        transform="rotate(${n*37} 54 60)"/>${grain}${texture}
+      <g transform="rotate(9 111 60)">
+        <path d="M109 51Q96 44 103 29Q111 16 118 29Q125 43 113 51L115 95Q111 103 107 95Z" fill="#c38a5b"/>
+        <ellipse cx="111" cy="37" rx="6.5" ry="10.5" fill="#925935" opacity=".48"/>
+        <path d="M109 56L109 93" stroke="#ffe0ab" stroke-width="1.4" stroke-linecap="round"/>
+      </g></svg>`;
+    if (cls === 'hero') {
+      const items = r.foods.filter(k => k !== 'oliveoil' && FOOD_PHOTOS[k]).slice(0, 3);
+      if (items.length) box.append(el('span', {class:'bowlPantry'}, el('b',{},t().ingredients),
+        el('span',{}, ...items.map(k => foodArt(F.byId.get(k),'bowlItem')))));
+    }
+    return box;
+  };
   const recipeArt = (r, cls) => {
     const box = el('span', { class: 'art ' + cls, 'aria-hidden': 'true' });
     if (PHOTOS[r.id]) { box.append(el('img', { src: PHOTOS[r.id], alt: '', loading: 'lazy', width: 800, height: 800 })); return box; }
+    if (bowlColours[r.id - 68]) return kitchenBowl(box, r, cls);
     const main = r.foods.find(id => TINT[id] && id !== 'oliveoil'), c = TINT[main] || '#e6d9cc';
     box.style.background = `color-mix(in srgb, ${c} 28%, var(--card))`;
     box.innerHTML = `<svg viewBox="0 0 64 64" width="100%" height="100%"><ellipse cx="32" cy="30" rx="20" ry="7" fill="${c}"/><path d="M10 30h44a22 22 0 0 1-44 0z" fill="var(--card)" stroke="var(--edge)" stroke-width="1.5"/><ellipse cx="32" cy="30" rx="19" ry="6" fill="${c}"/><path d="M40 27l12-13" stroke="var(--brand)" stroke-width="3" stroke-linecap="round"/></svg>`;
     return box;
+  };
+  // Modo Cozinha do livro. Uma sessão por folha, separada da brincadeira da ilha.
+  // No último passo as quantidades são só um rascunho. Confirmar é a única
+  // operação que acrescenta porções. Nem o plano nem as refeições mudam.
+  const cookedStock = valid => {
+    const baby = state.baby, lang = state.lang, L = frozenText[lang];
+    const [ask, record, saved] = {
+      pt:['Quantas porções congelaste?', 'Registar', 'Registado'],
+      es:['¿Cuántas raciones has congelado?', 'Anotar', 'Anotado'],
+      en:['How many portions did you freeze?', 'Save', 'Saved'],
+      fr:['Combien de portions as-tu congelées ?', 'Enregistrer', 'Enregistré']
+    }[lang];
+    // Conservar o comprovativo no mesmo percurso, mesmo ao rever passos ou mudar de prato.
+    let expected = baby.frozen, changed = false;
+    const added = new Map(), pending = new Map();
+    const updatePlan = () => {
+      if (!changed) return;
+      changed = false;
+      if (state.baby === baby && document.querySelector('.frozenOpen')) render();
+    };
+    const show = recipes => {
+      const dishes = recipes.filter(frozenEligible);
+      if (!dishes.length || !sleepCurrent()) return null;
+      const panel = el('details',{class:'cookStock',open:dishes.some(r=>added.has(r) || pending.has(r))},
+        el('summary',{},ask),el('p',{class:'fine'},L.intro));
+      for (const r of dishes) {
+        const name = rx(r).t;
+        const action = (cls,label,text,fn) => el('button',{class:cls,type:'button','aria-label':label+' · '+name,onclick:e=>{
+          if (!e.currentTarget.isConnected || !panel.open || !panel.isConnected) return;
+          if (!valid() || document.hidden || baby !== state.baby || lang !== state.lang || !sleepCurrent() ||
+              baby.frozen !== expected || !frozenEligible(r)) return closeSheet();
+          fn();
+        }},text);
+        const change = delta => {
+          const n = (pending.get(r) || 0) + delta;
+          if (added.has(r) || n < 0 || frozenCount(r)+n > 99) return;
+          if (n) pending.set(r,n); else pending.delete(r);
+          paint();
+        };
+        const commit = undo => {
+          const n = undo ? added.get(r) : pending.get(r);
+          if (!n || added.has(r) !== undo) return;
+          const total = frozenCount(r) + (undo ? -n : n);
+          if (total < 0 || total > 99) return;
+          const stock = {...baby.frozen?.stock};
+          if (total) stock[r.id] = total; else delete stock[r.id];
+          if (!savePlan(baby,baby.plan,[],{stock,used:baby.frozen?.used})) return;
+          expected = baby.frozen; changed = true;
+          if (undo) added.delete(r);
+          else { added.set(r,n); pending.delete(r); }
+          paint();
+          (undo ? plus : reverse).focus({preventScroll:true});
+        };
+        const minus = action('cookStockMinus',L.minus,'−',()=>change(-1));
+        const plus = action('cookStockPlus',L.plus,'+',()=>change(1));
+        const count = el('strong',{class:'frozenNumber',role:'status','aria-atomic':'true'});
+        const controls = el('div',{class:'frozenQuantity'},minus,count,plus);
+        const confirm = action('primary cookStockSave',record,record,()=>commit(false));
+        const reverse = action('ghost cookStockUndo',L.undo,L.undo,()=>commit(true));
+        const status = el('span',{class:'fine',role:'status','aria-atomic':'true'});
+        const paint = () => {
+          const n = pending.get(r) || 0, stock = frozenCount(r), done = added.has(r);
+          count.textContent = String(n);
+          status.textContent = (done ? saved+' +'+added.get(r)+' · ' : '') + L.portions+' · '+stock;
+          controls.hidden = confirm.hidden = done;
+          reverse.hidden = !done;
+          minus.disabled = confirm.disabled = !n;
+          plus.disabled = stock+n>=99;
+        };
+        paint();
+        panel.append(el('div',{class:'cookStockItem',role:'group','aria-label':name},
+          el('strong',{},name),status,el('div',{class:'cookStockBar'},controls,confirm,reverse)));
+      }
+      const guide = window.DiaryGuides?.[lang]?.find(g=>g.id==='storage');
+      if (guide && (!guideLocked(guide) || isPremium())) {
+        // Ler o guia aqui sem perder os passos da preparação nem a opção de desfazer.
+        const help = el('details',{class:'cookStockHelp'},el('summary',{},guide.title));
+        help.addEventListener('toggle',()=>{
+          if (!help.open || help.childElementCount>1 || !valid() || (guideLocked(guide) && !isPremium())) return;
+          help.append(el('div',{},el('p',{},guide.intro),guideSections(guide),
+            sources(guideSources.storage,true),el('p',{class:'fine'},t().disclaimer)));
+        });
+        panel.append(help);
+      }
+      return panel;
+    };
+    return {show,updatePlan};
+  };
+
+  const cookGuideText = {
+    pt:{ title:'Modo Cozinha', hint:'Passo a passo e temporizador', back:'Voltar à receita', previous:'Anterior',
+      pickUp:(i,n)=>'Continuar no passo '+i+' de '+n, restart:'Recomeçar', finish:'Concluir',
+      session:'Só nesta sessão. O temporizador volta a zero.',
+      clock:'Temporizador', start:'Iniciar', pause:'Pausar', resume:'Retomar', reset:'Limpar', end:'Tempo terminado',
+      quiet:'Sem som. Ao sair deste modo, o temporizador é apagado.',
+      wake:'Manter o ecrã ligado', on:'Ecrã ligado', off:'O ecrã pode apagar-se. Usa o relógio do aparelho se precisares de um alarme.' },
+    es:{ title:'Modo cocina', hint:'Paso a paso y temporizador', back:'Volver a la receta', previous:'Anterior',
+      pickUp:(i,n)=>'Seguir en el paso '+i+' de '+n, restart:'Empezar de nuevo', finish:'Terminar',
+      session:'Solo en esta sesión. El temporizador vuelve a cero.',
+      clock:'Temporizador', start:'Iniciar', pause:'Pausar', resume:'Reanudar', reset:'Borrar', end:'Se acabó el tiempo',
+      quiet:'Sin sonido. Al salir de este modo se borra el temporizador.',
+      wake:'Mantener la pantalla encendida', on:'Pantalla encendida', off:'La pantalla puede apagarse. Si necesitas una alarma, usa el reloj del dispositivo.' },
+    en:{ title:'Cooking mode', hint:'Step by step with a timer', back:'Back to recipe', previous:'Previous',
+      pickUp:(i,n)=>'Continue at step '+i+' of '+n, restart:'Start over', finish:'Finish',
+      session:'Only for this session. The timer resets to zero.',
+      clock:'Timer', start:'Start', pause:'Pause', resume:'Resume', reset:'Clear', end:'Time’s up',
+      quiet:'Silent timer. Leaving cooking mode clears it.',
+      wake:'Keep screen on', on:'Screen kept on', off:'Your screen may turn off. Use the clock on your device if you need an alarm.' },
+    fr:{ title:'Mode cuisine', hint:'Pas à pas avec minuteur', back:'Retour à la recette', previous:'Précédent',
+      pickUp:(i,n)=>'Reprendre à l’étape '+i+' sur '+n, restart:'Recommencer', finish:'Terminer',
+      session:'Pour cette session uniquement. Le minuteur repart de zéro.',
+      clock:'Minuteur', start:'Démarrer', pause:'Pause', resume:'Reprendre', reset:'Effacer', end:'Temps écoulé',
+      quiet:'Sans son. Quitter ce mode efface le minuteur.',
+      wake:'Garder l’écran allumé', on:'Écran maintenu allumé', off:'L’écran peut s’éteindre. Si vous avez besoin d’une alarme, utilisez l’horloge de votre appareil.' }
+  };
+  const canCookGuide = r => (!locked(r) || isPremium()) && canPlan(r);
+  // Só o número do passo por receita na sessão aberta. Sem diário, relógio, cópias ou sincronização.
+  const cookPlaces = new WeakMap();
+  const forgetCookPlaces = () => {
+    cookPlaces.delete(state.baby);
+    if (sheetShown() && sheet.querySelector('.cookGuideReturn')) closeSheet();
+  };
+  window.addEventListener('pagehide',forgetCookPlaces);
+  window.addEventListener('storage',e=>{
+    if (!e.key || [KEY, ME_KEY, ACC_KEY, healthKey(state.current)].includes(e.key)) forgetCookPlaces();
+  });
+  const cookGuideEntry = r => {
+    if (!canCookGuide(r)) return null;
+    const L = cookGuideText[state.lang], baby = state.baby, lang = state.lang;
+    if (!cookPlaces.get(baby)?.scope()) cookPlaces.set(baby,{scope:nvScope(),steps:new Map()});
+    const place = cookPlaces.get(baby), step = place.steps.get(r.id) || 0;
+    const n = rx(r).passos.length, resume = step > 0 && step < n;
+    const launch = from => e => {
+      if (!sheetShown() || !e.currentTarget.isConnected) return;
+      if (cookPlaces.get(baby) !== place || !place.scope() || state.lang !== lang || !canCookGuide(r)) { closeSheet(); return; }
+      openCookGuide(r,L,place.steps,from);
+    };
+    const entry = el('button', { type:'button', class:'cookGuideOpen', onclick:launch(resume ? step : 0) },
+      icon('recipes',24),el('span',{},L.title,el('small',{},resume ? L.pickUp(step+1,n) : L.hint)),el('span',{'aria-hidden':'true'},'›'));
+    if (!resume) return entry;
+    entry.setAttribute('aria-describedby','cookGuideSession');
+    return el('div',{class:'cookGuideReturn'},entry,
+      el('button',{type:'button',class:'cookGuideBack cookGuideRestart',onclick:launch(0)},L.restart),
+      el('p',{id:'cookGuideSession',class:'fine'},L.session));
+  };
+
+  const openCookGuide = (r,L,steps,from) => {
+    const scope = nvScope(), lang = state.lang, recipe = recipeText(r), n = recipe.passos.length;
+    const panel = el('div',{class:'cookGuide'}), body = $('sheetBody'), top = body.scrollTop;
+    const live = () => panel.isConnected && sheetShown();
+    const valid = () => live() && scope() && lang === state.lang && canCookGuide(r);
+    const button = (cls,label,run) => el('button',{type:'button',class:cls,onclick:e=>{
+      if (!e.currentTarget.isConnected || !live()) return;
+      if (!valid()) return dismiss();
+      run();
+    }},label);
+    const back = () => {
+      cleanup();
+      openRecipe(r);
+      body.scrollTop = top;
+      sheet.querySelector('.cookGuideOpen')?.focus({preventScroll:true});
+    };
+    const ingredients = el('details',{class:'cookGuideIngredients'},
+      el('summary',{},t().ingredients),
+      el('ul',{class:'ing'},recipe.ing.map(s=>el('li',{},s))),
+      recipeWarning(r),el('p',{class:'fine'},t().safety.traces),el('p',{class:'fine'},t().recipeNote));
+    let index = 0;
+    const step = el('div',{class:'cookGuideStep',tabIndex:-1});
+    const stock = cookedStock(valid);
+    const prev = button('ghost cookGuidePrev',L.previous,()=>show(index-1));
+    const next = button('primary cookGuideNext',t().next,()=>{
+      if (index+1<n) return show(index+1);
+      steps.delete(r.id);
+      back();
+    });
+    const exit = button('cookGuideBack',L.back,back);
+    const show = i => {
+      index = i;
+      if (i > 0) steps.set(r.id,i); else steps.delete(r.id);
+      ingredients.open = false;
+      prev.disabled = i === 0;
+      panel.querySelector('.cookStock')?.remove();
+      if (i+1 === n) {
+        const offer = stock.show([r]);
+        if (offer) step.after(offer);
+      }
+      next.textContent = i+1 === n ? L.finish : t().next;
+      step.replaceChildren(el('div',{class:'cookGuideProgress','aria-hidden':'true'},
+        recipe.passos.map((_,j)=>el('i',{class:j<=i?'filled':''}))),
+        el('h3',{},t().stepOf(i+1,n)),el('p',{},recipe.passos[i]));
+      body.scrollTop = 0;
+      step.focus({preventScroll:true});
+    };
+
+    // O prazo acompanha a hora real, mesmo com a página suspensa. Sem alerta ou gravação em segundo plano.
+    let remaining = 0, deadline = 0, tick = 0, paused = false;
+    const clock = el('span',{class:'cookClock',role:'timer','aria-label':L.clock});
+    const notice = el('span',{class:'cookClockNote',role:'status'},L.clock);
+    const start = button('primary cookClockStart',L.start,()=>{
+      if (deadline) {
+        if (deadline<=Date.now()) { refresh(); return; }
+        remaining = deadline-Date.now();
+        deadline = 0; paused = true;
+      } else if (remaining) {
+        deadline = Date.now()+remaining; paused = false;
+      }
+      refresh();
+    });
+    const clear = button('ghost cookClockReset',L.reset,()=>{
+      remaining = deadline = 0; paused = false; timer.classList.remove('ended'); refresh();
+    });
+    const max = 5999000;
+    const add = (ms,title) => button('cookClockAdd',title,()=>{
+      const now = Date.now();
+      remaining = Math.min(max,(deadline ? Math.max(0,deadline-now) : remaining)+ms);
+      if (deadline) deadline = now+remaining;
+      refresh();
+    });
+    const options = [add(30000,'+30 s'),add(60000,'+1 min'),add(300000,'+5 min')];
+    const refresh = () => {
+      clearTimeout(tick);
+      const ms = deadline ? Math.max(0,deadline-Date.now()) : remaining;
+      const seconds = Math.ceil(ms/1000);
+      if (deadline && !ms) {
+        deadline = remaining = 0;
+        notice.textContent = L.end;
+        timer.classList.add('ended');
+      } else if ((ms || !timer.classList.contains('ended')) && notice.textContent !== L.clock) {
+        notice.textContent = L.clock;
+        timer.classList.remove('ended');
+      }
+      clock.textContent = String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+      start.disabled = !ms;
+      clear.disabled = !ms && !timer.classList.contains('ended');
+      start.textContent = deadline ? L.pause : paused ? L.resume : L.start;
+      options.forEach(b=>{ b.disabled = ms>=max; });
+      if (deadline && !document.hidden) tick = setTimeout(()=> {
+        if (valid()) refresh(); else dismiss();
+      },(ms-1)%1000+1);
+    };
+    const timer = el('div',{class:'cookGuideTimer'},
+      el('div',{class:'cookClockFace'},notice,clock),
+      el('div',{class:'cookClockChoices'},options),
+      el('div',{class:'cookGuideActions'},clear,start),
+      el('p',{class:'fine'},L.quiet));
+
+    // Só após um toque explícito. Uma concessão tardia nunca sobrevive à folha ou à ocultação.
+    let lock = null, attempt = 0;
+    const release = token => { if (token) token.release().catch(()=>{}); };
+    const wake = button('ghost cookWake',L.wake,async()=>{
+      if (lock) { stopWake(); return; }
+      const request = ++attempt;
+      wake.disabled = true;
+      try {
+        const token = await navigator.wakeLock.request('screen');
+        if (request!==attempt || !valid() || document.hidden || token.released) { release(token); return; }
+        hint.hidden = true;
+        lock = token;
+        wake.setAttribute('aria-pressed','true');
+        wake.textContent = L.on;
+        token.addEventListener('release',()=>{
+          if (lock===token) { lock = null; stopWake(); hint.hidden = false; }
+        },{once:true});
+      } catch {
+        if (request===attempt) hint.hidden = false;
+      } finally { if (request===attempt) wake.disabled = false; }
+    });
+    const hint = el('p',{class:'fine',role:'status'},L.off);
+    const stopWake = () => {
+      ++attempt;
+      const token = lock;
+      lock = null; release(token);
+      wake.disabled = false;
+      wake.setAttribute('aria-pressed','false');
+      wake.textContent = L.wake;
+    };
+    wake.hidden = typeof navigator.wakeLock?.request !== 'function';
+    hint.hidden = !wake.hidden;
+    wake.setAttribute('aria-pressed','false');
+    const visibility = () => {
+      if (document.hidden) { clearTimeout(tick); stopWake(); }
+      else if (!valid()) dismiss();
+      else refresh();
+    };
+    const changed = e => {
+      if (!e.key || [KEY, ME_KEY, ACC_KEY, healthKey(state.current)].includes(e.key)) dismiss();
+    };
+    const detach = new MutationObserver(()=>{ if (!panel.isConnected) cleanup(); });
+    const dismiss = () => { if (live()) closeSheet(); cleanup(); };
+    const cleanup = () => {
+      detach.disconnect();
+      clearTimeout(tick); stopWake();
+      sheet.removeEventListener('close',cleanup);
+      document.removeEventListener('visibilitychange',visibility);
+      window.removeEventListener('pagehide',dismiss);
+      window.removeEventListener('storage',changed);
+      panel.remove();
+      stock.updatePlan();
+    };
+    const heading = sheetHead('',recipe.t);
+    heading.prepend(recipeArt(r,'thumb'));
+    panel.append(heading,ingredients,step,el('div',{class:'cookGuideActions'},prev,next),timer,wake,hint,exit);
+    openSheet(panel);
+    detach.observe(body,{childList:true});
+    sheet.addEventListener('close',cleanup);
+    document.addEventListener('visibilitychange',visibility);
+    window.addEventListener('pagehide',dismiss);
+    window.addEventListener('storage',changed);
+    show(from); refresh();
+  };
+  const quickTimeNote = r => {
+    if (r.id < 100 || r.id > 113) return null;
+    const cooked = [104,105,106,108,111,112,113].includes(r.id);
+    const lines = {
+      pt:['Tempo estimado, sem contar com o arrefecimento.', 'Conta com as leguminosas já cozidas.'],
+      es:['Tiempo estimado sin contar el enfriamiento.', 'Se parte de legumbres ya cocidas.'],
+      en:['Estimated time excludes cooling.', 'The pulses must already be cooked.'],
+      fr:['Durée estimée hors refroidissement.', 'Les légumineuses sont déjà cuites au départ.']
+    }[state.lang];
+    return el('p', {class:'fine quickTimeNote'}, lines[0] + (cooked ? ' ' + lines[1] : ''));
   };
   const openRecipe = r => openSheet(
     recipeArt(r, 'hero'),
     sheetHead('', rx(r).t),
     el('p', { class: 'muted' }, recipeMeta(r)),
     r.kcal && el('p', { class: 'kcal' }, kcalLine(r)),
-    r.foods.some(id => avoided(F.byId.get(id))) && el('p', { class: 'info warnbox' }, t().recipeAvoid([...new Set(r.foods.map(id => F.byId.get(id)).filter(avoided).map(x => t().allergenName[x.allergen]))].join(', '))),
-    el('div', { class: 'btnrow' }, r.foods.length ? el('button', { class: 'primary', onclick: () => openRecipeLog(r) }, t().logRecipe) : null, el('button', { class: 'ghost', onclick: () => openDayPicker(r) }, t().addToPlan)),
+    quickTimeNote(r), ageNotice(r.min), recipeWarning(r),
+    el('div', { class: 'btnrow' }, r.foods.length && !incompatible(r) ? el('button', { class: 'primary', onclick: () => openRecipeLog(r) }, t().logRecipe) : null, canPlan(r) && el('button', { class: 'ghost', onclick: () => openDayPicker(r) }, t().addToPlan)),
+    canPlan(r) && zone?.spot === 'cozinha' && marketTrip(zone, r, kitchenStock(zone, r), () => sheet.open),
     el('div', { class: 'btnrow' }, favBtn('favRecipes', r.id)),
-    el('h3', { class: 'sub' }, t().ingredients), el('ul', { class: 'ing' }, rx(r).ing.map(x => el('li', {}, x))),
-    el('h3', { class: 'sub' }, t().howTo), el('ol', { class: 'steps' }, rx(r).passos.map(x => el('li', {}, x))),
-    r.foods.length ? [el('h3', { class: 'sub' }, t().recipeFoods), el('p', { class: 'fine' }, t().recipeFoodsHint),
+    cookGuideEntry(r),
+    recipePreparation(r),
+    !incompatible(r) && r.foods.length ? [el('h3', { class: 'sub' }, t().recipeFoods), el('p', { class: 'fine' }, t().recipeFoodsHint),
       el('div', { class: 'pills' }, r.foods.map(id => F.byId.get(id)).map(x => foodCard(x, () => openLogForm(x, todayIso()))))] : null,
     el('p', { class: 'fine', style: 'margin-top:16px' }, t().recipeNote),
+    el('p', { class: 'fine ingredientNote' }, t().safety.traces), recipeSources(r),
     r.kcal && el('p', { class: 'fine', style: 'margin-top:8px' }, t().kcalNote));
   const recipeRow = r => el('button', { class: 'recipe', onclick: () => locked(r) && !isPremium() ? openPaywall() : openRecipe(r) },
     recipeArt(r, 'thumb'),
     el('span', { class: 'rtxt' }, locked(r) && ptag(), el('span', { class: 'rname' }, rx(r).t), el('span', { class: 'muted' }, recipeMeta(r)),
       r.kcal && el('span', { class: 'kcal' }, kcalLine(r))));
-  // Fase do bebé: a maior fase que já atingiu (6+ por omissão).
-  const babyStage = () => { const a = ageMonths(); return a === null ? null : ([...R.stages].reverse().find(m => a >= m) || R.stages[0]); };
+  // Uma etapa futura nunca é apresentada como a etapa atual.
+  const babyStage = () => stageKnown() ? [...R.stages].reverse().find(m => ageMonths() >= m) ?? null : null;
 
   // ---------- vários bebés ----------
   const babyLabel = (b, i) => b.name || `${t().babyDefault} ${i + 1}`;
-  const switchBaby = id => { state.current = id; rstage = null; save(); render(); };
+  const switchBaby = id => { invalidateNuvem(); state.current = id; rstage = null; save(); render(); };
   const babySwitch = () => state.babies.length > 1 ? el('div', { class: 'chips', role: 'group', 'aria-label': t().babies }, state.babies.map((b, i) =>
     el('button', { class: 'chip', 'aria-pressed': String(b.id === state.current), onclick: () => switchBaby(b.id) }, babyLabel(b, i)))) : null;
   const openAddBaby = () => {
@@ -1060,136 +3461,1874 @@
     const i = state.babies.indexOf(state.baby);
     openSheet(sheetHead('', t().removeBaby), el('p', { style: 'margin-top:10px' }, t().confirmRemoveBaby(babyLabel(state.baby, i))),
       el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
-        el('button', { class: 'danger', onclick: () => { state.baby.journal.forEach(dropMedia); state.babies.splice(i, 1); closeSheet(); switchBaby(state.babies[0].id); } }, t().removeBaby)));
+        el('button', { class: 'danger', onclick: () => {
+          const [removed] = state.babies.splice(i, 1), grants = state.sleepGrants;
+          if (grants) state.sleepGrants = sleepGrants(grants,state.babies);
+          state.current = state.babies[0].id;
+          closeSheet();
+          if (!saveRetiring(removed.journal)) {
+            if (grants) state.sleepGrants = grants;
+            state.babies.splice(i, 0, removed); state.current = removed.id;
+            return;
+          }
+          setHealthChoice(false, removed.id); kitchenRows(); forgetWishes(removed.id);
+          forgetFamily(removed.id);
+          invalidateNuvem(); rstage = null; render();
+        } }, t().removeBaby)));
   };
 
   // ---------- plano da semana e lista de compras ----------
+  // Preparar dois ou três pratos distintos do plano. As marcas só vivem na folha aberta.
+  const batchText = {
+    pt:{title:'Preparar vários pratos', choose:'Escolhe 2 ou 3 pratos', once:'Cada receita entra uma vez, mesmo que se repita no plano. Ao fechar, as marcas desaparecem.',
+      gather:'Reunir ingredientes', common:'Em comum', separate:'Reserva a quantidade indicada para cada prato. Prepara cada receita em separado.',
+      each:'por prato', ready:'Ingredientes reunidos', cook:'Começar a cozinhar', edit:'Alterar escolhas', dish:'Prato', review:'Rever ingredientes',
+      switchDish:'Mudar de prato', done:'Concluído', resume:'Retomar a preparação'},
+    es:{title:'Preparar varios platos', choose:'Elige 2 o 3 platos', once:'Cada receta cuenta una vez, aunque se repita en el menú. Al cerrar, se borran las marcas.',
+      gather:'Reunir ingredientes', common:'En común', separate:'Reserva la cantidad indicada para cada plato. Prepara cada receta por separado.',
+      each:'por plato', ready:'Ingredientes reunidos', cook:'Empezar a cocinar', edit:'Cambiar selección', dish:'Plato', review:'Revisar ingredientes',
+      switchDish:'Cambiar de plato', done:'Listo', resume:'Retomar la preparación'},
+    en:{title:'Prepare several dishes', choose:'Choose 2 or 3 dishes', once:'Each recipe counts once, even if it appears more than once in the plan. Closing clears your ticks.',
+      gather:'Gather ingredients', common:'In common', separate:'Set aside the amount shown for each dish. Prepare each recipe separately.',
+      each:'per dish', ready:'Ingredients gathered', cook:'Start cooking', edit:'Change selection', dish:'Dish', review:'Review ingredients',
+      switchDish:'Switch dishes', done:'Done', resume:'Resume cooking'},
+    fr:{title:'Préparer plusieurs plats', choose:'Choisis 2 ou 3 plats', once:'Chaque recette compte une fois, même si elle revient dans le menu. Les coches s’effacent à la fermeture.',
+      gather:'Réunir les ingrédients', common:'En commun', separate:'Réserve la quantité indiquée pour chaque plat. Prépare chaque recette séparément.',
+      each:'par plat', ready:'Ingrédients réunis', cook:'Commencer à cuisiner', edit:'Modifier la sélection', dish:'Plat', review:'Revoir les ingrédients',
+      switchDish:'Changer de plat', done:'Terminé', resume:'Reprendre la préparation'}
+  };
+  const batchButton = week => {
+    const dishes = () => [...new Set(week.flatMap(toCook).filter(canCookGuide))];
+    if (dishes().length < 2) return null;
+    const L = batchText[state.lang], baby = state.baby, limited = weekLocked();
+    const available = () => baby === state.baby && limited === weekLocked() && stageKnown() && !healthPaused() &&
+      week[0] === weekOf(limited ? 0 : planOffset)[0] && week.every(canEditDay) && sleepCurrent();
+    return el('button', { type:'button', class:'batchOpen ghost', 'aria-haspopup':'dialog', onclick:e => {
+      if (!e.currentTarget.isConnected || !available()) return toast(t().localChanged);
+      const rows = dishes();
+      if (rows.length >= 2) openBatch(rows,available,e.currentTarget);
+    } }, icon('recipes',19),L.title);
+  };
+  const openBatch = (rows,available,opener) => {
+    const lang = state.lang, L = batchText[lang], cook = cookGuideText[lang], scope = nvScope();
+    const panel = el('div',{class:'batch'}), body = $('sheetBody'), selected = new Set(), ticks = new Set();
+    // Um cursor por prato da seleção. Fechar descarta o percurso inteiro.
+    const positions = new Map();
+    let active = null;
+    const live = () => panel.isConnected && sheetShown();
+    const valid = () => live() && opener.isConnected && scope() && lang === state.lang && available() && rows.every(canCookGuide);
+    const dismiss = () => { if (live()) closeSheet(); cleanup(); };
+    const storage = e => {
+      if (!e.key || [KEY, ME_KEY, ACC_KEY, healthKey(state.current)].includes(e.key)) dismiss();
+    };
+    const check = () => { if (!valid()) dismiss(); };
+    const observer = new MutationObserver(check);
+    function cleanup() {
+      observer.disconnect();
+      window.removeEventListener('storage',storage);
+      window.removeEventListener('pagehide',dismiss);
+      document.removeEventListener('visibilitychange',check);
+      sheet.removeEventListener('close',cleanup);
+      panel.remove();
+      stock.updatePlan();
+    }
+    const stock = cookedStock(valid);
+    const button = (cls,label,run) => el('button',{class:cls,type:'button',onclick:e=>{
+      if (!e.currentTarget.isConnected || !live()) return;
+      if (!valid()) return dismiss();
+      run();
+    }},label);
+    const show = (title,...nodes) => {
+      const h = el('h3',{class:'batchHeading',tabIndex:-1},title);
+      panel.replaceChildren(h,...nodes);
+      body.scrollTop = 0;
+      h.focus({preventScroll:true});
+    };
+    const choose = () => {
+      const start = button('batchStart primary',L.gather,gather);
+      const count = el('span',{class:'batchCount',role:'status','aria-atomic':'true'});
+      const inputs = rows.map(r => el('input',{type:'checkbox',checked:selected.has(r),onchange:e=>{
+        if (!valid()) return dismiss();
+        const field = e.currentTarget;
+        if (!field.checked) selected.delete(r);
+        else if (selected.size < 3) selected.add(r);
+        ticks.clear(); positions.clear(); active = null;
+        sync();
+      }}));
+      function sync() {
+        inputs.forEach((field,i) => {
+          field.checked = selected.has(rows[i]);
+          field.disabled = !field.checked && selected.size === 3;
+        });
+        start.disabled = selected.size < 2;
+        count.textContent = selected.size+' / 3';
+      }
+      sync();
+      const choices = el('div',{class:'batchSelect',role:'group','aria-label':L.choose},
+        rows.map((r,i) => el('label',{},inputs[i],el('span',{},rx(r).t,el('small',{},recipeMeta(r))))));
+      show(L.choose,el('p',{class:'fine'},L.once),choices,el('div',{class:'batchBar'},count,start));
+    };
+    function gather() {
+      if (selected.size < 2 || selected.size > 3) return;
+      const dishes = rows.filter(r=>selected.has(r));
+      // Só agrupar linhas idênticas depois de adaptar ao perfil, sem converter medidas.
+      const lists = dishes.map(r=>recipeText(r).ing);
+      const common = new Set(shoppingCounts(dishes).filter(([line,n]) =>
+        n > 1 && lists.filter(lines=>lines.includes(line)).length === n).map(([line])=>line));
+      const counter = el('div',{class:'batchCount',role:'status','aria-atomic':'true'});
+      let total = 0;
+      const refresh = () => { counter.textContent = L.ready+' · '+ticks.size+' / '+total; };
+      const entry = (line,detail) => {
+        const key = total++;
+        const field = el('input',{type:'checkbox',checked:ticks.has(key),onchange:e=>{
+          if (!valid()) return dismiss();
+          if (e.currentTarget.checked) ticks.add(key); else ticks.delete(key);
+          refresh();
+        }});
+        return el('label',{class:'batchIngredient'},field,el('span',{},line,detail && el('small',{},detail)));
+      };
+      const sections = [];
+      if (common.size) sections.push(el('section',{class:'batchCommon'},
+        el('h4',{},L.common),[...common].map(line=>{
+          const names = dishes.filter((r,i)=>lists[i].includes(line)).map(r=>rx(r).t);
+          return entry(line+' '+L.each,names.join(' · '));
+        })));
+      dishes.forEach((r,i)=>{
+        const heading = el('h4',{},(i+1)+' · '+rx(r).t);
+        sections.push(el('section',{class:'batchDish'},heading,recipeWarning(r),
+          lists[i].filter(line=>!common.has(line)).map(line=>entry(line))));
+      });
+      refresh();
+      const recipes = dishes.map(r=>({r,recipe:recipeText(r)}));
+      show(L.gather,el('p',{class:'fine'},L.separate),counter,...sections,
+        el('p',{class:'fine'},t().safety.traces),
+        button('primary batchNext',active ? L.resume : L.cook,()=>step(recipes,Math.max(0,dishes.indexOf(active)))),
+        button('linkish batchEdit',L.edit,choose));
+    }
+    function step(recipes,i) {
+      const cursor = r=>positions.get(r) || 0;
+      const done = ({r,recipe})=>cursor(r) === recipe.passos.length;
+      const {r,recipe} = recipes[i];
+      active = r;
+      const k = Math.min(cursor(r),recipe.passos.length-1), text = recipe.passos[k];
+      const last = k === recipe.passos.length-1;
+      const total = recipes.reduce((n,x)=>n+x.recipe.passos.length,0);
+      const viewed = recipes.reduce((n,x)=>n+cursor(x.r),done(recipes[i]) ? 0 : 1);
+      const switcher = el('div',{class:'batchSwitch',role:'group','aria-label':L.switchDish},
+        recipes.map((x,j)=>{
+          const label = L.dish+' '+(j+1), n = cursor(x.r)+1, max = x.recipe.passos.length;
+          const status = done(x) ? L.done : t().stepOf(n,max);
+          const jump = button('batchJump',label,()=>step(recipes,j));
+          jump.append(el('small',{},done(x) ? '✓ '+L.done : n+' / '+max));
+          jump.setAttribute('aria-label',[label,x.recipe.t,status].join(' · '));
+          if (j === i) { jump.setAttribute('aria-current','step'); jump.disabled = true; }
+          return jump;
+        }));
+      // Só se avança ao tocar em Seguinte. Mudar de prato nunca o dá como feito.
+      const pending = recipes.findIndex((x,j)=>j>i && !done(x));
+      const other = pending >= 0 ? pending : recipes.findIndex((x,j)=>j!==i && !done(x));
+      const previous = button('ghost batchPrev',k ? cook.previous : L.review,()=>{
+        if (!k) return gather();
+        positions.set(r,k-1);
+        step(recipes,i);
+      });
+      const next = last && other < 0 ? button('primary batchFinish',cook.finish,dismiss)
+        : button('primary batchNext',t().next,()=>{
+          positions.set(r,k+1);
+          step(recipes,last ? other : i);
+        });
+      show(L.dish+' '+(i+1)+' / '+selected.size+' · '+recipe.t,
+        el('p',{class:'fine'},recipeMeta(r)),switcher,
+        el('progress',{value:viewed,max:total,'aria-label':L.title}),
+        el('div',{class:'batchStep'},el('h4',{},t().stepOf(k+1,recipe.passos.length)),el('p',{},text)),
+        last && other < 0 && stock.show(recipes.map(x=>x.r)),
+        el('div',{class:'batchActions'},previous,next),
+        el('details',{class:'cookGuideIngredients'},el('summary',{},t().ingredients),
+          el('ul',{class:'ing'},recipe.ing.map(s=>el('li',{},s)))),
+        el('div',{},recipeWarning(r),el('p',{class:'fine'},t().safety.traces),el('p',{class:'fine'},t().recipeNote),recipeSources(r)));
+    }
+    openSheet(sheetHead('',L.title),panel);
+    choose();
+    observer.observe(body,{childList:true});
+    observer.observe($('view'),{childList:true});
+    sheet.addEventListener('close',cleanup);
+    window.addEventListener('storage',storage);
+    window.addEventListener('pagehide',dismiss);
+    document.addEventListener('visibilitychange',check);
+  };
+
   const weekOf = off => {
     const m = parse(todayIso()); m.setDate(m.getDate() - ((m.getDay() + 6) % 7) + off * 7);
     return Array.from({ length: 7 }, (_, i) => { const d = new Date(m); d.setDate(m.getDate() + i); return iso(d); });
   };
   const dayLong = d => fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
-  const eligible = () => { const a = ageMonths(), max = Math.max(a === null ? 6 : a, 6); return R.list.filter(r => r.min <= max && (isPremium() || !locked(r))); };
+  const eligible = () => !stageKnown() ? [] : R.list.filter(r => r.min <= ageMonths() && (isPremium() || !locked(r)));
   const planFor = d => (state.baby.plan[d] || []).map(id => R.list[id]).filter(Boolean);
-  const addToPlan = (d, id) => { const p = state.baby.plan; p[d] = p[d] || []; if (!p[d].includes(id) && p[d].length < 8) p[d].push(id); save(); };
-  const removeFromPlan = (d, id) => { const p = state.baby.plan; p[d] = (p[d] || []).filter(x => x !== id); if (!p[d].length) delete p[d]; save(); };
+  // A alteração do plano e a revisão das compras pertencem à mesma gravação.
+  // Uma quantidade maior tem de ser conferida de novo. Uma linha que desaparece
+  // não deve voltar marcada se outra refeição a reintroduzir mais tarde.
+  const retainPantry = (checked, before, after, read) => {
+    const old = new Map(shoppingCounts(before, read));
+    return new Set(shoppingCounts(after, read).filter(([line, n]) => checked.has(line) && old.get(line) >= n).map(([line]) => line));
+  };
+  const savePlan = (baby, next, dates, pending = baby.frozen, places = baby.mealPlaces) => {
+    if (state.baby !== baby || !dates.every(canEditDay)) return false;
+    const plan = baby.plan, bought = baby.bought, previous = baby.frozen;
+    const frozen = pending && cleanFrozen(pending,next);
+    const originalPlaces = baby.mealPlaces, nextPlaces = cleanMealPlaces(places,next,frozen);
+    if (bought.week && bought.lines.length) {
+      const first = parse(bought.week);
+      const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(first); d.setDate(d.getDate() + i); return iso(d); });
+      if (week.some(d => dates.includes(d))) {
+        const used = (p,stock,where) => week.flatMap(d => (p[d] || []).map(id => R.list[id])
+          .filter(r => r && canPlan(r) && !stock?.used[d]?.includes(r.id) && !atNursery(d,r,where)));
+        const keep = retainPantry(new Set(bought.lines), used(plan,previous,originalPlaces), used(next,frozen,nextPlaces));
+        baby.bought = { week: bought.week, lines: [...keep] };
+      }
+    }
+    baby.plan = next;
+    if (frozen) baby.frozen = frozen; else delete baby.frozen;
+    if (nextPlaces) baby.mealPlaces = nextPlaces; else delete baby.mealPlaces;
+    if (save({sync:next !== plan, verify:true})) return true;
+    if (originalPlaces) baby.mealPlaces = originalPlaces; else delete baby.mealPlaces;
+    if (previous) baby.frozen = previous; else delete baby.frozen;
+    baby.plan = plan; baby.bought = bought;
+    return false;
+  };
+  const dayChange = (baby, date, oldId, recipe) => {
+    if (state.baby !== baby || !canEditDay(date)) return false;
+    if (oldId != null && !weekRecipe(R.list[oldId])) return false;
+    const ids = [...(baby.plan[date] || [])], pos = ids.indexOf(oldId);
+    if (oldId != null && pos === -1) return false;
+    if (recipe) {
+      if (!canPlan(recipe) || (locked(recipe) && !isPremium()) || ids.includes(recipe.id)) return false;
+      if (pos >= 0) ids[pos] = recipe.id;
+      else if (ids.length < 8) ids.push(recipe.id);
+      else return false;
+    } else if (pos >= 0) ids.splice(pos, 1);
+    else return false;
+    const next = { ...baby.plan };
+    if (ids.length) next[date] = ids; else delete next[date];
+    return savePlan(baby, next, [date]);
+  };
+  // Plano gratuito de segunda a domingo. Acesso reavaliado à data da escrita,
+  // inclusive ao voltar de uma folha aberta antes da meia-noite ou do fim do Premium.
+  const weekLocked = () => PREM.weekPlan && !isPremium();
+  const freeWeekDates = () => weekOf(0);
+  const canEditDay = d => !weekLocked() || (stageKnown() && !healthPaused() && freeWeekDates().includes(d));
+  const weekRecipe = r => isPremium() || !locked(r);
+  const visiblePlan = d => planFor(d).filter(r => weekRecipe(r) && (!weekLocked() || canPlan(r)));
+  const frozenText = {
+    pt:{title:'Congelador', manage:'Gerir porções congeladas', portions:'Porções disponíveis',
+      intro:'Regista só o que já congelaste. Confirma os ingredientes e a conservação de cada porção antes de a usar.',
+      help:'No plano, usar uma porção retira esse prato das compras e dos pedidos. Podes desfazer antes de trocar ou retirar o prato.',
+      plus:'Acrescentar uma porção', minus:'Retirar uma porção', use:'Usar 1 porção', used:'Do congelador', undo:'Desfazer',
+      omitted:'Porções do congelador fora da lista', done:'Voltar ao plano', all:'Ver todos os pratos', own:'Ver plano e porções'},
+    es:{title:'Congelador', manage:'Gestionar raciones congeladas', portions:'Raciones disponibles',
+      intro:'Anota solo lo que ya has congelado. Comprueba los ingredientes y la conservación de cada ración antes de usarla.',
+      help:'En el menú, usar una ración quita ese plato de la compra y de las peticiones. Puedes deshacerlo antes de cambiar o quitar el plato.',
+      plus:'Añadir una ración', minus:'Retirar una ración', use:'Usar 1 ración', used:'Del congelador', undo:'Deshacer',
+      omitted:'Raciones congeladas fuera de la lista', done:'Volver al menú', all:'Ver todos los platos', own:'Ver menú y raciones'},
+    en:{title:'Freezer', manage:'Manage frozen portions', portions:'Available portions',
+      intro:'Only add food you have already frozen. Check the ingredients and storage of each portion before using it.',
+      help:'Using a portion in the plan leaves that dish out of shopping and requests. Undo before swapping or removing the dish.',
+      plus:'Add one portion', minus:'Remove one portion', use:'Use 1 portion', used:'From the freezer', undo:'Undo',
+      omitted:'Frozen portions left off the list', done:'Back to plan', all:'Show all dishes', own:'Show plan and portions'},
+    fr:{title:'Congélateur', manage:'Gérer les portions congelées', portions:'Portions disponibles',
+      intro:'Note seulement ce que tu as déjà congelé. Vérifie les ingrédients et la conservation de chaque portion avant de l’utiliser.',
+      help:'Utiliser une portion dans le menu retire ce plat des courses et des demandes. Tu peux annuler avant de changer ou de retirer le plat.',
+      plus:'Ajouter une portion', minus:'Retirer une portion', use:'Utiliser 1 portion', used:'Du congélateur', undo:'Annuler',
+      omitted:'Portions congelées exclues de la liste', done:'Retour au menu', all:'Voir tous les plats', own:'Voir menu et portions'}
+  };
+  // Não presumir que uma porção antiga usou uma alternativa ou omitiu um
+  // ingrediente opcional. A lista do congelador aplica as exclusões também a eles.
+  const frozenEligible = r => {
+    if (!weekRecipe(r) || !canPlan(r)) return false;
+    const {excluded, allowed} = recipeFits();
+    return r.foods.every(id => allowed(F.byId.get(id))) &&
+      !recipeGroups(r).some(group => excluded.has(group)) &&
+      !(state.baby.diet === 'vegan' && milkChoice(r.id));
+  };
+  const frozenCount = r => state.baby.frozen?.stock[r.id] || 0;
+  const fromFreezer = (d, r, frozen = state.baby.frozen) => !!frozen?.used[d]?.includes(r.id);
+  const atNursery = (d,r,places) => places?.[d]?.[r.id] === 'nursery';
+  const toCook = d => visiblePlan(d).filter(r => canPlan(r) && !fromFreezer(d,r) && !atNursery(d,r,state.baby.mealPlaces));
+  const adjustFrozen = (baby, r, delta, d) => {
+    if (state.baby !== baby || !sleepCurrent() || !frozenEligible(r) || ![1,-1].includes(delta)) return false;
+    const stock = {...baby.frozen?.stock}, used = {...baby.frozen?.used};
+    const n = frozenCount(r) + delta;
+    if (n < 0 || n > 99) return false;
+    if (n) stock[r.id] = n; else delete stock[r.id];
+    if (d) {
+      if (!canEditDay(d) || !visiblePlan(d).includes(r) || atNursery(d,r,baby.mealPlaces) || fromFreezer(d,r) !== (delta === 1)) return false;
+      used[d] = delta === 1 ? used[d].filter(id => id !== r.id) : [...(used[d] || []),r.id];
+    }
+    return savePlan(baby,baby.plan,d ? [d] : [],{stock,used});
+  };
+  const frozenButton = (week, fresh) => {
+    if (!stageKnown() || healthPaused()) return null;
+    const L = frozenText[state.lang], baby = state.baby;
+    const count = Object.keys(baby.frozen?.stock || {}).map(id=>R.list[id]).filter(frozenEligible)
+      .reduce((n,r)=>n+frozenCount(r),0);
+    return el('button', {class:'frozenOpen',type:'button','aria-haspopup':'dialog',onclick:e=>{
+      if (!e.currentTarget.isConnected || !fresh() || !sleepCurrent() || healthPaused() || !stageKnown()) return;
+      openFreezer(week,fresh);
+    }}, icon('recipes',18), count ? L.title + ' · ' + L.portions + ' · ' + count : L.manage);
+  };
+  const openFreezer = (week, fresh) => {
+    const baby = state.baby, L = frozenText[state.lang], lang = state.lang;
+    const guide = window.DiaryGuides?.[lang]?.find(g=>g.id==='storage');
+    const board = el('div',{class:'frozenBoard'}), list = el('div',{class:'frozenList'});
+    const valid = () => board.isConnected && sheetShown() && fresh() && state.lang === lang &&
+      !document.hidden && stageKnown() && !healthPaused() && sleepCurrent();
+    const planned = [...new Set(week.flatMap(visiblePlan))].filter(frozenEligible);
+    const pool = eligible().filter(frozenEligible), index = new Map();
+    const own = [...new Set([...planned, ...pool.filter(frozenCount)])];
+    let all = !own.length;
+    const search = el('input',{class:'search',type:'search',autocomplete:'off',placeholder:t().searchRecipes,
+      'aria-label':t().searchRecipes,oninput:()=>fill()});
+    const toggle = el('button',{class:'linkish frozenToggle',type:'button',onclick:()=>{all=!all;search.value='';fill();}});
+    const total = el('strong',{role:'status','aria-atomic':'true'});
+    const summary = () => { total.textContent = L.portions + ' · ' + pool.reduce((n,r)=>n+frozenCount(r),0); };
+    const row = r => {
+      const name = rx(r).t;
+      const number = el('strong',{class:'frozenNumber','aria-label':L.portions+' · '+name});
+      const paint = () => {
+        number.textContent = String(frozenCount(r)); minus.disabled = !frozenCount(r); plus.disabled = frozenCount(r)>=99;
+      };
+      const change = (delta, text, cls) => el('button',{class:cls,type:'button','aria-label':text+' · '+name,onclick:e=>{
+        if (!e.currentTarget.isConnected || !valid()) return closeSheet();
+        if (!adjustFrozen(baby,r,delta)) return;
+        if (!own.includes(r)) own.push(r);
+        paint(); summary(); render();
+      }},delta===1?'+':'−');
+      const minus = change(-1,L.minus,'frozenMinus'), plus = change(1,L.plus,'frozenPlus');
+      paint();
+      return el('div',{class:'frozenItem'},el('span',{},name),
+        el('div',{class:'frozenQuantity'},minus,number,plus));
+    };
+    const fill = () => {
+      if (board.isConnected && !valid()) return closeSheet();
+      const query = search.value.trim();
+      toggle.hidden = !own.length || !!query || own.length===pool.length;
+      toggle.textContent = all ? L.own : L.all;
+      const items = query ? pool.filter(recipeFilter(query,0,index)) : all ? pool : own;
+      list.replaceChildren(...(items.length ? items.map(row) : [el('p',{class:'muted'},t().recipesEmpty)]));
+    };
+    summary(); fill();
+    board.append(el('p',{},L.intro),el('p',{class:'muted'},L.help),total,search,toggle,list);
+    if (guide && (!guideLocked(guide) || isPremium())) board.append(el('button',{class:'linkish',type:'button',onclick:()=>openGuide(guide)},guide.title));
+    board.append(el('button',{class:'ghost',type:'button',onclick:closeSheet},L.done));
+    openSheet(sheetHead('',L.title),board);
+  };
+  const mealPlaceText = {
+    pt:{title:'Creche e lancheira', home:'Em casa', nursery:'Come na creche', box:'Leva de casa',
+      provided:'A creche fornece este prato. Fica fora das compras, da preparação e dos pedidos.',
+      pack:'Prepara a lancheira em casa. Os ingredientes entram nas compras.',
+      undo:'Para escolher a refeição da creche, desfaz o uso da porção.', omitted:'Pratos fornecidos pela creche fora da lista'},
+    es:{title:'Guardería y táper', home:'En casa', nursery:'En la guardería', box:'Lleva de casa',
+      provided:'La guardería ofrece este plato. No se incluye en la compra, la preparación ni las peticiones de ayuda.',
+      pack:'Prepara el táper en casa. Los ingredientes se incluyen en la compra.',
+      undo:'Para elegir la comida de la guardería, deshaz el uso de la ración.', omitted:'Platos de la guardería fuera de la lista'},
+    en:{title:'Daycare & lunchbox', home:'At home', nursery:'Daycare meal', box:'Packed lunch',
+      provided:'Daycare provides this dish. It stays off the shopping, meal prep and help lists.',
+      pack:'Pack this dish at home. The ingredients are on your shopping list.',
+      undo:'To choose a daycare meal, undo the frozen portion first.', omitted:'Daycare meals left off the list'},
+    fr:{title:'Crèche et repas à emporter', home:'À la maison', nursery:'À la crèche', box:'À emporter',
+      provided:'La crèche fournit ce plat. Il est exclu des courses, des préparations et des demandes d’aide.',
+      pack:'Prépare ce repas à la maison. Les ingrédients figurent sur la liste de courses.',
+      undo:'Pour choisir le repas de la crèche, annule l’utilisation de la portion.', omitted:'Repas de la crèche exclus de la liste'}
+  };
+  const mealPlaceRow = (d,r) => {
+    if (!frozenEligible(r) || !canEditDay(d)) return null;
+    const baby = state.baby, L = mealPlaceText[state.lang], used = fromFreezer(d,r);
+    const mode = baby.mealPlaces?.[d]?.[r.id] || 'home';
+    const choices = ['home','nursery','box'];
+    const change = e => {
+      const field = e.currentTarget, next = field.value;
+      if (!field.isConnected || next === mode) return;
+      field.value = mode;
+      if (state.baby !== baby || !sleepCurrent() || !canEditDay(d) || !visiblePlan(d).includes(r) ||
+          !frozenEligible(r) || !choices.includes(next) || (next === 'nursery' && fromFreezer(d,r))) return toast(t().localChanged);
+      const places = {...baby.mealPlaces,[d]:{...baby.mealPlaces?.[d],[r.id]:next}};
+      if (!savePlan(baby,baby.plan,[d],baby.frozen,places)) return;
+      const index = [...document.querySelectorAll('.mealPlace select')].indexOf(field);
+      render();
+      document.querySelectorAll('.mealPlace select')[index]?.focus({preventScroll:true});
+    };
+    const hint = used ? L.undo : mode === 'nursery' ? L.provided : mode === 'box' ? L.pack : '';
+    return el('div',{class:'mealPlace'+(mode === 'home' ? '' : ' away')},
+      el('label',{},el('span',{},L.title),
+        el('select',{'aria-label':[L.title,rx(r).t,dayLong(d)].join(' · '),onchange:change},
+          choices.map(v=>el('option',{value:v,selected:v===mode,disabled:v==='nursery' && used},L[v])))),
+      hint && el('span',{class:'mealHint'},hint));
+  };
+  const frozenRow = (d,r) => {
+    const baby = state.baby, L = frozenText[state.lang], used = fromFreezer(d,r), n = frozenCount(r);
+    if ((!n && !used) || !frozenEligible(r)) return null;
+    const action = used ? L.undo : L.use;
+    return el('div',{class:'frozenRow'},el('span',{},used ? L.used : L.title+' · '+n),
+      el('button',{class:used?'frozenUndo':'frozenUse',type:'button',disabled:used&&n>=99,
+        'aria-label':action+' · '+rx(r).t+' · '+dayLong(d),onclick:e=>{
+          if (!e.currentTarget.isConnected || !adjustFrozen(baby,r,used?1:-1,d)) return;
+          render();
+        }},action));
+  };
+  const hasMyWeek = () => stageKnown() && !healthPaused() && freeWeekDates().some(d => visiblePlan(d).length);
+  const weeklyText = {
+    pt: {
+      start: 'Planear esta semana grátis', back: 'Ver a minha semana', demo: 'Ver o exemplo',
+      label: 'Esta semana · Grátis', note: 'Escolhe receitas gratuitas e marca o que já tens. A cada segunda-feira começa uma nova semana.',
+      other: 'As receitas indisponíveis para este perfil ficam guardadas e não entram na lista.',
+      confirm: 'Retirar as receitas gratuitas desta semana? As outras receitas e os registos do diário ficam guardados.',
+      replace: 'Ao marcar um ingrediente, a lista desta semana substitui as marcas de outra semana. Os pratos planeados mantêm-se.',
+      review: 'Usar a lista desta semana', dates: 'A semana gratuita vai de segunda-feira a domingo.',
+      more: 'Outras semanas com Premium', add: 'Adicionar receitas', few: 'Para completar os dias em branco, podes repetir um prato.'
+    },
+    es: {
+      start: 'Planificar esta semana gratis', back: 'Ver mi semana', demo: 'Ver el ejemplo',
+      label: 'Esta semana · Gratis', note: 'Elige recetas gratuitas y marca lo que ya tienes. Cada lunes empieza una nueva semana.',
+      other: 'Las recetas no disponibles para este perfil se conservan y no se incluyen en la lista.',
+      confirm: '¿Quitar las recetas gratuitas de esta semana? Se conservan las demás recetas y los registros del diario.',
+      replace: 'Al marcar un ingrediente, la lista de esta semana sustituirá las marcas de otra semana. Se conservarán los platos planificados.',
+      review: 'Usar la lista de esta semana', dates: 'La semana gratuita va de lunes a domingo.',
+      more: 'Otras semanas con Premium', add: 'Añadir recetas', few: 'Para completar los días vacíos, puedes repetir un plato.'
+    },
+    en: {
+      start: 'Plan this week for free', back: 'See my week', demo: 'See the example',
+      label: 'This week · Free', note: 'Choose free recipes and tick what you already have. A new week starts every Monday.',
+      other: 'Recipes unavailable for this profile stay saved and are excluded from this list.',
+      confirm: 'Remove this week’s free recipes? Your other recipes and diary entries will be kept.',
+      replace: 'Checking an item will replace another week’s tick marks. Your planned dishes will be kept.',
+      review: 'Use this week’s list', dates: 'Your free week runs from Monday to Sunday.',
+      more: 'Other weeks with Premium', add: 'Add recipes', few: 'You can repeat a dish to fill any empty days.'
+    },
+    fr: {
+      start: 'Préparer cette semaine gratuitement', back: 'Voir ma semaine', demo: 'Voir l’exemple',
+      label: 'Cette semaine · Gratuit', note: 'Choisis des recettes gratuites et coche ce que tu as déjà. Une nouvelle semaine commence chaque lundi.',
+      other: 'Les recettes indisponibles pour ce profil restent enregistrées et sont exclues de la liste.',
+      confirm: 'Retirer les recettes gratuites de cette semaine ? Les autres recettes et les notes du journal seront conservées.',
+      replace: 'En cochant un article, tu remplaceras les coches d’une autre semaine. Tes plats prévus seront conservés.',
+      review: 'Utiliser la liste de cette semaine', dates: 'La semaine gratuite va du lundi au dimanche.',
+      more: 'Autres semaines avec Premium', add: 'Ajouter des recettes', few: 'Tu peux répéter un plat pour compléter les jours vides.'
+    }
+  };
+  const freeWeekStart = () => {
+    if (!weekLocked() || !stageKnown() || healthPaused()) return null;
+    const baby = state.baby, L = weeklyText[state.lang];
+    return el('button', { type:'button', class:'freeWeekStart', onclick: () => {
+      if (state.baby !== baby || !weekLocked() || !stageKnown() || healthPaused()) return;
+      if (sheet.open) closeSheet();
+      planOffset = 0; rseg = 'plan';
+      const room = zone?.book?.page;
+      if (!room || room.stack.at(-1)?.id !== 'recipes') tab = 'recipes';
+      render();
+      const host = document.querySelector('.roombody') || $('view');
+      host.querySelector('.freeWeekHead')?.focus({ preventScroll:true });
+      if (host.classList.contains('roombody')) host.scrollTop = 0; else window.scrollTo(0,0);
+    } }, icon('journal', 20), el('span', {}, hasMyWeek() ? L.back : L.start), el('span', { class:'chev', 'aria-hidden':'true' }, '›'));
+  };
+  const freeWeekHead = (week, segment) => {
+    if (!weekLocked()) return weekNav(week);
+    const L = weeklyText[state.lang];
+    return el('section', { class:'freeWeekHead', tabindex:'-1', 'aria-label':L.label },
+      el('div', { class:'freeWeekBar' }, el('strong', {}, L.label),
+        el('span', {}, [week[0], week[6]].map(d => fmtDate(d, {day:'numeric', month:'short'})).join(' – '))),
+      el('p', {}, L.note),
+      week.some(d => planFor(d).length !== visiblePlan(d).length) && el('p', {class:'freeWeekOmitted'}, L.other),
+      el('button', { type:'button', class:'linkish freeWeekPreview', onclick:()=>openWeekSample(segment) }, L.demo),
+      el('button', { type:'button', class:'linkish freeWeekMore', onclick:()=>openPaywall() }, L.more));
+  };
   const openDayPicker = r => {
+    if (!canPlan(r) || !weekRecipe(r)) return;
+    const baby = state.baby, W = t().weekTools;
     const start = parse(todayIso()), days = Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return iso(d); });
     openSheet(sheetHead('', t().chooseDay), el('p', { class: 'muted' }, rx(r).t),
-      el('div', { class: 'daylist' }, days.map(d => el('button', { class: 'ghost', onclick: () => { addToPlan(d, r.id); closeSheet(); render(); toast(t().planAdded); } }, dayLong(d)))));
+      weekLocked() && el('p',{class:'info'},weeklyText[state.lang].dates),
+      el('div', { class: 'daylist' }, days.filter(canEditDay).map(d => {
+        const ids = baby.plan[d] || [], reason = ids.includes(r.id) ? W.already : ids.length >= 8 ? W.full : '';
+        return el('button', { type: 'button', class: 'ghost', disabled: !!reason, onclick: () => {
+          if (!dayChange(baby, d, null, r)) return;
+          closeSheet(); render(); toast(t().planAdded);
+        } }, dayLong(d), reason && el('small', {}, ' · ' + reason));
+      })));
   };
-  const openRecipePicker = d => {
-    const box = el('div', { class: 'rlist' });
-    const fill = q => {
-      const items = eligible().filter(r => rx(r).t.toLowerCase().includes(q.toLowerCase()));
-      box.replaceChildren(...(items.length ? items.map(r => el('button', { class: 'recipe', onclick: () => { addToPlan(d, r.id); closeSheet(); render(); } },
-        recipeArt(r, 'thumb'), el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, rx(r).t), el('span', { class: 'muted' }, recipeMeta(r))))) : [el('p', { class: 'muted' }, t().recipesEmpty)]));
+  // Só acrescentar variantes à pesquisa em espanhol. Preservar as palavras
+  // da ficha apresentada e os mesmos filtros de acesso, etapa e segurança.
+  const ingredientWords = text => {
+    const words = recipeWords(text);
+    if (state.lang !== 'es') return words;
+    const variants = {boniato:'batata',boniatos:'batatas',brocoli:'brecol',platano:'banana',
+      platanos:'bananas',aguacate:'palta',aguacates:'paltas',calabaza:'zapallo',calabazas:'zapallos'};
+    return words.concat(words.map(word => variants[word]).filter(v => typeof v === 'string'));
+  };
+  const snackButton = toggle => el('button', { type:'button', class:'recipeSnacks', onclick:toggle },
+    ({pt:'Lanches',es:'Meriendas',en:'Snacks',fr:'Goûters'})[state.lang]);
+  const recipeFilter = (query, limit, index, snacks = false) => {
+    const terms = recipeWords(query);
+    return r => {
+      if (snacks && !r.meals.includes('snack')) return false;
+      if (limit && parseInt(r.tempo, 10) > limit) return false;
+      if (!terms.length) return true;
+      if (!index.has(r.id)) index.set(r.id, ingredientWords([rx(r).t, ...recipeText(r).ing].join(' ')));
+      const words = index.get(r.id);
+      return terms.every(term => words.some(word => word.startsWith(term)));
     };
-    fill('');
-    openSheet(sheetHead('', dayLong(d)), el('input', { class: 'search', type: 'search', placeholder: t().searchRecipes, 'aria-label': t().searchRecipes, oninput: e => fill(e.target.value) }), box);
   };
-  const plannedRow = (d, r) => el('div', { class: 'prow' }, recipeRow(r),
-    el('button', { class: 'del', 'aria-label': `${t().removeFromPlan}: ${rx(r).t}`, onclick: () => { removeFromPlan(d, r.id); render(); } }, icon('trash', 20)));
+  const recipeTimeButtons = choose => {
+    const Q = t().recipeFilters;
+    return el('div', { class: 'recipeTimes', role: 'group', 'aria-label': Q.label },
+      [0, 15, 20, 30].map(n => el('button', { type: 'button', 'data-minutes': String(n),
+        onclick: () => choose(n) }, n ? Q.until(n) : Q.any)));
+  };
+  const openRecipePicker = (d, previous = null) => {
+    if (!canEditDay(d)) return openWeekSample('plan');
+    const baby = state.baby, W = t().weekTools, Q = t().recipeFilters;
+    const box = el('div', { class: 'rlist' }), index = new Map();
+    const results = el('p', { class: 'recipeResults', role: 'status' });
+    let limit = 0;
+    const field = el('input', { class: 'search', type: 'search', autocomplete: 'off', placeholder: t().searchRecipes,
+      'aria-label': t().searchRecipes, oninput: () => fill(),
+      onkeydown: e => {
+        if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); closeSheet(); }
+      } });
+    let snacksOnly = false;
+    const snacks = snackButton(() => { snacksOnly = !snacksOnly; fill(); });
+    const times = recipeTimeButtons(n => { limit = n; fill(); });
+    const fill = () => {
+      const selected = baby.plan[d] || [];
+      snacks.setAttribute('aria-pressed', String(snacksOnly));
+      const items = eligible().filter(r => !selected.includes(r.id) && canPlan(r)).filter(recipeFilter(field.value, limit, index, snacksOnly));
+      for (const b of times.children) b.setAttribute('aria-pressed', String(Number(b.dataset.minutes) === limit));
+      results.textContent = Q.count(items.length);
+      box.replaceChildren(...(items.length ? items.map(r => el('button', { class: 'recipe', type: 'button', onclick: () => {
+        if (!dayChange(baby, d, previous?.id, r)) return;
+        closeSheet(); render(); toast(previous ? W.changed : t().planAdded);
+      } }, recipeArt(r, 'thumb'), el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, rx(r).t),
+        el('span', { class: 'muted' }, recipeMeta(r)),
+        frozenCount(r) && frozenEligible(r) ? el('span',{class:'frozenPick'},frozenText[state.lang].title+' · '+frozenCount(r)) : null))) : [el('p', { class: 'muted' }, t().recipesEmpty)]));
+    };
+    fill();
+    openSheet(sheetHead('', dayLong(d)), el('div', { class: 'planPicker' },
+      previous && el('p', { class: 'planPrevious' }, W.replace + ' · ', el('strong', {}, rx(previous).t)),
+      field, times, el('div', { class:'recipeSummary' }, snacks, results), box));
+  };
+  const plannedRow = (d, r) => {
+    const baby = state.baby, W = t().weekTools;
+    return el('div', { class: 'prow' }, recipeRow(r),
+      el('div', { class: 'planOptions' },
+        el('button', { type: 'button', class: 'planSwap', 'aria-label': W.swap + ' · ' + rx(r).t,
+          disabled: healthPaused() || !stageKnown(), onclick: () => { if (baby === state.baby) openRecipePicker(d, r); } }, W.swap),
+        el('button', { type: 'button', class: 'del', 'aria-label': t().removeFromPlan + ' · ' + rx(r).t,
+          onclick: () => { if (dayChange(baby, d, r.id, null)) render(); } }, icon('trash', 20))),
+      mealPlaceRow(d,r), !atNursery(d,r,baby.mealPlaces) && frozenRow(d,r));
+  };
+
   const weekNav = week => el('div', { class: 'week' },
     el('button', { class: 'wnav', 'aria-label': t().prevWeek, disabled: planOffset <= -4, onclick: () => { planOffset--; render(); } }, '‹'),
     el('strong', { class: 'wlabel' }, `${fmtDate(week[0], { day: 'numeric', month: 'short' })} – ${fmtDate(week[6], { day: 'numeric', month: 'short' })}`),
     el('button', { class: 'wnav', 'aria-label': t().nextWeek, disabled: planOffset >= 8, onclick: () => { planOffset++; render(); } }, '›'));
 
-  const viewPlan = () => {
-    const week = weekOf(planOffset);
-    const suggest = () => {
-      const pool = eligible(), used = new Set(week.flatMap(d => state.baby.plan[d] || []));
-      let k = Math.floor(parse(week[0]).getTime() / 864e5);
-      for (const d of week) {
-        if ((state.baby.plan[d] || []).length) continue;
-        for (let tries = 0; tries < pool.length; tries++) { const r = pool[k++ % pool.length]; if (!used.has(r.id)) { used.add(r.id); addToPlan(d, r.id); break; } }
-      }
-      render();
+  // A pesquisa manual mantém o catálogo. As sugestões automáticas também
+  // verificam alternativas escritas nos ingredientes sem ficha própria.
+  const suggestedRecipes = () => {
+    if (healthPaused()) return [];
+    const { fits, excluded } = recipeFits();
+    return eligible().filter(r => {
+      if (!r.foods.length || !r.foods.every(fits)) return false;
+      if (uncertainIngredient(r, excluded)) return false;
+      if ((excluded.has('milk') || state.baby.diet === 'vegan') && milkChoice(r.id)) return false;
+      return !(excluded.has('soy') && r.id === 44);
+    });
+  };
+  // Demonstração sem perfil. Apenas pratos gratuitos, sem idades, escolhas pessoais ou receita adaptada.
+  // O estado termina ao fechar esta folha. Não existe conversão da demonstração num plano real.
+  const demoWeekCopy = {
+    pt: {
+      open: 'Experimentar 7 dias de exemplo', title: 'Uma semana de exemplo', badge: 'Demonstração Premium',
+      note: 'Semana fictícia, sem ter em conta a idade ou as alergias. Nada fica guardado.',
+      try: 'Troca um prato para veres o que muda nas compras.',
+      shop: 'Marca o que já tens. Volta ao plano para trocares um prato.',
+      changed: 'Lista atualizada', more: 'A acrescentar', less: 'A retirar', reset: 'Repor o exemplo', end: 'Sair do exemplo'
+    },
+    es: {
+      open: 'Probar 7 días de ejemplo', title: 'Una semana de ejemplo', badge: 'Demostración Premium',
+      note: 'Semana ficticia, sin tener en cuenta la edad ni las alergias. No se guarda nada.',
+      try: 'Cambia un plato y mira qué necesitas comprar.',
+      shop: 'Marca lo que ya tienes. Vuelve al plan para cambiar un plato.',
+      changed: 'Lista actualizada', more: 'Añadir', less: 'Quitar', reset: 'Restablecer el ejemplo', end: 'Salir del ejemplo'
+    },
+    en: {
+      open: 'Try a sample week', title: 'A sample week', badge: 'Premium demo',
+      note: 'This example ignores age and allergies. Nothing is saved.',
+      try: 'Swap a dish to see how your shopping list changes.',
+      shop: 'Tick what you have. Go back to the plan to swap a dish.',
+      changed: 'List updated', more: 'Added', less: 'Removed', reset: 'Reset example', end: 'Leave example'
+    },
+    fr: {
+      open: 'Essayer 7 jours d’exemple', title: 'Une semaine fictive', badge: 'Démo Premium',
+      note: 'Exemple fictif, sans prise en compte de l’âge ni des allergies. Rien n’est enregistré.',
+      try: 'Change un plat pour voir la liste de courses se mettre à jour.',
+      shop: 'Coche ce que tu as déjà. Reviens au menu pour changer un plat.',
+      changed: 'Liste mise à jour', more: 'En plus', less: 'En moins', reset: 'Réinitialiser l’exemple', end: 'Quitter l’exemple'
+    }
+  };
+  const demoWeekPool = () => hasRecipes() ? [0,5,89,1,42,3,77,30,2,4,9,8,7,10,12,13,16,14]
+    .map(id => R.list[id]).filter(r => r && !locked(r) && rx(r).ing?.length).slice(0, 10) : [];
+  const demoWeekButton = onclick => demoWeekPool().length > 7 && el('button', {
+    class: 'ghost demoWeekOpen', type: 'button', onclick
+  }, demoWeekCopy[state.lang].open);
+  const openDemoWeek = (initial = 'plan', back, checked = []) => {
+    const pool = demoWeekPool(), lang = state.lang, L = demoWeekCopy[lang], W = t().weekTools;
+    if (pool.length < 8) return toast(W.noIdeas);
+    // O prato que sair volta ao fim da fila. A semana mantém sete pratos diferentes.
+    const days = pool.slice(0, 7), reserve = pool.slice(7);
+    const ui = { checked: new Set(), missing: false, sources: false };
+    // Transportar só as quantidades exatas de uma linha da demonstração.
+    const quantities = new Map(shoppingCounts(days, rx));
+    for (const line of checked) if (quantities.get(line) === 1) ui.checked.add(line);
+    const plan = el('div', { class: 'demoWeekPlan' });
+    const list = el('div', { class: 'demoWeekBoard' });
+    const status = el('span', { class: 'planAnnounce', role: 'status', 'aria-atomic': 'true' });
+    const hint = el('p', { class: 'demoWeekHint' });
+    const head = sheetHead('', L.title);
+    const move = destination => {
+      destination.focus({ preventScroll: true });
+      destination.scrollIntoView({ block: 'nearest' });
     };
-    const clear = () => { for (const d of week) delete state.baby.plan[d]; save(); render(); };
+    const tabs = el('div', { class: 'sampleTabs demoWeekTabs', role: 'group', 'aria-label': L.title },
+      [['plan', t().segPlan], ['shop', t().segShop]].map(([id, label]) =>
+        el('button', { type: 'button', 'data-segment': id, onclick: () => select(id) }, label)));
+    const select = (id, jump = false) => {
+      plan.hidden = id !== 'plan'; list.hidden = id !== 'shop';
+      hint.textContent = list.hidden ? L.try : L.shop;
+      for (const b of tabs.children) {
+        b.setAttribute('aria-pressed', String(b.dataset.segment === id));
+        if (jump && b.dataset.segment === id) { $('sheetBody').scrollTop = 0; move(b); }
+      }
+    };
+    // Comparação das linhas completas, com quantidades e sem somar unidades diferentes.
+    const difference = (prev, next) => {
+      const row = (title, items) => el('div', { class: 'demoWeekChange' },
+        el('b', {}, title), el('ul', {}, items.map(s => el('li', {}, s))));
+      const added = rx(next).ing.slice(), removed = [];
+      for (const item of rx(prev).ing) {
+        const i = added.indexOf(item);
+        if (i < 0) removed.push(item); else added.splice(i, 1);
+      }
+      return el('div', { class: 'demoWeekDelta' },
+        el('b', {}, L.changed),
+        added.length > 0 && row(L.more, added), removed.length > 0 && row(L.less, removed),
+        el('button', { type: 'button', class: 'linkish demoWeekToList', onclick: () => select('shop', true) }, W.toList));
+    };
+    const draw = (index = -1, prev = null) => {
+      plan.replaceChildren(...days.map((r, i) => {
+        const day = fmtDate('2024-01-0' + (i + 1), { weekday: 'long' }); // De segunda a domingo, sem datas reais.
+        const swap = () => {
+          if (state.lang !== lang || !plan.isConnected || days[i] !== r) return;
+          const before = days.slice();
+          days[i] = reserve.shift();
+          reserve.push(r);
+          ui.checked = retainPantry(ui.checked, before, days, rx);
+          draw(i, r);
+          move(plan.querySelectorAll('.demoWeekSwap')[i]);
+          status.textContent = day + ' · ' + rx(days[i]).t + '. ' + L.changed;
+        };
+        return el('div', { class: 'demoWeekDay' },
+          el('div', { class: 'exampleMeal demoWeekMeal', 'data-recipe': String(r.id) }, recipeArt(r, 'thumb'),
+            el('span', { class: 'sampleDish' }, el('span', { class: 'eyebrow' }, day),
+              el('b', {}, rx(r).t), el('span', { class: 'pnDuration' }, rx(r).tempo)),
+            el('button', { class: 'sampleSwap demoWeekSwap', type: 'button',
+              'aria-label': W.swap + ' · ' + day + ' · ' + rx(r).t, onclick: swap }, W.swap)),
+          i === index && difference(prev, r));
+      }));
+      list.replaceChildren(pantryBoard(days, ui, null, rx));
+    };
+    draw();
+    select(initial === 'shop' ? 'shop' : 'plan');
+    const reset = () => {
+      days.splice(0, days.length, ...pool.slice(0, 7));
+      reserve.splice(0, reserve.length, ...pool.slice(7));
+      ui.checked.clear(); ui.missing = false; ui.sources = false;
+      status.textContent = '';
+      draw(); select('plan', true);
+    };
+    const leave = () => {
+      if (typeof back !== 'function') return closeSheet();
+      back();
+      const entry = $('sheetBody').querySelector('.demoWeekOpen');
+      if (entry) move(entry);
+    };
+    openSheet(head, el('div', { class: 'demoWeek' },
+      el('div', { class: 'sampleIntro' }, isleImg('cesto'), el('div', {}, el('b', {}, L.badge), el('p', {}, L.note))),
+      tabs, hint, status, plan, list,
+      el('div', { class: 'demoWeekActions' },
+        el('button', { type: 'button', class: 'ghost demoWeekReset', onclick: reset }, L.reset),
+        el('button', { type: 'button', class: 'linkish demoWeekExit', onclick: leave }, L.end))));
+    const heading = head.querySelector('h2');
+    heading.tabIndex = -1; heading.focus({ preventScroll: true });
+  };
+
+  // Folha do alimento. O seletor serve só para consultar o texto, sem mudar o perfil.
+  // Referência visual apenas nas dez fichas que já usam um dedo como comprimento aos 6+.
+  const fingerFoods = new Set(['carrot','pumpkin','sweetpotato','potato','courgette','aubergine','turnip','bread','ryebread','tofu']);
+  const serveCopy = {
+    pt: {
+      all: 'Todas', zoom: 'Ampliar', small: 'Reduzir', off: 'Imagem indisponível. A preparação continua em texto.',
+      size: 'Compara o comprimento com o de um dedo teu. A imagem não está à escala.',
+      hint: 'Imagens ilustrativas, sem escala.', review: 'Revisão profissional pendente.'
+    },
+    es: {
+      all: 'Todas', zoom: 'Ampliar', small: 'Reducir', off: 'Imagen no disponible. Puedes leer cómo prepararlo.',
+      size: 'Compara la longitud con la de uno de tus dedos. La imagen no está a escala.',
+      hint: 'Imágenes ilustrativas, sin escala.', review: 'Revisión profesional pendiente.'
+    },
+    en: {
+      all: 'All', zoom: 'Enlarge', small: 'Reduce', off: 'Image unavailable. You can still read the preparation notes.',
+      size: 'Compare the length with one of your fingers. The image is not to scale.',
+      hint: 'Illustrations are not to scale.', review: 'Professional review pending.'
+    },
+    fr: {
+      all: 'Toutes', zoom: 'Agrandir', small: 'Réduire', off: 'Image indisponible. Les instructions restent accessibles.',
+      size: 'Comparez la longueur à celle de votre doigt. L’image n’est pas à l’échelle.',
+      hint: 'Illustrations sans échelle.', review: 'En attente de relecture professionnelle.'
+    }
+  };
+  const serveLength = text => {
+    const symbol = el('span', { 'aria-hidden': 'true' });
+    // Leitura do comprimento, sem régua ou sobreposição sobre a fotografia.
+    symbol.innerHTML = '<svg width="64" height="43" viewBox="0 0 64 43" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16h43c17 0 17 20 1 20H4M6 17v4m0 9v5M23 18v4m0 8v4M39 18v3m0 11v2"/><path d="M46 21h4a5 5 0 0 1 0 10h-4zM5 8h53m-53-4v8m53-8v8"/></svg>';
+    return el('div', { class: 'serveLength' }, symbol, el('span', {}, text));
+  };
+  // Esquemas originais para fichas sem fotografia licenciada. Só desenhar
+  // uma preparação já descrita para o alimento e a etapa. Sem escala.
+  const serveSketch = (id, index) => {
+    const ink = {
+      carrot: '#d9742d', pumpkin: '#e39827', sweetpotato: '#d88341', potato: '#e4c47d',
+      leek: '#a3ae67', onion: '#d8bd8b', aubergine: '#a69363', cabbage: '#869d59',
+      turnip: '#dec995', corn: '#dfb22e', asparagus: '#81a04c', mushroom: '#9d755b',
+      fennel: '#c4c985', garlic: '#e8d294', blueberry: '#66619d', rosemary: '#527044'
+    }[id];
+    if (typeof ink !== 'string') return null;
+    const mixed = ['onion','leek','cabbage','mushroom','garlic'].includes(id);
+    const kind = id === 'blueberry' ? 4 : id === 'rosemary' ? 5
+      : id === 'mushroom' && index===2 ? 2
+      : !index && ['garlic','mushroom'].includes(id) ? 6 : !index ? 0
+      : mixed ? 3 : index===1 && id!=='asparagus' ? 1 : 2;
+    const title = {
+      pt:['Puré','Esmagado','Pedaços pequenos e moles','Picado e misturado','Em quartos','Moído fino','Triturado e misturado'],
+      es:['Puré','Chafado','Trocitos blandos','Picado y mezclado','En cuartos','Molido fino','Triturado y mezclado'],
+      en:['Purée','Mashed','Small soft pieces','Finely chopped and mixed in','Quartered','Finely ground','Blended into the dish'],
+      fr:['Purée','Écrasé','Petits morceaux tendres','Haché et mélangé','En quartiers','Finement moulu','Mixé et incorporé']
+    }[state.lang][kind];
+    const bowl = '<path fill="#ddd1bb" d="M25 92a71 68 0 1 0 142 0 71 68 0 1 0-142 0"/>' +
+      '<circle cx="96" cy="87" r="71" fill="#fffffa" stroke="#ded5c2" stroke-width="2"/>' +
+      '<circle cx="96" cy="87" r="62" fill="none" stroke="#98aea6" stroke-dasharray="2 6" stroke-linecap="round" stroke-width="2"/>' +
+      '<circle cx="96" cy="87" r="53" fill="#f3ecde" stroke="#e7ddc9" stroke-width="2"/>';
+    const puree = '<path d="M51 83C50 58 76 41 96 44Q133 41 139 77C147 100 122 131 93 131C70 130 45 116 51 83" fill="currentColor"/>' +
+      '<g fill="none" stroke-linecap="round"><path d="M60 100C50 72 89 47 116 60S142 116 98 116Q65 114 73 87C80 69 117 72 115 89Q114 101 99 97" stroke="#7f441d" stroke-opacity=".2" stroke-width="6"/>' +
+      '<path d="M63 80C71 58 100 48 118 58M73 87C85 72 105 74 111 80M92 124Q120 129 130 106" stroke="white" opacity=".48" stroke-width="5"/></g>';
+    const base = '<g color="#e2bb77">' + puree + '</g>';
+    const pieces = [[72,66,21],[100,57,-12],[124,76,45],[93,81,-26],[64,94,5],[109,103,-10],[85,114,34],[125,96,-45],[99,120,16]];
+    const piece = '<path d="M-12 -4Q-9 -10 3 -8L13 -3Q15 4 6 8Q-4 12 -12 5Z" fill="currentColor" stroke="#7f552b" stroke-opacity=".24" stroke-width="2"/><path d="M-8 -3Q-4 -6 3 -4" fill="none" stroke="#fff" opacity=".53" stroke-linecap="round" stroke-width="3"/>';
+    const chopped = pieces.map(([x,y,a],i)=>'<g transform="translate('+x+' '+y+') rotate('+a+') scale('+
+      (kind===3 ? '.38 .27' : kind===2 ? (i%2 ? '.85 .93' : '.75 .68') : '1 .58')+')">'+piece+'</g>').join('');
+    const fork = '<g transform="translate(113 94) rotate(-44)" fill="#a2b1ad" stroke="#647875" stroke-width="2" stroke-linejoin="round"><path d="M-13 -21H-10V-3H-5V-21H-2V-3H3V-21H6V-3H10V-21H13V0Q13 11 4 13L7 72Q0 84 -7 72L-4 13Q-13 11 -13 0Z"/><path d="M-2 17V68" stroke="white" stroke-opacity=".7"/></g>';
+    const quarters = [0,90,180,270].map(n=>'<g transform="rotate('+n+' 96 87)"><path d="M101 82V42A40 40 0 0 1 141 82Z" fill="currentColor"/><path d="M104 79V47A36 36 0 0 1 136 79Z" fill="#c6bcce"/><path d="M114 72l3 -4m6 5 2 -1m-15 -8 2 -3" stroke="#71608b" stroke-width="2" stroke-linecap="round"/></g>').join('');
+    const herbs = Array.from({length:44},(_,i)=>'<circle cx="'+(96+Math.cos(i*2.4)*Math.sqrt(i)*4.7).toFixed(1)+'" cy="'+(88+Math.sin(i*2.4)*Math.sqrt(i)*4.7).toFixed(1)+'" r="1.7" fill="currentColor"/>').join('');
+    const blended = base + '<path d="M75 69 Q117 55 124 78 C135 99 104 118 85 105 Q69 89 92 81 Q107 78 109 88" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="7"/>';
+    const shape = [puree,puree+chopped+fork,chopped,base+chopped,quarters,base+herbs,blended][kind];
+    const drawing = el('span',{class:'serveSketch','aria-hidden':'true'});
+    // A geometria e as cores acima são constantes internas. O texto fica fora do SVG.
+    drawing.innerHTML='<svg viewBox="0 0 192 172" width="100%" aria-hidden="true" focusable="false"><rect width="192" height="172" rx="14" fill="#f1e7d5"/>'+bowl+'<g color="'+ink+'">'+shape+'</g></svg>';
+    return {drawing,title};
+  };
+  const servePicture = (food, index, L) => {
+    const stage = SERVE_STAGES[index], src = SERVE_PHOTOS[food.id + '-' + stage];
+    const sketch = !src && serveSketch(food.id, index);
+    if (!src && !sketch) return null;
+    const label = el('span', {}), desc = fname(food) + ' · ' + t().stage(stage) + (sketch ? ' · ' + sketch.title : '');
+    const zoom = el('button', { type: 'button', class: 'serveZoom', onclick: () =>
+      resize(zoom.getAttribute('aria-expanded') !== 'true') });
+    const resize = big => {
+      label.textContent = big ? L.small : L.zoom;
+      zoom.setAttribute('aria-label', label.textContent + ' · ' + desc);
+      zoom.setAttribute('aria-expanded', String(big));
+    };
+    resize(false);
+    if (sketch) zoom.append(sketch.drawing, el('span',{class:'sketchTitle'},sketch.title), label);
+    else zoom.append(el('img', { class: 'sphoto', alt: '', loading: 'lazy', width: 640, height: 640,
+      onerror: () => zoom.replaceWith(el('span', { class: 'fine serveUnavailable' }, L.off)), src }), label);
+    return zoom;
+  };
+  const serveGuide = (food, lines, now) => {
+    const L = serveCopy[state.lang], title = t().serveTitle;
+    const stages = food.min12 ? [12] : SERVE_STAGES;
+    const rows = stages.map(stage => {
+      const i = SERVE_STAGES.indexOf(stage);
+      return el('div', {
+        class: 'srow' + (i === now ? ' now' : ''), 'data-stage': SERVE_STAGES[i]
+      },
+        el('span', { class: 'sage' }, t().stage(SERVE_STAGES[i]), i === now && el('b', {}, t().serveNow)),
+        el('div', { class: 'serveReading' }, el('p', {}, lines[i]), servePicture(food, i, L)),
+        i === 0 && fingerFoods.has(food.id) && serveLength(L.size));
+    });
+    const choices = [...stages, 0].map(stage => el('button', {
+      type: 'button', 'data-stage': stage, onclick: () => choose(stage)
+    }, stage ? t().stage(stage) : L.all));
+    const choose = stage => {
+      choices.forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.stage) === stage)));
+      rows.forEach((row, i) => { row.hidden = stage !== 0 && stage !== stages[i]; });
+    };
+    choose(SERVE_STAGES[now] || 0);
+    return el('section', { class: 'serveGuide', 'aria-label': title },
+      el('div', { class: 'serveHeading' }, el('h3', { class: 'sub' }, title),
+        el('button', { type: 'button', class: 'serveSources', onclick: event => {
+          const ref = event.currentTarget.closest('#sheetBody')?.querySelector('.healthSources');
+          if (!ref) return;
+          ref.open = true;
+          ref.querySelector('summary').focus();
+          ref.scrollIntoView({ block: 'start' });
+        } }, t().safety.references)),
+      stages.length > 1 && el('div', { class: 'serveStages', role: 'group', 'aria-label': title }, choices),
+      el('p', { class: 'serveCaption' }, L.hint, !(CFG.content?.reviewedBy && CFG.content?.reviewedOn) && ' ' + L.review),
+      el('div', { class: 'serve', 'aria-live': 'polite' }, rows));
+  };
+
+  // A entrada rápida não cria um perfil de demonstração no diário. O exemplo
+  // usa duas linhas do catálogo e só liga à semana fictícia em memória.
+  const kitchenCopy = {
+    pt: {
+      intro: 'Uma receita em 10 minutos?', action: 'Experimentar com maçã e aveia',
+      demo: 'Exemplo gratuito', note: 'Perfil fictício. Não tem em conta a idade ou as alergias do teu bebé. Nada fica guardado.',
+      pick: 'Marca o que tens em casa.', need: 'Falta conferir', done: 'Já marcaste os dois ingredientes principais.',
+      lead: 'Ver a semana com estas escolhas', pair: 'Experimentar com', unavailable: 'As sugestões pessoais precisam da etapa do bebé. Podes explorar um exemplo.'
+    },
+    es: {
+      intro: '¿Qué preparo en 10 minutos?', action: 'Probar con manzana y avena',
+      demo: 'Ejemplo gratuito', note: 'Perfil ficticio. No tiene en cuenta la edad ni las alergias de tu bebé. No se guarda nada.',
+      pick: 'Marca lo que tienes en casa.', need: 'Por comprobar', done: 'Ya has marcado los dos ingredientes principales.',
+      lead: 'Ver el menú y actualizar la compra', pair: 'Probar con', unavailable: 'Para personalizar las ideas necesitamos saber en qué etapa está tu bebé. Puedes probar un ejemplo.'
+    },
+    en: {
+      intro: 'A recipe in 10 minutes?', action: 'Try it with apple and oats',
+      demo: 'Free example', note: 'A fictional profile. This example ignores your baby’s age and allergies. Nothing is saved.',
+      pick: 'Tick what you have at home.', need: 'Still to check', done: 'You’ve ticked both main ingredients.',
+      lead: 'Use these choices in a sample week', pair: 'Try with', unavailable: 'Personalised ideas need your baby’s stage. You can try an example.'
+    },
+    fr: {
+      intro: 'Une recette en 10 minutes ?', action: 'Essayer avec de la pomme et de l’avoine',
+      demo: 'Exemple gratuit', note: 'Profil fictif. Cet exemple ne tient pas compte de l’âge ni des allergies de ton bébé. Rien n’est enregistré.',
+      pick: 'Coche ce que tu as chez toi.', need: 'À vérifier', done: 'Tu as coché les deux ingrédients principaux.',
+      lead: 'Voir le menu avec cette sélection', pair: 'Essayer avec', unavailable: 'Pour personnaliser les idées, il faut connaître l’étape de bébé. Tu peux explorer un exemple.'
+    }
+  };
+  const kitchenTry = () => {
+    const lang = state.lang, L = kitchenCopy[lang], r = R.list[0], person = state.baby;
+    const available = () => state.lang === lang && state.baby === person && !isPremium() &&
+      ageMonths() == null && state.started !== false && !person.premature && !healthPaused() &&
+      r && !locked(r) && !incompatible(r);
+    if (!available()) return null;
+    const open = () => {
+      if (!available()) return;
+      const ids = ['apple','oats'], selected = new Set(), title = sheetHead('',L.demo);
+      const lines = stockLines[r.id].split(' '), line = k => rx(r).ing[lines.indexOf(k)];
+      const note = el('p',{class:'tryMissing',role:'status','aria-atomic':'true'});
+      const update = () => {
+        const missing = ids.filter(k=>!selected.has(k)).map(k=>fname(F.byId.get(k)));
+        note.textContent = missing.length ? L.need + ' · ' + missing.join(' + ') : L.done;
+      };
+      const options = ids.map(k=>{
+        const f = F.byId.get(k);
+        const b = el('button',{class:'tryAvailable',type:'button','aria-pressed':'false',onclick:()=>{
+          if (!available()) return closeSheet();
+          if (selected.has(k)) selected.delete(k); else selected.add(k);
+          b.setAttribute('aria-pressed',String(selected.has(k))); update();
+        }}, foodArt(f,'tileart'), el('span',{},line(k)),el('span',{class:'tryCheck','aria-hidden':'true'},'✓'));
+        return b;
+      });
+      update();
+      const next = el('button',{class:'primary tryWeek',type:'button',onclick:()=>{
+        if (!available()) return closeSheet();
+        openDemoWeek('plan',open,[...selected].map(line));
+      }},L.lead);
+      openSheet(title,el('section',{class:'tryKitchen'},
+        el('p',{class:'fine'},L.note),
+        el('div',{class:'tryPlate'},recipeArt(r,'thumb'),el('div',{},el('b',{},rx(r).t),el('p',{},rx(r).tempo))),
+        el('b',{},L.pick),el('div',{class:'tryOptions'},options),note,
+        demoWeekPool().length > 7 && next));
+      const heading = title.querySelector('h2');
+      heading.tabIndex = -1; heading.focus({preventScroll:true});
+    };
+    return el('button',{class:'kitchenTry',type:'button','aria-haspopup':'dialog',onclick:open},
+      recipeArt(r,'thumb'),el('span',{},el('b',{},L.intro),el('small',{},L.action)),el('span',{'aria-hidden':'true'},'›'));
+  };
+
+  // Partilha pontual. Só passam o nome do prato e as linhas da lista de compras
+  // da receita adaptada. Os dias e pratos são escolhidos antes de rever o texto.
+  const weekShareText = {
+    pt:{title:'Partilhar a semana', choose:'O que queres incluir?', dishes:'Pratos do plano', shopping:'Compras em falta',
+      task:'Pedir ajuda (opcional)', info:'Só informar', cook:'Preparar os pratos', shop:'Fazer as compras', both:'Comprar e cozinhar',
+      ask:{cook:'Podes preparar estes pratos?', shop:'Podes comprar o que falta?', both:'Podes fazer as compras e preparar estes pratos?'},
+      dated:'Pedido de ', replace:'Este pedido substitui o anterior.', update:'Pedido atualizado', note:'Esta mensagem não se atualiza automaticamente.',
+      pick:'Escolhe os pratos', hint:'Só para os pratos escolhidos. O que já tens fica de fora.',
+      privacy:'Sem nomes, notas, diário ou conversas. Revê o texto antes de escolher o destino.', review:'Rever texto', copied:'Texto copiado.'},
+    es:{title:'Compartir la semana', choose:'¿Qué quieres incluir?', dishes:'Platos del menú', shopping:'Lo que falta por comprar',
+      task:'Pedir ayuda (opcional)', info:'Solo informar', cook:'Preparar los platos', shop:'Hacer la compra', both:'Comprar y cocinar',
+      ask:{cook:'¿Puedes preparar estos platos?', shop:'¿Puedes comprar lo que falta?', both:'¿Puedes hacer la compra y preparar estos platos?'},
+      dated:'Petición del ', replace:'Esta petición sustituye a la anterior.', update:'Petición actualizada', note:'Este mensaje no se actualiza automáticamente.',
+      pick:'Elige los platos', hint:'Solo para los platos elegidos. Se excluye lo que ya tienes.',
+      privacy:'Sin nombres, notas, diario ni conversaciones. Revisa el texto antes de elegir el destino.', review:'Revisar texto', copied:'Texto copiado.'},
+    en:{title:'Share the week', choose:'What would you like to include?', dishes:'Planned dishes', shopping:'Still to buy',
+      task:'Ask for help (optional)', info:'Just share the list', cook:'Prepare the dishes', shop:'Do the shopping', both:'Shop and cook',
+      ask:{cook:'Can you prepare these dishes?', shop:'Can you buy the items below?', both:'Can you do the shopping and prepare these dishes?'},
+      dated:'Requested on ', replace:'This request replaces the previous one.', update:'Updated request', note:'This message won’t update automatically.',
+      pick:'Choose the dishes', hint:'Only for the dishes you select. Items you already have are left out.',
+      privacy:'No names, notes, diary entries or conversations. Review the text before choosing where to share it.', review:'Review text', copied:'Text copied.'},
+    fr:{title:'Partager la semaine', choose:'Que veux-tu inclure ?', dishes:'Plats prévus', shopping:'Reste à acheter',
+      task:'Demander de l’aide (facultatif)', info:'Informer seulement', cook:'Préparer les plats', shop:'Faire les courses', both:'Courses et cuisine',
+      ask:{cook:'Peux-tu préparer ces plats ?', shop:'Peux-tu acheter ce qui manque ?', both:'Peux-tu faire les courses et préparer ces plats ?'},
+      dated:'Demande du ', replace:'Cette demande remplace la précédente.', update:'Demande mise à jour', note:'Ce message ne se met pas à jour automatiquement.',
+      pick:'Choisis les plats', hint:'Seulement pour les plats choisis. Ce que tu as déjà est exclu.',
+      privacy:'Sans noms, notes, journal ni conversations. Relis le texte avant de choisir le destinataire.', review:'Relire le texte', copied:'Texte copié.'}
+  };
+  // A divisão só existe enquanto esta lista está aberta. Cada linha inteira fica
+  // a cargo de uma pessoa, mesmo quando várias receitas usam a mesma quantidade.
+  const splitCopy = {
+    pt:{title:'Dividir as compras',edit:'Rever a divisão',pick:'O que fica para a outra pessoa?',mine:'Só a minha parte',
+      theirs:'Outra pessoa',me:'Comigo',clear:'Desfazer divisão',review:'Aplicar e rever pedido',
+      ask:'Podes comprar só estes artigos?',hint:'Escolhe o que queres pedir. O resto fica contigo.',
+      local:'A divisão dura até saíres desta lista. Nada é enviado automaticamente.'},
+    es:{title:'Repartir la compra',edit:'Revisar el reparto',pick:'¿Qué le toca a la otra persona?',mine:'Solo mi parte',
+      theirs:'Otra persona',me:'Me toca a mí',clear:'Deshacer reparto',review:'Aplicar y revisar la petición',
+      ask:'¿Puedes comprar solo estos artículos?',hint:'Elige lo que quieres pedir. El resto te toca a ti.',
+      local:'El reparto se pierde al salir de esta lista. No se envía nada automáticamente.'},
+    en:{title:'Split the shopping',edit:'Review the split',pick:'What should the other person get?',mine:'Just my part',
+      theirs:'Other person',me:'Me',clear:'Undo split',review:'Apply and review request',
+      ask:'Can you buy just these items?',hint:'Choose what to ask for. The rest is yours.',
+      local:'The split lasts until you leave this list. Nothing is sent automatically.'},
+    fr:{title:'Répartir les courses',edit:'Revoir la répartition',pick:'Que prend l’autre personne ?',mine:'Ma part uniquement',
+      theirs:'Autre personne',me:'Moi',clear:'Annuler la répartition',review:'Appliquer et relire la demande',
+      ask:'Peux-tu acheter uniquement ces articles ?',hint:'Coche ce que tu veux demander. Tu t’occupes du reste.',
+      local:'La répartition disparaît quand tu quittes cette liste. Aucun envoi automatique.'}
+  };
+  const weekShareButton = (week, fromShop = false, split = null) => {
+    if (!week.some(d => toCook(d).length)) return null;
+    const L = weekShareText[state.lang], baby = state.baby, limited = weekLocked();
+    const available = () => (!split || split.fresh()) && baby === state.baby && limited === weekLocked() && !healthPaused() &&
+      week[0] === weekOf(limited ? 0 : planOffset)[0] && week.every(canEditDay) && sleepCurrent();
+    return el('button', { type:'button', class:split ? 'splitOpen ghost' : 'weekShareOpen ghost', 'aria-haspopup':'dialog', onclick:e => {
+      if (!e.currentTarget.isConnected || !available()) return toast(t().localChanged);
+      const rows = week.flatMap(day => toCook(day).map(recipe => ({day, recipe})));
+      if (rows.length) openWeekShare(week, rows, fromShop, available, e.currentTarget, split);
+    } }, split ? splitCopy[state.lang].title : [icon('share',17), L.title]);
+  };
+  const openWeekShare = (week, rows, fromShop, available, opener, split) => {
+    const S = split && splitCopy[state.lang], assigned = new Set(split?.assigned);
+    const L = weekShareText[state.lang], H = t().handoff, valid = sleepScope();
+    const panel = el('div', {class:'familySummary weekShare'}), body = $('sheetBody');
+    const bought = state.baby.bought;
+    const checked = new Set(bought.week === week[0] ? bought.lines : []);
+    const selected = new Set(rows);
+    const missing = () => shoppingCounts([...selected].map(row => row.recipe)).filter(([s]) => !checked.has(s));
+    const request = () => missing().filter(([line]) => !split || assigned.has(line));
+    const dishes = el('input',{type:'checkbox',checked:!fromShop, onchange:sync});
+    const shopping = el('input',{type:'checkbox',checked:fromShop && missing().length > 0, onchange:sync});
+    const task = el('select',{class:'weekShareTask',onchange:()=>{ replace.checked = false; hint(); }});
+    const shopHint = el('div',{class:'muted weekShareHint'},L.hint);
+    const note = el('div',{class:'muted weekShareNote',role:'status'});
+    const replace = el('input',{type:'checkbox',class:'weekShareReplace'});
+    const revision = el('div',{class:'weekShareRevision'},el('label',{class:'familyHealth'},replace,L.replace));
+    function hint() {
+      revision.hidden = !task.value;
+      if (!task.value) replace.checked = false;
+      note.textContent = task.value ? L.note : '';
+    }
+    const next = el('button',{type:'button',class:'primary familyReview weekShareReview',onclick:review},S ? S.review : L.review);
+    const none = el('div',{class:'muted',role:'status'});
+    const dismiss = () => { if (panel.isConnected) closeSheet(); cleanup(); };
+    const changed = e => {
+      if (!e.key || [KEY, ME_KEY, ACC_KEY, healthKey(state.current)].includes(e.key) || !valid()) dismiss();
+    };
+    const hide = () => { if (document.hidden) dismiss(); };
+    const detach = new MutationObserver(() => {
+      if (!panel.isConnected) cleanup();
+      else if (!opener.isConnected) dismiss();
+    });
+    const timer = setTimeout(dismiss,300000);
+    function cleanup() {
+      detach.disconnect();
+      clearTimeout(timer);
+      sheet.removeEventListener('close',cleanup);
+      window.removeEventListener('storage',changed);
+      window.removeEventListener('pagehide',dismiss);
+      document.removeEventListener('visibilitychange',hide);
+      panel.replaceChildren();
+      panel.remove();
+    }
+    function current() {
+      if (!panel.isConnected || !sheetShown()) return false;
+      if (!document.hidden && opener.isConnected && valid() && available() && state.baby.bought === bought &&
+          rows.every(({day,recipe}) => toCook(day).includes(recipe))) return true;
+      dismiss(); return false;
+    }
+    // Só um pedido inclui a hora local da pré-visualização. Voltar a editar renova a hora.
+    function message(stamp) {
+      const blocks = [];
+      if (dishes.checked && selected.size) {
+        const days = week.map(d => {
+          const names = rows.filter(row => row.day === d && selected.has(row)).map(row => '• ' + rx(row.recipe).t);
+          return names.length ? [dayLong(d),...names].join('\n') : '';
+        }).filter(Boolean);
+        blocks.push([L.dishes,...days].join('\n\n'));
+      }
+      if (shopping.checked) {
+        const lines = request().map(([line,n]) => '• ' + line + (n > 1 ? ' ×' + n : ''));
+        if (lines.length) blocks.push([L.shopping,...lines].join('\n'));
+      }
+      if (task.value && blocks.length) {
+        const tag = replace.checked ? L.update + ' · ' + L.replace + '\n' : '';
+        blocks.unshift(tag + (S ? S.ask : L.ask[task.value]) + '\n' + L.dated + stamp);
+        blocks.push(L.note);
+      }
+      return blocks.join('\n\n');
+    }
+    function sync() {
+      const empty = !missing().length;
+      none.textContent = empty && selected.size ? t().weekTools.complete : '';
+      shopping.disabled = empty;
+      shopHint.hidden = empty || !shopping.checked;
+      next.disabled = !selected.size || (!dishes.checked && (!shopping.checked || empty));
+      const options = [''];
+      if (selected.size && dishes.checked) options.push('cook');
+      if (!empty && shopping.checked) options.push('shop');
+      if (options.length === 3) options.push('both');
+      const prev = task.value;
+      task.replaceChildren(...options.map(value => el('option',{value},value ? L[value] : L.info)));
+      task.value = options.includes(prev) ? prev : '';
+      task.disabled = next.disabled;
+      hint();
+    }
+    function splitEditor() {
+      const heading = el('strong',{tabIndex:-1},S.pick);
+      const total = missing().length;
+      const update = () => {
+        next.disabled = !assigned.size;
+        none.textContent = S.theirs + ' · ' + assigned.size + '  /  ' + S.me + ' · ' + (total-assigned.size);
+      };
+      const choices = missing().map(([line,n]) => {
+        const input = el('input',{type:'checkbox',checked:assigned.has(line),onchange:()=>{
+          if (input.checked) assigned.add(line); else assigned.delete(line);
+          update();
+        }});
+        return el('label',{class:'familyHealth'},input,line + (n > 1 ? ' ×' + n : ''));
+      });
+      task.replaceChildren(el('option',{value:'shop'},L.shop));
+      hint(); update();
+      panel.replaceChildren(heading,el('div',{class:'muted'},S.hint),
+        el('div',{class:'splitChoices'},choices),none,revision,el('div',{class:'muted'},S.local),next);
+      body.scrollTop = 0; heading.focus({preventScroll:true});
+    }
+    function edit() {
+      if (split) return splitEditor();
+      const choice = (box,title) => el('label',{class:'familyHealth'},box,title);
+      const groups = week.map(d => {
+        const choices = rows.filter(row => row.day === d);
+        if (!choices.length) return null;
+        return el('fieldset', {class:'weekShareDay'}, el('legend',{},dayLong(d)), choices.map(row => {
+          const box = el('input',{type:'checkbox',checked:selected.has(row),onchange:()=>{
+            if (box.checked) selected.add(row); else selected.delete(row);
+            sync();
+          }});
+          return choice(box,rx(row.recipe).t);
+        }));
+      });
+      const heading = el('strong',{tabIndex:-1},L.choose);
+      panel.replaceChildren(heading,el('div',{class:'weekShareOptions'},choice(dishes,L.dishes),choice(shopping,L.shopping)),
+        none, shopHint, el('strong',{},L.pick), ...groups.filter(Boolean),
+        el('label',{class:'weekShareAsk'},L.task,task),revision,note,
+        el('div',{class:'muted'},L.privacy),next);
+      sync(); body.scrollTop = 0; heading.focus({preventScroll:true});
+    }
+    function review() {
+      if (!current() || !next.isConnected || next.disabled) return;
+      const stamp = task.value && new Intl.DateTimeFormat(state.lang,{
+        day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
+      }).format(new Date());
+      const text = message(stamp);
+      if (!text) return;
+      if (split) split.apply(assigned);
+      const preview = el('textarea', {class:'familyPreview weekSharePreview', value:text, readOnly:true, autocomplete:'off',
+        rows:Math.min(11,text.split('\n').length+1),'aria-label':L.title});
+      const status = el('div',{role:'status',class:'muted'});
+      const check = () => {
+        if (!preview.isConnected || !current()) return false;
+        if (text === preview.value && message(stamp) === text) return true;
+        dismiss(); return false;
+      };
+      const select = () => { preview.focus(); preview.select(); preview.setSelectionRange(0,text.length); status.textContent = H.manual; };
+      const copy = el('button',{type:'button',class:'ghost weekShareCopy',onclick:async()=>{
+        if (!check()) return;
+        if (!navigator.clipboard?.writeText) return select();
+        try { await navigator.clipboard.writeText(text); status.textContent = L.copied; }
+        catch { if (check()) select(); }
+      }},navigator.clipboard?.writeText ? H.copy : H.select);
+      const share = typeof navigator.share === 'function' && el('button',{type:'button',class:'primary weekShareSend',onclick:async()=>{
+        if (!check() || share.disabled) return;
+        share.disabled = true;
+        try { await navigator.share({text}); }
+        catch (err) { if (err?.name !== 'AbortError') status.textContent = H.failed; }
+        finally { share.disabled = false; }
+      }},H.share);
+      panel.replaceChildren(el('strong',{},H.review),preview,el('div',{class:'muted'},L.privacy),status,
+        el('div',{class:'familySend'},copy,share),
+        el('button',{type:'button',class:'linkish familyEdit weekShareEdit',onclick:()=>{ if (current()) edit(); }},H.edit));
+      body.scrollTop = 0; preview.focus({preventScroll:true});
+    }
+    openSheet(sheetHead('',S ? S.title : L.title),panel);
+    edit();
+    sheet.addEventListener('close',cleanup);
+    window.addEventListener('storage',changed);
+    window.addEventListener('pagehide',dismiss);
+    document.addEventListener('visibilitychange',hide);
+    detach.observe(body,{childList:true});
+    detach.observe($('view'),{childList:true});
+  };
+
+  const viewPlan = () => {
+    const limited = weekLocked(), L = weeklyText[state.lang];
+    const week = weekOf(limited ? 0 : planOffset), baby = state.baby, W = t().weekTools;
+    const filled = week.filter(d => visiblePlan(d).length).length;
+    const fresh = () => state.baby === baby && limited === weekLocked() && week.every(canEditDay) && (!limited || week[0] === weekOf(0)[0]);
+    const shopping = () => { if (fresh()) { rseg = 'shop'; render(); } };
+    const suggest = () => {
+      if (!fresh()) return;
+      const pool = suggestedRecipes().filter(canPlan), next = { ...baby.plan };
+      const used = new Set(week.flatMap(d => next[d] || []));
+      let k = Math.floor(parse(week[0]).getTime() / 864e5);
+      const changed = [];
+      for (const d of week) {
+        if (visiblePlan(d).length || next[d]?.length >= 8) continue;
+        for (let tries = 0; tries < pool.length; tries++) {
+          const r = pool[k++ % pool.length];
+          if (!used.has(r.id)) { used.add(r.id); next[d] = [...(next[d] || []),r.id]; changed.push(d); break; }
+        }
+      }
+      if (!changed.length) return toast(W.noIdeas);
+      if (savePlan(baby, next, changed)) render();
+    };
+    const clear = () => {
+      if (!fresh()) return;
+      openSheet(sheetHead('', t().planClear), el('p', {}, limited ? L.confirm : W.confirm),
+        el('div', { class: 'btnrow' }, el('button', { class: 'ghost', type: 'button', onclick: closeSheet }, W.cancel),
+          el('button', { class: 'primary confirmClear', type: 'button', onclick: () => {
+            if (!fresh()) return closeSheet();
+            const next = { ...baby.plan };
+            for (const d of week) {
+              const kept = planFor(d).filter(r => !visiblePlan(d).includes(r)).map(r => r.id);
+              if (kept.length) next[d] = kept; else delete next[d];
+            }
+            if (savePlan(baby, next, week)) { closeSheet(); render(); }
+          } }, t().planClear)));
+    };
     return [
-      weekNav(week),
-      el('div', { class: 'btnrow', style: 'margin-top:0' }, el('button', { class: 'primary', onclick: suggest }, t().planSuggest),
-        el('button', { class: 'ghost', disabled: !week.some(d => state.baby.plan[d]), onclick: clear }, t().planClear)),
+      freeWeekHead(week, 'plan'),
+      el('div', { class: 'planOverview' },
+        el('div', { class: 'planHeading' }, el('strong', {}, W.days + ' · ' + filled + ' / 7'),
+          el('button', { class: 'linkish planClear', type: 'button', disabled: !filled, onclick: clear }, t().planClear)),
+        el('div', { class: 'planMeter', 'aria-hidden': 'true' }, week.map(d => el('span', { class: visiblePlan(d).length ? 'filled' : '' }))),
+        frozenButton(week, fresh),
+        filled > 0 && batchButton(week),
+        filled < 7 && el('button', { class: 'primary planSuggest', type: 'button', disabled: healthPaused() || !stageKnown(), onclick: suggest }, t().planSuggest),
+        limited && filled > 0 && filled < 7 && el('p', { class:'fine freeWeekFew' }, L.few),
+        (filled === 7 || limited && filled > 0) && el('button', { class: (filled === 7 ? 'primary' : 'ghost') + ' planGroceries', type: 'button', onclick: shopping }, W.toList),
+        filled > 0 && weekShareButton(week)),
       week.map(d => el('div', { class: 'card pday' + (d === todayIso() ? ' now' : '') },
         el('h2', {}, dayLong(d)),
-        planFor(d).length ? planFor(d).map(r => plannedRow(d, r)) : el('p', { class: 'muted' }, t().planEmpty),
-        el('button', { class: 'ghost small', onclick: () => openRecipePicker(d) }, t().planAdd))),
-      week.some(d => state.baby.plan[d]) ? shopBlock(SHOP.plan) : null
+        visiblePlan(d).length ? visiblePlan(d).map(r => plannedRow(d, r)) : el('p', { class: 'muted' }, t().planEmpty),
+        el('button', { class: 'ghost small planAdd', type: 'button', disabled: planFor(d).length >= 8 || healthPaused() || !stageKnown(),
+          onclick: () => openRecipePicker(d) }, planFor(d).length >= 8 ? W.full : t().planAdd))),
+      filled ? shopBlock(SHOP.plan) : null
     ];
   };
 
+
+  const shoppingCounts = (recipes, read = recipeText) => {
+    const counts = new Map();
+    for (const recipe of recipes) for (const line of read(recipe).ing)
+      counts.set(line, (counts.get(line) || 0) + 1);
+    return [...counts].sort((a, b) => a[0].localeCompare(b[0], state.lang));
+  };
+  // A lista usa as linhas tal como a família as vê na receita adaptada.
+  // Nunca somar ingredientes de unidades, opções ou quantidades diferentes.
+  const pantryBoard = (recipes, ui, persist, read = recipeText, shareWeek = null) => {
+    const W = t().weekTools, entries = shoppingCounts(recipes, read), origins = new Map();
+    for (const r of recipes) for (const line of read(r).ing) {
+      if (!origins.has(line)) origins.set(line, new Set());
+      origins.get(line).add(rx(r).t);
+    }
+    const counter = el('strong', { class: 'pantryCounter pnCounter', role: 'status', 'aria-atomic': 'true' });
+    const bar = el('progress', { max: entries.length || 1, 'aria-label': W.have });
+    const done = el('p', { class: 'pantryDone' }, W.complete);
+    const remaining = el('button', { type: 'button', class: 'pantryRemaining', onclick: () => { ui.missing = !ui.missing; sync(); } }, W.missing);
+    const source = el('button', { type: 'button', class: 'pantrySource', onclick: () => { ui.sources = !ui.sources; sync(); } }, W.origins);
+    const controls = el('div', { class: 'pantryFilters' }, remaining, source);
+    const rows = entries.map(([line, n], i) => {
+      const by = el('small', { class: 'shopOrigin' }, [...origins.get(line)].join(' · '));
+      const input = el('input', { type: 'checkbox', checked: ui.checked.has(line), onchange: () => {
+        const next = new Set(ui.checked);
+        if (input.checked) next.add(line); else next.delete(line);
+        if (persist && !persist(next)) { input.checked = ui.checked.has(line); return; }
+        ui.checked = next;
+        const follow = input === document.activeElement && (ui.missing || mineOnly);
+        sync();
+        if (follow) {
+          const pending = rows.slice(i + 1).concat(rows.slice(0, i)).find(row => !row.label.hidden);
+          (pending?.input || (mineOnly ? mine : remaining)).focus({ preventScroll: true });
+        }
+      } });
+      const owner = shareWeek && el('small',{class:'splitOwner'});
+      const label = el('label', { class: 'shopline' }, input,
+        el('span', { class: 'shopDetails' }, el('span', { class: 'shopItem' }, line), by, owner), n > 1 && el('b', {}, '×' + n));
+      return { label, by, input, owner, line };
+    });
+    let mineOnly = false;
+    const split = { assigned:new Set(), fresh:shareWeek?.fresh, apply:lines=>{
+      split.assigned = new Set(lines);
+      mineOnly = false;
+      sync();
+    }};
+    const S = splitCopy[state.lang], week = shareWeek?.week;
+    const share = week && weekShareButton(week,true), divide = week && weekShareButton(week,true,split);
+    const mine = week && el('button',{class:'splitMine',type:'button',onclick:()=>{
+      mineOnly = !mineOnly;
+      sync();
+      if (mineOnly) mine.scrollIntoView({block:'start',behavior:'instant'});
+    }});
+    const clear = week && el('button',{class:'splitClear linkish',type:'button',onclick:()=>{
+      split.apply([]); divide.focus({preventScroll:true});
+    }},S.clear);
+    const status = week && el('div',{class:'splitStatus',role:'status'});
+    const tools = week && el('div',{class:'splitTools'},status,mine,clear,el('small',{class:'muted'},S.local));
+    const sync = () => {
+      const total = rows.length, count = rows.filter(r => r.input.checked).length;
+      counter.textContent = W.have + ' · ' + count + ' / ' + total;
+      bar.value = count;
+      done.hidden = count < total;
+      if (divide) {
+        for (const r of rows) if (r.input.checked) split.assigned.delete(r.line);
+        const n = split.assigned.size, own = total - count - n;
+        share.hidden = !!n;
+        divide.hidden = count === total;
+        divide.textContent = n ? S.edit : S.title;
+        tools.hidden = !n;
+        mineOnly = mineOnly && n > 0;
+        mine.textContent = S.mine + ' · ' + own;
+        mine.setAttribute('aria-pressed', String(mineOnly));
+        status.textContent = S.me + ' · ' + own + '  /  ' + S.theirs + ' · ' + n;
+        remaining.disabled = mineOnly;
+      }
+      remaining.setAttribute('aria-pressed', String(mineOnly || ui.missing));
+      source.setAttribute('aria-pressed', String(ui.sources));
+      for (const { label, by, input, owner, line } of rows) {
+        const other = split.assigned.has(line);
+        label.hidden = mineOnly ? other || input.checked : ui.missing && input.checked;
+        if (owner) {
+          owner.hidden = !split.assigned.size || input.checked;
+          owner.textContent = owner.hidden ? '' : other ? S.theirs : S.me;
+        }
+        by.hidden = !ui.sources;
+      }
+    };
+    sync();
+    return el('div', { class: 'pantryBoard' }, share,divide,tools,el('div', { class: 'pnPantry' }, counter, bar),
+      controls, done, rows.map(row => row.label));
+  };
+
+  const showWeekSample = (initial, poolFor, compare, empty) => {
+    const L = t().firstSteps, W = t().weekTools, baby = state.baby, lang = state.lang;
+    const pool = poolFor();
+    if (!pool.length) {
+      openSheet(sheetHead('', L.sample), el('p', { class: 'muted sampleUnavailable' }, empty),
+        demoWeekButton(() => openDemoWeek(initial, () => showWeekSample(initial, poolFor, compare, empty))),
+        el('button', { type: 'button', class: 'ghost', onclick: closeSheet }, t().close));
+      return;
+    }
+    const recipes = pool.slice(0, 3), week = weekOf(0);
+    const ui = { checked: new Set(), missing: false, sources: false };
+    let current = initial === 'shop' ? 'shop' : 'plan';
+    const show = () => {
+      const choices = poolFor();
+      if (state.baby !== baby || state.lang !== lang || recipes.some(r => !choices.includes(r))) return closeSheet();
+      const plan = el('div', { class: 'samplePlan' }), list = el('div', { class: 'sampleList' });
+      const status = el('span', { class: 'planAnnounce', role: 'status', 'aria-atomic': 'true' });
+      const draw = () => {
+        plan.replaceChildren(...recipes.map((r, i) => {
+          const day = fmtDate(week[i], { weekday: 'long' });
+          const change = () => {
+            if (state.baby !== baby || state.lang !== lang) return closeSheet();
+            const candidates = poolFor();
+            if (recipes.some(item => !candidates.includes(item))) return closeSheet();
+            const pos = candidates.indexOf(r);
+            const next = candidates.slice(pos + 1).concat(candidates.slice(0, pos)).find(item => !recipes.includes(item));
+            if (!next) return;
+            const before = recipes.slice();
+            recipes[i] = next;
+            ui.checked = retainPantry(ui.checked, before, recipes);
+            draw();
+            plan.querySelectorAll('.sampleSwap')[i]?.focus({ preventScroll: true });
+            status.textContent = day + ' · ' + rx(next).t;
+          };
+          return el('div', { class: 'exampleMeal', 'data-recipe': String(r.id) }, recipeArt(r, 'thumb'),
+            el('span', { class: 'sampleDish' }, el('span', { class: 'eyebrow' }, day),
+              el('b', {}, rx(r).t), el('span', { class: 'pnDuration' }, t().stage(r.min) + ' · ' + rx(r).tempo)),
+            choices.length > recipes.length && el('button', { type: 'button', class: 'sampleSwap',
+              'aria-label': W.swap + ' · ' + day + ' · ' + rx(r).t, onclick: change }, W.swap));
+        }));
+        list.replaceChildren(pantryBoard(recipes, ui));
+      };
+      draw();
+      const select = id => {
+        current = id; plan.hidden = id !== 'plan'; list.hidden = id !== 'shop';
+        for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.segment === id));
+      };
+      const tabs = el('div', { class: 'sampleTabs', role: 'group', 'aria-label': L.sample },
+        [['plan', t().segPlan], ['shop', t().segShop]].map(([id, title]) =>
+          el('button', { type: 'button', 'data-segment': id, onclick: () => select(id) }, title)));
+      select(current);
+      const actions = el('div', { class: 'sampleActions' },
+        el('button', { type: 'button', class: 'primary', onclick: () => openPaywall(show) }, compare),
+        el('button', { type: 'button', class: 'ghost', onclick: closeSheet }, L.free));
+      openSheet(sheetHead('', L.sample), el('div', { class: 'sampleIntro' }, isleImg('cesto'),
+        el('div', {}, el('b', {}, L.preview), el('p', {}, choices.length > recipes.length ? W.trySwap : L.sampleNote))),
+        freeWeekStart(), demoWeekButton(() => openDemoWeek(current, show)), tabs, el('div', { class: 'sampleCard' }, status, plan, list), actions, recoverPurchase());
+    };
+    show();
+  };
+  // Mesma lista da semana, sem alterar o plano nem as compras do perfil.
+  const openWeekSample = initial => {
+    const preferred = [1, 3, 4];
+    const rank = r => preferred.includes(r.id) ? preferred.indexOf(r.id) : r.id + preferred.length;
+    return showWeekSample(initial, () => suggestedRecipes().filter(r => canPlan(r) && !locked(r) && !variants(r).length)
+      .sort((a, b) => rank(a) - rank(b)), t().firstSteps.offer, t().weekTools.noIdeas);
+  };
   const viewShop = () => {
-    const week = weekOf(planOffset), counts = new Map();
-    for (const d of week) for (const r of planFor(d)) for (const line of rx(r).ing) counts.set(line, (counts.get(line) || 0) + 1);
-    const b = state.baby.bought, done = new Set(b.week === week[0] ? b.lines : []);
-    const toggle = (line, on) => { on ? done.add(line) : done.delete(line); state.baby.bought = { week: week[0], lines: [...done] }; save(); };
-    const lines = [...counts].sort((x, y) => x[0].localeCompare(y[0], state.lang));
+    const limited = weekLocked(), L = weeklyText[state.lang];
+    const week = weekOf(limited ? 0 : planOffset), planned = week.flatMap(visiblePlan), available = week.flatMap(toCook);
+    const omitted = planned.filter(canPlan).length - available.length;
+    const provided = week.reduce((count,d) => count + visiblePlan(d).filter(r => canPlan(r) && atNursery(d,r,state.baby.mealPlaces)).length,0);
+    const baby = state.baby, bought = baby.bought;
+    const ui = { checked: new Set(bought.week === week[0] ? bought.lines : []), missing: false, sources: false };
+    const board = () => [pantryBoard(available,ui,persist,recipeText,{week,fresh})];
+    const current = shoppingCounts(available);
+    const fresh = () => limited === weekLocked() && baby === state.baby && week.every(canEditDay) &&
+      !healthPaused() && JSON.stringify(shoppingCounts(week.flatMap(toCook))) === JSON.stringify(current);
+    let replace = limited && bought.week !== week[0] && bought.lines.length > 0;
+    const persist = checked => {
+      if (replace || !fresh()) { render(); return false; }
+      const previous = baby.bought;
+      baby.bought = { week: week[0], lines: [...checked] };
+      if (save()) return true;
+      baby.bought = previous;
+      return false;
+    };
     return [
-      weekNav(week),
-      lines.length ? el('div', { class: 'card' }, el('p', { class: 'muted', style: 'margin-bottom:6px' }, t().shopNote),
-        lines.map(([line, n]) => el('label', { class: 'shopline' },
-          el('input', { type: 'checkbox', checked: done.has(line), onchange: e => toggle(line, e.target.checked) }),
-          el('span', {}, line), n > 1 ? el('b', {}, `×${n}`) : null)))
-        : el('div', { class: 'card' }, el('p', { class: 'muted' }, t().shopEmpty))
+      freeWeekHead(week, 'shop'),
+      provided > 0 && el('p',{class:'nurseryOmitted'},mealPlaceText[state.lang].omitted+' · '+provided),
+      omitted > provided && el('p',{class:'frozenOmitted'},frozenText[state.lang].omitted+' · '+(omitted-provided)),
+      planned.length !== available.length + omitted && el('p', { class: 'info warnbox' }, t().safety.shopCheck),
+      available.length ? el('div', { class: 'card shoppingCard' }, el('p', { class: 'muted' }, t().shopNote),
+        replace ? el('div', { class:'freeWeekReplace' }, el('p', {}, L.replace),
+          el('button', { class:'ghost', type:'button', onclick: e => {
+            if (!fresh()) return render();
+            replace = false;
+            e.currentTarget.parentElement.replaceWith(...board());
+          } }, L.review)) : board())
+        : el('div', { class: 'card' }, !omitted && el('p', { class: 'muted' }, t().shopEmpty),
+            (limited || omitted) && el('button', { class:'ghost', type:'button', onclick:()=>{rseg='plan';render();} }, omitted ? frozenText[state.lang].done : L.add))
     ];
   };
+
+
+
+  // Usar as mesmas regras da cozinha. Só entram receitas disponíveis com os
+  // alimentos identificados já provados, sem reação e com gosto confirmado.
+  const likedRecipes = () => {
+    if (healthPaused()) return [];
+    if (state.started === false || !state.log.length || !hasRecipes()) return [];
+    const liked = new Set(tasteTrail().filter(x => x.last.date <= todayIso() && x.last.like === 1 &&
+      x.last.checked && !x.reaction).map(x => x.id));
+    if (!liked.size) return [];
+    const { fits, excluded } = recipeFits();
+    return recipeMatches([...liked]).filter(r => !variants(r).length &&
+      r.foods.every(id => fits(id) && liked.has(id)) &&
+      !(/\bleite\b/i.test(r.ing.join(' ')) && (excluded.has('milk') || state.baby.diet === 'vegan' || !r.foods.includes('milk'))));
+  };
+  // Jantar em família. As porções sem indicação «Família» servem de base,
+  // nunca de medida para adultos. A ficha original mantém as quantidades.
+  const familyBases = {
+    soup: [2, 8, 13, 16, 17, 24],
+    soft: [5, 19, 23, 28, 33, 4, 9, 12, 20],
+    plate: [18, 22, 26, 29, 34, 37]
+  };
+  const familyDishes = (minutes, adults) => {
+    const age = ageMonths();
+    if (!hasRecipes() || state.started === false || age == null || age < R.stages[0]) return [];
+    const dishes = [];
+    for (const r of suggestedRecipes()) {
+      if (!r.meals.includes('dinner') || variants(r).length || r.min > age) continue;
+      const duration = /^(\d+) min$/.exec(r.tempo);
+      if (!duration || Number(duration[1]) > minutes) continue;
+      const family = r.per === 'family';
+      const kind = family ? 'plate' : Object.keys(familyBases).find(k => familyBases[k].includes(r.id));
+      if (!kind) continue;
+      if (family) {
+        const size = /\((\d+)\)/.exec(r.por);
+        if (!size || Number(size[1]) < adults + 1) continue;
+      }
+      dishes.push({ r, kind, family });
+    }
+    return dishes.sort((a, b) => Number(b.family) - Number(a.family) || b.r.min - a.r.min ||
+      Number(a.kind === 'soft') - Number(b.kind === 'soft') || a.r.id - b.r.id);
+  };
+  const openFamilyMeal = ({ minutes = 30, adults = 2 } = {}) => {
+    const L = t().familyMeal;
+    const select = (name, value, options, label) => {
+      const field = el('select', { class: name });
+      if (!Number.isSafeInteger(value) || value < 1) value = options[0];
+      if (!options.includes(value)) options.push(value);
+      for (const v of options.sort((a,b) => a-b)) field.append(el('option', { value: v }, label(v)));
+      field.value = value;
+      return field;
+    };
+    const time = select('familyMealTime', minutes, [10, 15, 20, 25, 30, 35, 40, 45, 60], n => n + ' min');
+    const count = select('familyMealAdults', adults, [1, 2, 3, 4, 5, 6, 7, 8], n => n);
+    const dish = el('div', { class: 'familyMealDish', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const swap = el('button', { type: 'button', class: 'ghost familyMealSwap', onclick: () => show(true) }, L.swap);
+    const read = el('button', { type: 'button', class: 'primary familyMealRecipe', onclick: () => {
+      const found = options().find(item => item.r.id === selected);
+      if (found) openRecipe(found.r); else show();
+    } }, L.read);
+    const options = () => familyDishes(Number(time.value), Number(count.value));
+    let selected;
+    const show = (next = false) => {
+      const items = options(), n = Number(count.value);
+      swap.hidden = items.length < 2;
+      read.hidden = !items.length;
+      if (!items.length) {
+        selected = undefined;
+        delete dish.dataset.recipe;
+        const unavailable = ageMonths() == null || state.started === false || (R && ageMonths() < R.stages[0]);
+        dish.replaceChildren(el('p', { class: 'info' }, unavailable ? L.stage : L.empty));
+        return;
+      }
+      const index = next ? (items.findIndex(item => item.r.id === selected) + 1) % items.length : 0;
+      const { r, kind, family } = items[index];
+      selected = r.id;
+      dish.dataset.recipe = r.id;
+      dish.replaceChildren(
+        el('div', { class: 'familyMealPlate' }, recipeArt(r, 'thumb'),
+          el('div', {}, el('h3', { class: 'rname' }, rx(r).t), el('p', { class: 'muted' }, recipeMeta(r)))),
+        el('details', { class: 'familyMealIngredients' }, el('summary', {}, t().ingredients),
+          el('ul', { class: 'ing' }, recipeText(r).ing.map(line => el('li', {}, line)))),
+        ...(!family ? [el('p', { class: 'fine familyMealYield' }, L.extra)] : []),
+        el('p', {}, el('strong', {}, L.baby), ' ', L.separate),
+        el('p', {}, el('strong', {}, L.forAdults(n)), ' ', L[kind]));
+    };
+    for (const field of [time, count]) field.addEventListener('change', () => show());
+    show();
+    openSheet(sheetHead('', L.title),
+      el('p', { class: 'muted familyMealProfile' }, L.profile + ' · ' + babyLabel(state.baby, state.babies.indexOf(state.baby))),
+      el('div', { class: 'familyMealControls' },
+        el('label', {}, L.time, time), el('label', {}, L.adults, count)),
+      dish, el('div', { class: 'btnrow' }, read, swap),
+      el('p', { class: 'fine familyMealNote' }, t().recipeNote));
+  };
+  // O filtro só vive na sessão. Cada reabertura refaz o índice com os ingredientes
+  // que a ficha deste perfil apresenta, incluindo alternativas e omissões.
+  let recipeLimit = 0, recipeScope = null, recipeSnacks = false;
+  const recipeWords = value => value.toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').match(/[\p{L}\p{N}]+/gu) || [];
+  // Índice por linha da ficha, na mesma ordem nos quatro idiomas. Os grupos do
+  // diário não distinguem, por exemplo, arroz de farinha de arroz. "-" conserva a
+  // linha para conferência sem a usar para sugerir (opções, água, outros formatos).
+  // "+" reúne vários ingredientes na mesma linha. Não descontar quantidades.
+  const stockLines = [
+    'oats - apple -', 'pumpkin pear oliveoil -', 'sweetpotato courgette oliveoil -', 'banana avocado',
+    'carrot lentils onion oliveoil', 'chicken rice carrot oliveoil', 'banana oats', 'carrot oliveoil -',
+    'pumpkin carrot potato leek oliveoil', 'potato broccoli oliveoil', '- - pear', 'apple pear -',
+    'peas potato mint oliveoil', 'sweetpotato cauliflower oliveoil', 'oats - banana', 'mango',
+    'potato carrot courgette onion oliveoil', 'turkey potato carrot courgette oliveoil',
+    'whitefish potato broccoli oliveoil', 'lentils rice pumpkin oliveoil -', 'chickpeas carrot oliveoil -',
+    'oats - pear cinnamon', 'salmon sweetpotato oliveoil -', 'beef potato carrot onion oliveoil',
+    'chicken peas potato oliveoil', 'beetroot apple potato', 'pasta turkey courgette oliveoil', 'plum pear',
+    'rice pumpkin chicken oliveoil', 'egg spinach oliveoil', 'banana egg oats', 'sweetpotato oliveoil -',
+    'chickpeas carrot oats parsley', 'pasta lentils carrot tomato onion oliveoil', 'whitefish rice carrot oliveoil',
+    'yogurt - -', 'chicken courgette - parsley', 'rice tomato turkey onion oliveoil',
+    'apple carrot egg oats - cinnamon', 'broccoli cauliflower freshcheese', 'whitefish potato egg parsley',
+    'oats - yogurt blueberry', 'rice chicken carrot peas onion oliveoil+-', 'chickpeas tomato - onion - rice',
+    'pasta salmon peas - -', 'lentils carrot tomato sweetpotato onion oliveoil',
+    'whitefish potato courgette tomato oliveoil+garlic+parsley', 'beef egg - tomato onion pasta+basil',
+    'egg courgette pepper spinach cheese oliveoil', 'yogurt egg - - apple cinnamon',
+    '- chicken avocado tomato+- freshcheese', 'beans potato carrot onion cabbage oliveoil',
+    '- tomato courgette+pepper cheese oregano', 'banana egg oats - cinnamon',
+    'rice mushroom peas onion - cheese oliveoil', 'greenbeans egg - oliveoil',
+    'apple apricot -',
+    'peach plum -',
+    'pear mango -',
+    'apple peach -',
+    'plum oats -',
+    'mango oats -',
+    'pumpkin oats -',
+    'apricot oats -',
+    'carrot cauliflower leek - oliveoil',
+    'fennel sweetpotato courgette - oliveoil',
+    'broccoli courgette leek - oliveoil',
+    'potato greenbeans pumpkin - oliveoil',
+    'pumpkin courgette beans - oliveoil',
+    'broccoli potato lentils - oliveoil',
+    'cauliflower leek chickpeas - oliveoil',
+    'sweetpotato tomato blackbeans - oliveoil',
+    'peach yogurt -',
+    'mango yogurt -',
+    'plum pear yogurt -',
+    'apricot apple yogurt -',
+    'courgette carrot quinoa - oliveoil',
+    'tomato leek millet - oliveoil',
+    'pumpkin cauliflower quinoa - oliveoil',
+    'sweetpotato broccoli millet - oliveoil',
+    'sweetpotato leek chicken - oliveoil',
+    'pumpkin greenbeans turkey - oliveoil',
+    'potato cauliflower beef - oliveoil',
+    'carrot courgette lamb - oliveoil',
+    'pumpkin egg oliveoil',
+    'broccoli egg oliveoil',
+    'carrot courgette egg oliveoil',
+    'cauliflower egg oliveoil',
+    'pumpkin leek beans pasta - oliveoil',
+    'broccoli courgette chickpeas pasta - oliveoil',
+    'tomato carrot blackbeans pasta - oliveoil',
+    'cauliflower onion lentils pasta - oliveoil',
+    'carrot leek turkey rice - oliveoil',
+    'tomato courgette beef rice - oliveoil',
+    'sweetpotato onion lamb rice - oliveoil',
+    'broccoli cauliflower chicken millet - oliveoil',
+    'sweetpotato carrot chickpeas - oliveoil',
+    'pumpkin potato blackbeans - oliveoil',
+    'cauliflower potato beans - oliveoil',
+    'carrot potato lentils - oliveoil',
+    'carrot sweetpotato - oliveoil',
+    'broccoli avocado -',
+    'courgette oats - oliveoil',
+    'pumpkin polenta - oliveoil',
+    'beans tomato - oliveoil',
+    'chickpeas courgette - oliveoil',
+    'lentils pumpkin - oliveoil',
+    'couscous tomato - oliveoil',
+    'blackbeans polenta - oliveoil',
+    'egg tomato oliveoil',
+    'pasta courgette ricotta -',
+    'chickpeas egg - oliveoil',
+    'chickpeas carrot - oliveoil',
+    'sweetpotato peas - oliveoil'
+  ];
+  const stockEntry = r => {
+    const lines = recipeText(r).ing, keys = stockLines[r.id]?.split(' ');
+    if (!keys || keys.length !== rx(r).ing.length) return null;
+    const opt = optionalLines[r.id];
+    if (opt && lines.length === keys.length - 1) keys.splice(opt[1], 1);
+    if (keys.length !== lines.length) return null;
+    const groups = keys.map(row => row.split('+'));
+    const ids = [...new Set(groups.flat().filter(id => id !== '-'))];
+    if (ids.some(id => !r.foods.includes(id) || !F.byId.has(id))) return null;
+    return { r, lines, groups, ids };
+  };
+  // Vive apenas neste ecrã, fora do diário, das cópias e da lista semanal.
+  const stockView = (root, exit) => {
+    const L = t().atHome, person = state.baby, lang = state.lang;
+    const pool = () => suggestedRecipes().filter(canPlan);
+    const entries = pool().map(stockEntry).filter(Boolean);
+    const label = id => fname(F.byId.get(id));
+    const choices = [...new Set(entries.flatMap(e => e.ids))].sort((a,b) => label(a).localeCompare(label(b),lang));
+    const picked = new Set();
+    // Se a imagem ainda não estiver na cache, o nome continua a ser o botão.
+    const picture = node => {
+      node.querySelector('img')?.addEventListener('error', () => node.remove(), { once:true });
+      return node;
+    };
+    if (!choices.length) {
+      const example = kitchenTry();
+      root.replaceChildren(el('p', { class:'info stockUnavailable', role:'status' },
+        example ? kitchenCopy[lang].unavailable : t().weekTools.noIdeas),
+        ...(example ? [example] : []),
+        el('button', { type:'button', class:'ghost', onclick:exit }, L.back));
+      return;
+    }
+    const current = () => root.isConnected && !root.hidden && state.baby === person && state.lang === lang;
+    let limit = 0, strict = false, expanded = false;
+    const search = el('input', { type:'search', class:'stockSearch', placeholder:L.short, 'aria-label':L.search,
+      autocomplete:'off', oninput:() => { expanded = false; drawChoices(); } });
+    const tags = el('div', { class:'stockTags', role:'group', 'aria-label':L.title });
+    const tray = el('div', { class:'stockTray', role:'group', 'aria-label':L.search });
+    const more = el('button', { type:'button', class:'stockMore linkish', onclick:() => {
+      expanded = !expanded; drawChoices();
+      if (!expanded) search.focus({ preventScroll:true });
+    } });
+    const status = el('span', { class:'stockStatus planAnnounce', role:'status', 'aria-atomic':'true' });
+    const list = el('div', { class:'stockList', tabIndex:-1 });
+    const times = recipeTimeButtons(n => { limit = n; showResults(); });
+    const all = el('button', { type:'button', class:'stockAll', onclick:() => { strict = !strict; showResults(); } }, L.all);
+    const reset = el('button', { type:'button', class:'stockReset linkish', onclick:() => {
+      limit = 0; picked.clear(); refresh(); search.focus({ preventScroll:true });
+    } }, L.clear);
+    const controls = el('div', { class:'stockControls' }, times, all);
+    const resultHead = el('div', { class:'stockCount' }, more, reset);
+    const summary = el('button', { type:'button', class:'stockJump', onclick:() => {
+      list.scrollIntoView({block:'start'}); list.focus({preventScroll:true});
+    } });
+    const prompt = el('p', { class:'stockHint' }, L.intro);
+    const showResults = () => {
+      if (!current()) return;
+      if (picked.size < 2) strict = false;
+      all.hidden = picked.size < 2;
+      all.setAttribute('aria-pressed',String(strict));
+      for (const b of times.children) b.setAttribute('aria-pressed',String(Number(b.dataset.minutes)===limit));
+      prompt.hidden = !!picked.size;
+      controls.hidden = !picked.size;
+      reset.hidden = !picked.size;
+      resultHead.hidden = more.hidden && reset.hidden;
+      const available = new Set(pool());
+      const matches = entries.filter(e => available.has(e.r)).map(e => ({
+        ...e, used:e.ids.filter(id=>picked.has(id)), mins:parseInt(e.r.tempo,10)
+      })).filter(m => m.used.length && (!strict || m.used.length===picked.size) && (!limit || m.mins<=limit))
+        .sort((a,b) => b.used.length-a.used.length || a.mins-b.mins || a.r.id-b.r.id);
+      status.textContent = t().recipeFilters.count(matches.length);
+      summary.hidden = !matches.length;
+      summary.textContent = status.textContent + ' ↓';
+      const cards = matches.map(({r,used,groups,lines}) => {
+        const open = el('button', { class:'recipe', type:'button', 'aria-haspopup':'dialog', onclick:() => {
+          if (!current()) return;
+          if (!pool().includes(r)) return exit();
+          openRecipe(r);
+        } }, picture(recipeArt(r,'thumb')), el('span',{class:'rtxt'}, el('span',{class:'rname'},rx(r).t),
+          el('span',{class:'muted'},recipeMeta(r)),el('span',{class:'stockMatch'},L.uses+' · '+used.map(label).join(' · '))));
+        const details = el('details', {class:'stockDetails'}, el('summary',{},L.quantities),
+          el('p',{},L.check),el('ul',{},lines.map((text,i)=>{
+            const match = groups[i].every(id => picked.has(id));
+            return el('li',{'data-used':String(match)},match && el('span',{class:'planAnnounce'},L.title+' · '),text);
+          })));
+        return el('div', { class:'stockResult','data-recipe':String(r.id) }, open, details);
+      });
+      if (picked.size && !cards.length) {
+        cards.push(el('p',{class:'muted stockEmpty'},L.none),
+          el('button',{class:'ghost stockRelax',type:'button',onclick:() => {
+            strict=false; limit=0; showResults(); list.focus({preventScroll:true});
+          }},L.relax));
+      }
+      list.replaceChildren(...cards);
+    };
+    const drawChoices = () => {
+      const terms = recipeWords(search.value);
+      const unselected = choices.filter(id => !picked.has(id));
+      const found = unselected.filter(id => {
+        const words = ingredientWords(label(id) + (id === 'courgette' && lang === 'pt' ? ' courgette' : ''));
+        return terms.every(q => words.some(s => s.startsWith(q)));
+      });
+      // Depois da primeira escolha, mostrar primeiro os alimentos que a completam.
+      const quick = ['banana','oats','apple','carrot','chicken','rice','potato','avocado','pumpkin','pear'];
+      const companions = new Set(entries.filter(e=>[...picked].every(id=>e.ids.includes(id))).flatMap(e=>e.ids));
+      const rank = id => (companions.has(id) ? 0 : 20) + (quick.includes(id) ? quick.indexOf(id) : 11);
+      const n = picked.size > 1 ? 0 : picked.size ? 3 : 6;
+      const slice = expanded || terms.length ? found : [...found].sort((a,b)=>rank(a)-rank(b)).slice(0,n);
+      more.hidden = !!terms.length || found.length<=n;
+      more.textContent = expanded ? L.less : L.more;
+      resultHead.hidden = more.hidden && !picked.size;
+      more.setAttribute('aria-expanded',String(expanded));
+      tray.replaceChildren(...slice.map(id => el('button',{type:'button',class:'stockPick','data-food':id,onclick:()=>{
+        if (!current()) return;
+        picked.add(id); refresh();
+        tags.lastElementChild.focus({preventScroll:true});
+      }}, picture(foodArt(F.byId.get(id),'stockPhoto')), el('span',{},label(id)))));
+      if (!slice.length && terms.length) tray.append(el('p',{class:'muted',role:'status'}, L.noFood));
+    };
+    const refresh = () => {
+      expanded=false; search.value='';
+      tags.replaceChildren(...[...picked].map(id=>el('button',{type:'button',class:'stockRemove','data-food':id,
+        'aria-label':L.remove+' · '+label(id),onclick:()=>{
+          picked.delete(id); if(!picked.size) limit=0;
+          refresh(); (tags.lastElementChild || search).focus({preventScroll:true});
+        }},label(id),el('span',{'aria-hidden':'true'},'×'))));
+      drawChoices(); showResults();
+    };
+    // Um par real da seleção já filtrada. Não mexer no perfil nem sugerir ingredientes de uma fase futura.
+    const pair = [5,0,3,2,4,1].map(id=>entries.find(e=>e.r.id===id)).find(e=>e && e.ids.length>=2);
+    if (pair) {
+      const duo = pair.ids.slice(0,2);
+      const quick = el('button',{class:'stockPair',type:'button',onclick:()=>{
+        if (!current() || !pool().includes(pair.r)) return exit();
+        picked.clear(); duo.forEach(k=>picked.add(k));
+        strict=true; limit=parseInt(pair.r.tempo,10)<=15 ? 15 : 30;
+        refresh(); list.scrollIntoView({block:'nearest'}); list.focus({preventScroll:true});
+      }},kitchenCopy[lang].pair+' · '+duo.map(label).join(' + ')+' · '+rx(pair.r).tempo+' ›');
+      prompt.append(quick);
+    }
+    root.replaceChildren(prompt, tags, el('div',{class:'stockBar'},search,summary),tray,resultHead,
+      controls,status,list,el('button',{class:'linkish stockBack',type:'button',onclick:exit},'‹ '+L.back));
+    refresh();
+  };
+  const stockMode = (family, ...items) => {
+    const catalogue = el('div',{class:'stockCatalogue'},items);
+    const panel = el('section',{class:'stockPanel',id:'recipe-stock',hidden:true,'aria-label':t().atHome.title});
+    const basket = isleImg('cesto', {onerror:e=>e.currentTarget.remove()});
+    const toggle = el('button',{type:'button',class:'stockOpen','aria-controls':'recipe-stock','aria-expanded':'false',onclick:()=>{
+      if (!panel.hidden) return exit();
+      catalogue.hidden=true; panel.hidden=false;
+      toggle.setAttribute('aria-expanded','true');
+      stockView(panel,exit);
+    }},basket,el('span',{},t().atHome.title));
+    const exit = () => {
+      panel.replaceChildren(); panel.hidden=true; catalogue.hidden=false;
+      toggle.setAttribute('aria-expanded','false');
+      toggle.focus();
+    };
+    panel.addEventListener('keydown',e=>{
+      if(e.key==='Escape'){
+        e.preventDefault(); e.stopPropagation();
+        if(e.target.matches('.stockSearch') && e.target.value){
+          e.target.value='';e.target.dispatchEvent(new Event('input'));
+        }else exit();
+      }
+    });
+    return [el('div',{class:'stockModes'},toggle,family),panel,catalogue];
+  };
+
+
 
   const viewRecipes = () => {
+    if (weekLocked()) {
+      planOffset = 0;
+      if (!stageKnown() || healthPaused()) rseg = 'list';
+    }
+    if (rstage === null || recipeScope !== state.lang + ':' + state.current) {
+      rquery = ''; recipeLimit = 0; recipeSnacks = false;
+      recipeScope = state.lang + ':' + state.current;
+    }
     if (rstage === null) rstage = babyStage() || 0;
     const segs = [['list', t().tabRecipes], ['plan', t().segPlan], ['shop', t().segShop]];
     const head = [
-      el('div', { class: 'hello' }, el('h1', {}, t().tabRecipes)),
+      el('div', { class: 'hello' }, el('h1', {}, t().tabRecipes)), healthNotice(), ageNotice(),
       el('div', { class: 'chips seg', role: 'group' }, segs.map(([id, label]) =>
-        el('button', { class: 'chip', 'aria-pressed': String(rseg === id), onclick: () => { if (id !== 'list' && !isPremium()) return openPaywall(); rseg = id; render(); } }, label)))
+        el('button', { class: 'chip', 'aria-pressed': String(rseg === id), onclick: () => { if (id !== 'list' && weekLocked() && rseg === 'list' && !hasMyWeek()) return openWeekSample(id); rseg = id; render(); } }, label)))
     ];
     if (rseg === 'plan') return [...head, viewPlan()];
     if (rseg === 'shop') return [...head, viewShop()];
+    head.push(freeWeekStart());
+    const familiar = likedRecipes(), L = t().discovery;
+    if (rstage === 'liked' && !familiar.length) rstage = babyStage() || 0;
+    const Q = t().recipeFilters, index = new Map();
     const box = el('div', { class: 'rlist' });
+    const field = el('input', { class: 'search', type: 'search', value: rquery,
+      placeholder: t().searchRecipes, 'aria-label': t().searchRecipes, autocomplete: 'off',
+      oninput: () => { rquery = field.value; fill(); } });
+    const results = el('span', { class: 'recipeResults', role: 'status', 'aria-atomic': 'true' });
+    const clear = el('button', { type: 'button', class: 'linkish recipeClear', onclick: () => {
+      field.value = rquery = ''; recipeLimit = 0; recipeSnacks = false; fill(); field.focus();
+    } }, Q.clear);
+    const snacks = snackButton(() => { recipeSnacks = !recipeSnacks; fill(); });
+    const times = recipeTimeButtons(n => { recipeLimit = n; fill(); });
     const fill = () => {
-      if (rstage === 'fav' && !state.favRecipes.length) rstage = 0;
-      const items = R.list.filter(r => (rstage === 'fav' ? state.favRecipes.includes(r.id) : (!rstage || r.min === rstage)) && rx(r).t.toLowerCase().includes(rquery.toLowerCase()));
-      box.replaceChildren(...(items.length ? items.map(recipeRow) : [el('p', { class: 'muted' }, t().recipesEmpty)]));
+      const terms = recipeWords(rquery);
+      snacks.setAttribute('aria-pressed', String(recipeSnacks));
+      const matches = recipeFilter(rquery, recipeLimit, index, recipeSnacks);
+      const liked = rstage === 'liked';
+      const items = liked ? familiar.filter(matches) :
+        R.list.filter(r => (rstage === 'fav' ? state.favRecipes.includes(r.id) : (!rstage || r.min === rstage)) && matches(r));
+      for (const button of times.children) button.setAttribute('aria-pressed', String(Number(button.dataset.minutes) === recipeLimit));
+      clear.hidden = !rquery && !recipeLimit && !recipeSnacks;
+      results.textContent = Q.count(items.length);
+      const rows = items.map(r => {
+        const row = recipeRow(r);
+        if (liked) row.querySelector('.rtxt').append(el('span', { class: 'likedReason' },
+          L.liked + ' · ' + r.foods.map(id => fname(F.byId.get(id))).join(' · ')));
+        return row;
+      });
+      if (!rows.length) {
+        rows.push(el('p', { class: 'muted' }, t().recipesEmpty));
+        // A pesquisa nunca muda a fase por iniciativa própria.
+        if (R.stages.includes(rstage) && terms.length) {
+          const total = R.list.filter(matches).length;
+          if (total) rows.push(el('button', { type: 'button', class: 'recipeAllStages chip', onclick: () => {
+            chips.firstElementChild.click();
+            chips.firstElementChild.focus();
+          } }, Q.other + ' · ' + Q.count(total)));
+        }
+      }
+      if (liked) rows.unshift(el('p', { class: 'fine' }, L.note));
+      box.replaceChildren(...rows);
     };
-    const opts = [0, ...R.stages, ...(state.favRecipes.length ? ['fav'] : [])];
-    const chips = el('div', { class: 'chips' }, opts.map(m => el('button', { class: 'chip', 'aria-pressed': String(rstage === m), onclick: () => {
+    if (rstage === 'fav' && !state.favRecipes.length) rstage = 0;
+    const opts = [0, ...R.stages, ...(state.favRecipes.length ? ['fav'] : []), ...(familiar.length ? ['liked'] : [])];
+    const chips = el('div', { class: 'chips' }, opts.map(m => el('button', { class: m === 'liked' ? 'chip likedFilter' : 'chip', 'aria-pressed': String(rstage === m), onclick: () => {
       rstage = m; [...chips.children].forEach((b, i) => b.setAttribute('aria-pressed', String(opts[i] === m))); fill();
-    } }, m === 'fav' ? t().favs : m ? t().stage(m) : t().recipesAll)));
+    } }, m === 'liked' ? L.familiar : m === 'fav' ? t().favs : m ? t().stage(m) : t().recipesAll)));
     fill();
     return [
       ...head,
-      el('input', { class: 'search', type: 'search', value: rquery, placeholder: t().searchRecipes, 'aria-label': t().searchRecipes, oninput: e => { rquery = e.target.value; fill(); } }),
-      chips, box,
+      ...stockMode(el('button', { class: 'familyMealOpen', type: 'button', 'aria-haspopup': 'dialog', onclick: () => openFamilyMeal() },
+        icon('recipes', 22), el('span', {}, t().familyMeal.title), el('span', { 'aria-hidden': 'true' }, '›')),
+      kitchenTry(), field, chips,
+      el('div', { class: 'recipeTools' }, times, el('div', { class: 'recipeSummary' }, snacks, results, clear)),
+      box,
       R.book.languages.includes(state.lang) && el('div', { class: 'card book' }, el('h2', {}, t().bookTitle), el('p', {}, t().bookText),
-        el('a', { href: bookUrl(), target: '_blank', rel: 'noopener' }, t().bookCta)),
-      el('p', { class: 'fine' }, t().recipeNote)
+        el('a', { href: bookUrl(), target: '_blank', rel: 'noopener noreferrer' }, t().bookCta)),
+      el('p', { class: 'fine' }, t().recipeNote))
     ];
   };
 
-  // ---------- programa de alergénios ----------
-  // A REVER POR PROFISSIONAL DE SAÚDE: os limites vêm de config.js > allergens.
-  const ALG = Object.assign({ introducedAfter: 3, remindAfterDays: 7 }, CFG.allergens);
+  // Diário dos nove grupos. Cada refeição conta uma vez, sem metas nem convites a repetir.
   const allergenStatus = () => F.allergens.map(id => {
     const hits = state.log.filter(e => F.byId.get(e.food).allergen === id).sort((a, b) => a.date.localeCompare(b.date));
-    const reacted = hits.some(e => e.reaction), n = hits.length, last = n ? hits[n - 1].date : '';
-    const state_ = reacted ? 'reaction' : n === 0 ? 'todo' : n < ALG.introducedAfter ? 'doing' : 'done';
-    const days = last ? Math.round((parse(todayIso()) - parse(last)) / 864e5) : 0;
-    return { id, n, last, days, state: state_, due: state_ === 'done' && days > ALG.remindAfterDays };
+    // Vários ingredientes do mesmo grupo numa refeição são uma só ocasião.
+    // Uma resposta em falta nunca é uma confirmação de ausência de reação.
+    const reacted = hits.some(e => e.reaction), pending = hits.find(e => !e.checked && !e.reaction);
+    const n = new Set(hits.filter(e => e.checked && !e.reaction).map(e => e.date + '/' + e.meal)).size;
+    const last = hits.length ? hits[hits.length - 1].date : '';
+    const blocked = state.baby.avoid.includes(id), outsideDiet = F.foods.some(f => f.allergen === id && dietOut(f));
+    const state_ = reacted ? 'reaction' : blocked ? 'avoid' : outsideDiet ? 'diet' : pending ? 'awaiting' :
+      n ? 'logged' : 'todo';
+    return { id, n, last, pending, state: state_ };
   });
   const goBack = to => el('button', { class: 'ghost noprint', style: 'align-self:flex-start', onclick: () => { tab = to; render(); window.scrollTo(0, 0); } }, '‹ ' + t()[TAB_LABEL[to]]);
+  const checkCard = (e, inProgram = false) => {
+    const answer = reacted => {
+      if (!state.log.includes(e) || e.checked || e.reaction) return;
+      if (!saveMealLog(state.log.map(x => x === e ? { ...x, checked: true, reaction: reacted } : x))) return;
+      render();
+    };
+    return el('div', { class: inProgram ? 'algconfirm' : 'card watch' },
+      el('p', { class: 'eyebrow' }, t().checkEyebrow),
+      el('h2', {}, t().checkTitle(fname(F.byId.get(e.food)))),
+      el('p', { class: 'muted' }, fmtDate(e.date, { day: 'numeric', month: 'long', year: 'numeric' }) + (t().meals[e.meal] ? ' · ' + t().meals[e.meal] : '')),
+      el('div', { class: 'btnrow' },
+        el('button', { class: 'ghost', onclick: () => answer(false) }, t().checkNone),
+        el('button', { class: 'danger', onclick: () => answer(true) }, t().checkYes)));
+  };
   const viewAllergens = () => {
-    const list = allergenStatus(), next = list.find(x => x.state === 'doing') || list.find(x => x.state === 'todo');
+    const list = allergenStatus(), paused = healthPaused();
     return [
-      goBack('progress'),
+      goBack('progress'), healthNotice(),
       el('div', { class: 'hello' }, el('h1', {}, t().algTitle), el('p', { class: 'muted', style: 'margin-top:6px' }, t().algIntro)),
       el('div', { class: 'card watch' }, el('p', {}, t().algBefore), el('p', { class: 'fine', style: 'margin-top:8px' }, t().algEmergency)),
-      list.map(x => el('div', { class: 'card alg ' + x.state + (x.due ? ' due' : '') },
-        el('div', { class: 'alghead' }, el('h2', {}, t().allergenName[x.id]), el('span', { class: 'badge st-' + x.state }, t().algState[x.state])),
-        next && next.id === x.id && el('p', { class: 'eyebrow' }, t().algNext),
-        el('p', { class: 'algstep' }, x.due ? t().algDue(x.days) : t().algStep[x.state]),
-        (x.state === 'doing' || x.state === 'done') && el('div', { class: 'steps3', role: 'img', 'aria-label': t().algCount(Math.min(x.n, ALG.introducedAfter), ALG.introducedAfter) },
-          Array.from({ length: ALG.introducedAfter }, (_, i) => el('i', { class: i < x.n ? 'on' : '' })),
-          el('span', { class: 'muted' }, t().algCount(Math.min(x.n, ALG.introducedAfter), ALG.introducedAfter) + (x.last ? ' · ' + t().lastOffered(fmtDate(x.last, { day: 'numeric', month: 'short' })) : ''))),
+      sources(['allergy', 'sns', 'sos']),
+      list.map(x => el('div', { class: 'card alg ' + x.state },
+        el('div', { class: 'alghead' }, el('h2', {}, t().allergenName[x.id]), el('span', { class: 'badge st-' + (x.state === 'avoid' ? 'reaction' : x.state) },
+          x.state === 'avoid' ? t().avoidMark : x.state === 'diet' ? t().algDiet : x.state === 'awaiting' ? t().algPending : t().algState[x.state])),
+        x.state === 'awaiting' ? !paused && checkCard(x.pending, true) :
+          ['avoid', 'diet', 'reaction'].includes(x.state) && el('p', { class: 'algstep' },
+            x.state === 'avoid' ? t().avoidWarn(t().allergenName[x.id].toLocaleLowerCase(state.lang)) :
+            x.state === 'diet' ? t().dietNote : t().algStep.reaction),
+        x.state === 'logged' && el('p', { class: 'algHistory' }, t().algCount(x.n),
+          x.last && ' · ' + t().lastOffered(fmtDate(x.last, { day: 'numeric', month: 'short' }))),
         el('p', { class: 'fine', style: 'margin:10px 0 6px' }, t().algFoods),
         el('div', { class: 'pills' }, F.foods.filter(f => f.allergen === x.id).map(f => foodCard(f, () => openFoodDetail(f)))))),
       el('p', { class: 'fine' }, t().disclaimer)
@@ -1203,13 +5342,43 @@
     const open = () => db || (db = new Promise((res, rej) => {
       const r = indexedDB.open('pn-diary-audio', 1);
       r.onupgradeneeded = () => r.result.createObjectStore('audio');
-      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => { db = null; rej(r.error); };
     }));
-    const run = (mode, fn) => open().then(d => new Promise((res, rej) => {
-      const tx = d.transaction('audio', mode), rq = fn(tx.objectStore('audio'));
-      tx.oncomplete = () => res(rq.result); tx.onerror = tx.onabort = () => rej(tx.error);
-    }));
-    return { put: (k, v) => run('readwrite', s => s.put(v, k)), get: k => run('readonly', s => s.get(k)), del: k => run('readwrite', s => s.delete(k)), clear: () => run('readwrite', s => s.clear()) };
+    const run = async (mode, fn) => {
+      const d = await open();
+      return new Promise((res, rej) => {
+        const tx = d.transaction('audio', mode);
+        let rq;
+        tx.oncomplete = () => res(rq && rq.result);
+        tx.onabort = () => rej(tx.error);
+        try { rq = fn(tx.objectStore('audio')); }
+        catch (e) { tx.abort(); rej(e); }
+      });
+    };
+    // Os diários antigos usam chaves de texto. Cada recuperação escreve numa
+    // geração distinta, sem mudar os identificadores originais das entradas.
+    const key = (k, slot) => slot ? [slot, k] : k;
+    const range = slot => slot ? IDBKeyRange.bound([slot], [slot, []], false, true) : IDBKeyRange.bound('', [], false, true);
+    return {
+      put: (k, v, slot = state.mediaSlot) => run('readwrite', s => s.put(v, key(k, slot))),
+      get: (k, slot = state.mediaSlot) => run('readonly', s => s.get(key(k, slot))),
+      // Uma transação por remoção. Reler aqui o diário persistido protege os
+      // anexos de outro perfil, inclusive se uma janela tiver trocado a geração.
+      discard: (slot, keys) => run('readwrite', store => {
+        if (typeof slot !== 'string' || (slot && !/^[0-9a-f]{32}$/.test(slot)) ||
+            !Array.isArray(keys) || keys.some(k => typeof k !== 'string')) throw Error('media');
+        const diary = JSON.parse(localStorage.getItem(KEY));
+        if (!diary || !Array.isArray(diary.babies) || !diary.babies.length) throw Error('diary');
+        if ((diary.mediaSlot || '') !== slot) return; // A troca já trata a geração anterior.
+        const refs = backupRefs(diary);
+        for (const k of keys) if (!refs.has(k)) store.delete(key(k, slot));
+      }),
+      clear: (slot = state.mediaSlot) => run('readwrite', s => s.delete(range(slot))),
+      stage: (slot, blobs) => run('readwrite', s => {
+        for (const [k, blob] of blobs) s.add(blob, key(k, slot));
+      })
+    };
   })();
   // Ficheiro .zip sem compressão, para a cópia de segurança levar as fotos e as gravações.
   const zip = (() => {
@@ -1235,68 +5404,150 @@
       e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
       return new Blob([...parts, ...central, e.buffer], { type: 'application/zip' });
     };
+    // Só suportamos o ZIP sem compressão da app. Confirmar offsets, nomes,
+    // tamanhos e CRC dos ficheiros antes de interpretar dados.json.
     const unpack = buf => {
-      const v = new DataView(buf), u = new Uint8Array(buf), out = {};
-      let i = buf.byteLength - 22;
-      while (i >= 0 && v.getUint32(i, true) !== 0x06054b50) i--;
-      if (i < 0) throw new Error('zip');
-      let p = v.getUint32(i + 16, true);
-      for (let k = v.getUint16(i + 10, true); k > 0; k--) {
-        if (v.getUint32(p, true) !== 0x02014b50 || v.getUint16(p + 10, true) !== 0) throw new Error('zip');
-        const size = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), lo = v.getUint32(p + 42, true);
-        const start = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true);
-        out[dec.decode(u.subarray(p + 46, p + 46 + nl))] = u.slice(start, start + size);
-        p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+      const v = new DataView(buf), u = new Uint8Array(buf), out = new Map(), end = u.length - 22;
+      const uint = i => v.getUint32(i, true), word = i => v.getUint16(i, true);
+      if (end < 0 || uint(end) !== 0x06054b50 || uint(end + 4) || word(end + 20) ||
+          word(end + 8) !== word(end + 10) || uint(end + 16) + uint(end + 12) !== end) throw Error('zip');
+      let p = uint(end + 16), last = 0;
+      for (let k = 0; k < word(end + 10); k++) {
+        const size = uint(p + 20), nl = word(p + 28), lo = uint(p + 42), name = dec.decode(u.subarray(p + 46, p + 46 + nl));
+        if (uint(p) !== 0x02014b50 || word(p + 10) || word(p + 8) & ~0x800 || size !== uint(p + 24) ||
+            lo !== last || uint(lo) !== 0x04034b50 || word(lo + 6) !== word(p + 8) || word(lo + 8) || size !== uint(lo + 18) || size !== uint(lo + 22) ||
+            word(lo + 26) !== nl || dec.decode(u.subarray(lo + 30, lo + 30 + nl)) !== name ||
+            out.has(name) || !/^(dados\.json|media\/\d+)$/.test(name)) throw Error('zip');
+        const start = lo + 30 + nl + word(lo + 28), data = u.subarray(start, start + size);
+        last = start + size;
+        if (last > uint(end + 16) || crc(data) !== uint(p + 16) || uint(lo + 14) !== uint(p + 16)) throw Error('crc');
+        out.set(name, data);
+        p += 46 + nl + word(p + 30) + word(p + 32);
       }
+      if (p !== end || last !== uint(end + 16) || !out.has('dados.json')) throw Error('zip');
       return out;
     };
-    return { pack, unpack, text: s => enc.encode(s), str: u => dec.decode(u) };
+    return { pack, unpack, text: s => enc.encode(s), str: u => new TextDecoder('utf-8', { fatal: true }).decode(u) };
   })();
-  // Cópia de segurança: dados.json mais um ficheiro por cada foto e gravação do diário.
-  const exportBackup = async () => {
+
+  const backupRefs = diary => {
+    const refs = new Map();
+    for (const b of diary.babies) for (const e of b.journal) {
+      if (e.audio) refs.set(e.id, 'audio');
+      if (e.photo) refs.set(e.id + ':photo', 'photo');
+    }
+    return refs;
+  };
+  const backupSummary = diary => {
+    const counts = [...backupRefs(diary).values()];
+    return el('p', { class: 'info' }, t().bkCounts(diary.babies.length, syncRecords(diary) + sleepTotal(diary),
+      counts.filter(k => k === 'photo').length, counts.filter(k => k === 'audio').length));
+  };
+  const exportBackup = async (source = state) => {
+    // O prefixo é apenas do dispositivo. Nunca transferir sessão, permissões nem memória da Nuvem.
+    const snapshot = JSON.parse(JSON.stringify(source));
+    const checked = checkedDiary(snapshot), diary = {};
+    for (const key of ['lang', 'onboarded', 'goals', 'started', 'hideStart', 'since', 'favFoods', 'favRecipes', 'babies', 'current']) {
+      diary[key] = checked[key];
+    }
     const files = [], media = [];
-    for (const b of state.babies) for (const e of b.journal) for (const key of [e.audio && e.id, e.photo && e.id + ':photo']) {
-      if (!key) continue;
-      const blob = await audioStore.get(key).catch(() => null);
-      if (!blob) continue;
-      const file = `media/${String(media.length + 1).padStart(4, '0')}`;
+    let missing = 0;
+    for (const key of backupRefs(diary).keys()) {
+      const blob = await audioStore.get(key, snapshot.mediaSlot || '');
+      if (!blob || !blob.size) { missing++; continue; }
+      const file = 'media/' + String(media.length + 1).padStart(4, '0');
       media.push({ key, file, type: blob.type || '' });
       files.push({ name: file, data: new Uint8Array(await blob.arrayBuffer()) });
     }
-    files.unshift({ name: 'dados.json', data: zip.text(JSON.stringify(Object.assign({}, state, { media }), null, 2)) });
+    if (missing) throw Object.assign(Error('missing'), { missing });
+    const data = zip.text(JSON.stringify({ ...diary, media, backupVersion: 1, exportedAt: Date.now() }));
+    files.unshift({ name: 'dados.json', data });
     return zip.pack(files);
   };
-  // Guardar a cópia. Nada é enviado para a loja nem para nenhum servidor: a pessoa escolhe onde fica o ficheiro.
-  // No telemóvel abre a partilha do sistema (Ficheiros, iCloud, Google Drive); onde não existir, descarrega o .zip.
-  const backupSaved = () => { state.backupAt = Date.now(); save(); render(); toast(t().backupDone); };
+
+  // PNB1: cabeçalho autenticado (4 bytes de versão, sal de 16 bytes e IV de 12),
+  // seguido do ZIP cifrado e da etiqueta de autenticação GCM de 128 bits.
+  const protectedBackup = async (input, password, encrypt) => {
+    const hdr = encrypt ? crypto.getRandomValues(new Uint8Array(32)) : input.slice(0, 32);
+    if (encrypt) hdr.set(zip.text('PNB1'));
+    const raw = await crypto.subtle.importKey('raw', zip.text(password), 'PBKDF2', false, ['deriveKey']);
+    const op = encrypt ? 'encrypt' : 'decrypt';
+    const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: hdr.slice(4, 20), iterations: 600000 },
+      raw, { name: 'AES-GCM', length: 256 }, false, [op]);
+    const data = await crypto.subtle[op]({ name: 'AES-GCM', iv: hdr.slice(20), additionalData: hdr },
+      k, encrypt ? input : input.subarray(32));
+    return encrypt ? new Blob([hdr, data], { type: 'application/octet-stream' }) : data;
+  };
   const downloadBlob = (blob, name) => {
     const a = el('a', { href: URL.createObjectURL(blob), download: name });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  const doBackup = async () => {
-    toast(t().exportBusy);
-    let blob;
-    try { blob = await exportBackup(); } catch { return toast(t().exportFail); }
-    const name = `petit-nuvem-copia-${todayIso()}.zip`;
-    const file = typeof File === 'function' ? new File([blob], name, { type: 'application/zip' }) : null;
-    const canShare = !!file && !!navigator.share && !!navigator.canShare && navigator.canShare({ files: [file] });
-    if (!canShare) { downloadBlob(blob, name); return backupSaved(); }
-    const share = () => navigator.share({ files: [file], title: name }).then(backupSaved).catch(e => {
-      if (e && e.name === 'AbortError') return; // a pessoa fechou a partilha: não conta como cópia feita
-      downloadBlob(blob, name); backupSaved();
-    });
-    try { await navigator.share({ files: [file], title: name }); backupSaved(); }
-    catch (e) {
-      if (e && e.name === 'AbortError') return;
-      // Alguns browsers só aceitam a partilha logo a seguir a um toque: com a cópia já pronta, pede-se esse toque.
-      if (e && e.name === 'NotAllowedError') return openSheet(sheetHead('', t().backupTitle), el('p', { class: 'muted' }, t().backupReady),
-        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); share(); } }, t().backupShare)));
-      downloadBlob(blob, name); backupSaved();
-    }
+  const backupBtn = (name, action, kind = 'ghost') => el('div', { class: 'btnrow' }, el('button', { type: 'button', class: kind, onclick: action }, name));
+  const backupPassword = creating => el('input', { type: 'password', autocomplete: creating ? 'new-password' : 'current-password', maxLength: 256 });
+  const backupMsg = msg => el('p', { class: 'muted', role: 'status', style: 'margin-top:10px' }, msg);
+  const backupError = message => openSheet(sheetHead('', t().backupTitle), el('p', { class: 'info', role: 'alert' }, message),
+    backupBtn(t().close, closeSheet));
+  const backupReady = (blob, locked, diary, onReturn) => {
+    const name = 'petit-nuvem-copia-' + todayIso() + (locked ? '.petitnuvem' : '.zip');
+    const file = typeof File === 'function' && new File([blob], name, { type: blob.type });
+    const share = file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] });
+    const warning = backupMsg(locked ? t().bkKeep : t().bkPlainWarn);
+    const sent = () => openSheet(sheetHead('', t().exportData), backupMsg(t().bkSent),
+      backupBtn(t().bkConfirm, () => {
+        if (state === diary) {
+          const previous = state.backupAt;
+          state.backupAt = Date.now();
+          if (!save({ sync: false })) state.backupAt = previous;
+          render();
+        }
+        onReturn();
+      }, 'primary'), backupBtn(t().cancel, onReturn));
+    const shareFile = async () => {
+      try { await navigator.share({ files: [file], title: name }); if (state === diary && sheetShown() && warning.isConnected) sent(); }
+      catch (e) { if (e.name !== 'AbortError') toast(t().exportFail); }
+    };
+    openSheet(sheetHead('', t().exportData), backupSummary(diary), warning,
+      backupBtn(t().bkDownload, () => { downloadBlob(blob, name); sent(); }, 'primary'),
+      share && backupBtn(t().backupShare, shareFile), backupBtn(t().cancel, onReturn));
+    sheet.addEventListener('close', () => { if (warning.isConnected && !sheet.open) $('sheetBody').replaceChildren(); }, { once: true });
+  };
+  const doBackup = (returnTo = null) => {
+    const back = typeof returnTo === 'function' ? returnTo : closeSheet;
+    const pass = backupPassword(true), repeat = backupPassword(true), status = backupMsg(''), diary = state;
+    const secure = !!(window.crypto && crypto.subtle);
+    let busy = false;
+    const prepare = async locked => {
+      if (busy) return;
+      if (locked && (pass.value.trim().length < 12 || pass.value !== repeat.value)) {
+        status.textContent = t().bkMismatch; pass.focus(); return;
+      }
+      const password = pass.value;
+      busy = true;
+      status.textContent = t().exportBusy;
+      try {
+        const blob = await exportBackup(diary);
+        const result = locked ? await protectedBackup(await blob.arrayBuffer(), password, true) : blob;
+        if (sheetShown() && status.isConnected && state === diary) backupReady(result, locked, diary, back);
+      } catch (e) {
+        status.textContent = e.missing ? t().bkMissing(e.missing) : t().exportFail;
+      } finally { pass.value = repeat.value = ''; busy = false; }
+    };
+    const choosePassword = () => {
+      if (busy) return;
+      status.textContent = '';
+      openSheet(sheetHead('', t().bkProtect), backupMsg(t().bkKeep), el('label', { class: 'field' }, t().bkPass, pass),
+        el('label', { class: 'field' }, t().bkRepeat, repeat), status,
+        backupBtn(t().bkProtected, () => prepare(true), 'primary'), backupBtn(t().cancel, back));
+    };
+    openSheet(sheetHead('', t().exportData), backupSummary(diary),
+      sleepTotal(diary) > 0 && backupMsg(t().sleep.backup),
+      secure && backupBtn(t().bkProtect, choosePassword, 'primary'),
+      backupMsg(t().bkPlainWarn), backupBtn(t().bkPlain, () => prepare(false)), status, backupBtn(t().cancel, back));
+    sheet.addEventListener('close', () => { pass.value = repeat.value = ''; }, { once: true });
   };
   // Lembrete: 30 dias depois da última cópia (ou do primeiro registo), no máximo uma vez por semana.
   const firstRecord = () => {
-    const d = state.babies.flatMap(b => [...b.log.map(e => e.date), ...b.journal.map(e => e.date), ...Object.keys(b.notes)]).sort()[0];
+    const d = state.babies.flatMap(b => [...b.log.map(e => e.date), ...b.journal.map(e => e.date), ...b.sleep.map(wakeDay), ...Object.keys(b.notes)]).sort()[0];
     return d ? parse(d).getTime() : 0;
   };
   // No iPhone sem a app instalada, o Safari pode apagar os registos de sites que não se abrem há uns dias: aí a cópia é pedida ao fim de 7 dias, não de 30.
@@ -1307,7 +5558,7 @@
   };
   // Pedido para instalar no ecrã principal: só sem a app instalada, depois de haver registos para proteger (3 ou mais),
   // no máximo uma vez por semana e 3 vezes no total.
-  const recordCount = () => state.babies.reduce((n, b) => n + b.log.length + b.journal.length, 0);
+  const recordCount = () => state.babies.reduce((n, b) => n + b.log.length + b.journal.length + b.sleep.length, 0);
   const installDue = () => !isStandalone() && state.installN < 3 && recordCount() >= 3 && Date.now() - state.installAsk >= 7 * 864e5;
   const installSteps = () => installEvt
     ? el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { const e = installEvt; installEvt = null; closeSheet(); e.prompt(); } }, t().installBtn))
@@ -1330,7 +5581,7 @@
     openSheet(sheetHead('', t().backupTitle), el('p', { class: 'muted' }, t().backupLead),
       el('p', { class: 'fine', style: 'margin-top:8px' }, state.backupAt ? t().backupLast(longDay(state.backupAt)) : t().backupNever),
       el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => { closeSheet(); doBackup(); } }, t().backupNow)),
-      accOn() && !signedIn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => accSignIn({}).catch(() => toast(t().accFail)) }, t().syncBackupBtn)),
+      allowUploads && accOn() && !signedIn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => accSignIn({}).catch(() => toast(t().accFail)) }, t().syncBackupBtn)),
       el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().backupLater)));
   };
   // ---------- pontos de «tens algo por fazer» nos separadores ----------
@@ -1349,7 +5600,6 @@
     if (!state.onboarded) return r;
     const seenMeals = d.today === today ? d.meals : [];
     if (mealsLate().some(m => !seenMeals.includes(m))) r.today = true;
-    if (d.progress !== today && allergenStatus().some(x => x.due)) r.progress = true;
     if (d.settings !== today && (backupLate() || !state.baby.birth || !state.baby.method)) r.settings = true;
     const sk = stageKey();
     if (sk && d.stage !== sk) r.recipes = true;
@@ -1365,29 +5615,210 @@
     try { if ('setAppBadge' in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch { /* sem suporte */ }
   };
   const longDay = ms => new Intl.DateTimeFormat(state.lang, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(ms));
-  const importBackup = async file => {
-    const buf = await file.arrayBuffer(), u = new Uint8Array(buf);
-    const isZip = u[0] === 0x50 && u[1] === 0x4b, files = isZip ? zip.unpack(buf) : null;
-    const raw = JSON.parse(isZip ? zip.str(files['dados.json'] || new Uint8Array()) : new TextDecoder().decode(u));
-    if (!raw || !(Array.isArray(raw.log) || Array.isArray(raw.babies))) throw new Error('bad');
-    let n = 0;
-    if (isZip) {
-      await audioStore.clear();
-      for (const m of Array.isArray(raw.media) ? raw.media : []) {
-        if (!m || typeof m.key !== 'string' || !files[m.file]) continue;
-        await audioStore.put(m.key, new Blob([files[m.file]], { type: String(m.type || '') })); n++;
+  // A importação não toca nos anexos anteriores até o novo diário ficar
+  // persistido. O único ponto de mudança é a escrita do diário com o slot.
+  const SWAP_KEY = 'pn-backup-switch-v1';
+  const withBackupLock = work => navigator.locks ? navigator.locks.request(SWAP_KEY, work) : work();
+  const finishBackupSwap = async () => {
+    const marker = localStorage.getItem(SWAP_KEY);
+    if (!marker) return;
+    const { from, to } = JSON.parse(marker);
+    const current = JSON.parse(localStorage.getItem(KEY) || '{}').mediaSlot || '';
+    if (!/^[0-9a-f]{32}$/.test(to) || (from !== '' && !/^[0-9a-f]{32}$/.test(from)) || from === to) throw Error('slot');
+    if (current !== from && current !== to) throw Error('changed');
+    await audioStore.clear(current === to ? from : to);
+    if (localStorage.getItem(SWAP_KEY) === marker) localStorage.removeItem(SWAP_KEY);
+  };
+  if (navigator.locks) withBackupLock(finishBackupSwap).catch(() => { /* repetir antes de voltar a importar */ });
+
+  const checkedDiary = raw => {
+    if (!raw || typeof raw !== 'object' || (raw.backupVersion !== undefined && raw.backupVersion !== 1)) throw Error('version');
+    const old = !Array.isArray(raw.babies) && Array.isArray(raw.log);
+    const babies = old ? [{ log: raw.log }] : raw.babies;
+    if (!Array.isArray(babies) || !babies.length || babies.length > 6) throw Error('babies');
+    const journalIds = new Set(), babyIds = new Set();
+    const diary = clean(raw);
+    for (const [i, b] of babies.entries()) {
+      if (!b || !Array.isArray(b.log) || (b.journal !== undefined && !Array.isArray(b.journal)) ||
+          (b.id && babyIds.has(String(b.id)))) throw Error('baby');
+      if (b.id) babyIds.add(String(b.id));
+      const d = diary.babies[i];
+      if (d.log.length !== b.log.length || d.journal.length !== (b.journal || []).length ||
+          (b.name && b.name !== d.name) || (b.birth && b.birth !== d.birth) ||
+          new Set(d.log.map(e => e.id)).size !== d.log.length ||
+          d.log.some((e, j) => b.log[j].note && e.note !== b.log[j].note) ||
+          d.journal.some((e, j) => (b.journal[j].text && e.text !== b.journal[j].text) ||
+            (b.journal[j].title && e.title !== b.journal[j].title)) ||
+          (b.notes && Object.keys(b.notes).some(k => b.notes[k] && b.notes[k] !== d.notes[k])) ||
+          (b.plan && Object.keys(b.plan).some(k => b.plan[k]?.length && b.plan[k].length !== d.plan[k]?.length)) ||
+          (b.ilhaDeco && b.ilhaDeco.map === 2 && b.ilhaDeco.items && b.ilhaDeco.items.length !== d.ilhaDeco.items.length)) throw Error('incomplete');
+      for (const e of d.journal) {
+        if (journalIds.has(e.id) || e.id.endsWith(':photo')) throw Error('duplicate');
+        journalIds.add(e.id);
       }
     }
-    state = clean(raw); save();
-    return n;
+    if (old && diary.log.length) diary.onboarded = true;
+    diary.mediaSlot = '';
+    diary.nuvemVoice = false;
+    return diary;
+  };
+  const decodeBackup = async buf => {
+    const start = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+    const files = start[0] === 80 && start[1] === 75 ? zip.unpack(buf) : new Map();
+    const raw = JSON.parse(zip.str(files.get('dados.json') || new Uint8Array(buf)));
+    files.delete('dados.json');
+    const diary = checkedDiary(raw), expected = backupRefs(diary), blobs = new Map(), keys = new Set();
+    if (diary.babies.some(b => b.sleep.some(r => r.end > Date.now()))) throw Error('sleep-future');
+    if (raw.media !== undefined && !Array.isArray(raw.media)) throw Error('media');
+    for (const item of raw.media || []) {
+      if (!item || !expected.has(item.key) || keys.has(item.key) || !/^media\/\d+$/.test(item.file)) throw Error('media');
+      keys.add(item.key);
+      const data = files.get(item.file);
+      if (!data || !data.length) continue;
+      files.delete(item.file);
+      const photo = expected.get(item.key) === 'photo';
+      const type = item.type || (photo ? 'image/jpeg' : 'audio/webm');
+      if (typeof type !== 'string' || !(photo ? /^image\/(jpeg|png|webp)$/i : /^audio\/[\w.+-]+(?:;[ -~]+)?$/i).test(type)) throw Error('type');
+      blobs.set(item.key, new Blob([data], { type }));
+    }
+    const missing = expected.size - blobs.size;
+    if (missing) throw Object.assign(Error('missing'), { missing });
+    if (files.size) throw Error('extra');
+    return { diary, blobs, exportedAt: raw.exportedAt };
+  };
+  const stageBackup = async (result, active, decision) => {
+    const { diary, blobs, exportedAt } = result;
+    const old = state, slot = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+    await finishBackupSwap();
+    if (!active()) throw Error('changed');
+    const previous = old.mediaSlot || '';
+    if ((JSON.parse(localStorage.getItem(KEY) || '{}').mediaSlot || '') !== previous) throw Error('changed');
+    const estimated = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate().catch(() => null) : null;
+    const bytes = [...blobs.values()].reduce((sum, b) => sum + b.size, 0);
+    if (estimated && estimated.quota && estimated.quota - estimated.usage < bytes) throw Error('space');
+    if (!active()) throw Error('changed');
+    localStorage.setItem(SWAP_KEY, JSON.stringify({ from: previous, to: slot }));
+    try {
+      await audioStore.stage(slot, blobs);
+      for (const [key, blob] of blobs) {
+        const saved = await audioStore.get(key, slot);
+        if (!saved || saved.size !== blob.size || saved.type !== blob.type) throw Error('missing');
+      }
+      if (!active() || pauseAfterImport() === false) throw Error('changed');
+      diary.mediaSlot = slot;
+      diary.backupAt = Number.isFinite(exportedAt) && exportedAt > 0 && exportedAt <= Date.now() ? exportedAt : 0;
+      diary.backupAsk = Date.now();
+      for (const k of ['lang', 'inviteAt', 'installAsk', 'installN', 'syncAsk', 'shopHide']) diary[k] = old[k];
+      commitImport(diary, decision, true);
+    } catch (e) {
+      state = old;
+      await finishBackupSwap().catch(() => {});
+      throw e;
+    }
+    return finishBackupSwap().then(() => true, () => false);
+  };
+  const previewBackup = result => {
+    const { diary, exportedAt } = result;
+    const original = state, profile = acc, baby = state.current, account = acc.cid;
+    const snapshot = localStorage.getItem(KEY);
+    const decision = importChoice();
+    const status = backupMsg(''), active = () => decision.check() && sheetShown() && status.isConnected && state === original &&
+      state.current === baby && profile === acc && account === acc.cid && localStorage.getItem(KEY) === snapshot;
+    const confirm = async e => {
+      e.currentTarget.disabled = true;
+      status.textContent = t().bkWait;
+      try {
+        const cleaned = await withBackupLock(() => stageBackup(result, active, decision));
+        render();
+        openSheet(sheetHead('', t().bkDone), backupSummary(state), backupMsg(t().bkLocal),
+          !cleaned && backupMsg(t().bkCleanup), backupBtn(t().close, closeSheet, 'primary'));
+      } catch {
+        if (sheetShown() && status.isConnected) backupError(t().bkFailed);
+      }
+    };
+    openSheet(sheetHead('', t().bkChecked), backupSummary(diary),
+      Number.isFinite(exportedAt) && exportedAt > 0 && exportedAt <= Date.now() + 864e5 && backupMsg(longDay(exportedAt)),
+      (sleepTotal(state) || sleepTotal(diary) || nvMe().family?.length) ? backupMsg(t().sleep.replace) : null,
+      backupMsg(t().bkReplace), decision.panel, status,
+      backupBtn(t().bkFirst, () => doBackup(() => { if (state === original && acc === profile) previewBackup(result); else closeSheet(); })),
+      decision.button('danger', confirm, t().bkRestore), backupBtn(t().cancel, closeSheet));
+    sheet.addEventListener('close', () => { if (status.isConnected && !sheet.open) $('sheetBody').replaceChildren(); }, { once: true });
+  };
+  const importBackup = async file => {
+    const status = backupMsg(t().bkWait), source = state, profile = acc;
+    const active = () => sheetShown() && status.isConnected && source === state && profile === acc;
+    const fail = e => {
+      if (active()) backupError(e.message === 'map-version' ? t().unknownMap : e.missing ? t().bkMissing(e.missing) : t().importFail);
+    };
+    const read = async buf => {
+      try {
+        const result = await decodeBackup(buf);
+        if (active()) previewBackup(result);
+      } catch (e) { fail(e); }
+    };
+    openSheet(sheetHead('', t().importData), status);
+    try {
+      const buf = await file.arrayBuffer();
+      if (!active()) return;
+      if (new DataView(buf).getUint32(0) !== 0x504e4231) return read(buf);
+      const pass = backupPassword(false);
+      status.textContent = '';
+      const unlock = async e => {
+        const button = e.currentTarget;
+        button.disabled = true; status.textContent = t().bkWait;
+        try {
+          const plain = await protectedBackup(new Uint8Array(buf), pass.value, false);
+          if (active()) await read(plain);
+        } catch { status.textContent = t().bkWrong; pass.focus(); }
+        finally { pass.value = ''; button.disabled = false; }
+      };
+      openSheet(sheetHead('', t().importData), el('label', { class: 'field' }, t().bkPass, pass),
+        status, backupBtn(t().bkCheck, unlock, 'primary'), backupBtn(t().cancel, closeSheet));
+      sheet.addEventListener('close', () => { pass.value = ''; if (status.isConnected && !sheet.open) $('sheetBody').replaceChildren(); }, { once: true });
+    } catch (e) { fail(e); }
   };
   const JMAX = (CFG.journal && CFG.journal.maxSeconds) || 180;
   const clock = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
-  const canRecord = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  const canRecord = () => !resting && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
   const player = blob => el('audio', { controls: true, src: URL.createObjectURL(blob), class: 'player' });
 
   // Fotos e gravações de uma entrada: chave do áudio = id; chave da foto = id + ':photo'.
-  const dropMedia = e => { if (e.audio) audioStore.del(e.id).catch(() => {}); if (e.photo) audioStore.del(e.id + ':photo').catch(() => {}); };
+  // Só os identificadores ficam pendentes neste dispositivo. Cada remoção
+  // tem a sua marca, para duas janelas não substituírem o pedido uma da outra.
+  const dropPrefix = 'pn-drop-media-';
+  const finishDrop = async (name, value) => {
+    const { slot, keys } = JSON.parse(value);
+    await audioStore.discard(slot, keys);
+    if (localStorage.getItem(name) === value) localStorage.removeItem(name);
+  };
+  const prepareDrop = (keys, slot) => {
+    const name = dropPrefix + rand(12), value = JSON.stringify({ slot, keys });
+    localStorage.setItem(name, value);
+    if (localStorage.getItem(name) !== value) throw Error('storage');
+    return { name, value };
+  };
+  const cleanDrop = task => withBackupLock(() => finishDrop(task.name, task.value)).catch(() => toast(t().clearPending));
+  // Guardar a marca antes de retirar as referências. Se faltar espaço para a
+  // marca, conservar a entrada, para a família poder voltar a tentar.
+  const saveRetiring = entries => {
+    const keys = [...backupRefs({ babies: [{ journal: entries }] }).keys()];
+    let task;
+    try { if (keys.length) task = prepareDrop(keys, state.mediaSlot); }
+    catch { toast(t().saveFail); return false; }
+    if (!save({ verify: true })) {
+      if (task) lsSet(task.name, null);
+      return false;
+    }
+    if (task) cleanDrop(task);
+    return true;
+  };
+  const retryDrops = async () => {
+    if (localProblem) return;
+    for (const name of Object.keys(localStorage).filter(k => k.startsWith(dropPrefix))) {
+      const value = localStorage.getItem(name);
+      if (value) await finishDrop(name, value).catch(() => toast(t().clearPending));
+    }
+  };
   // Reduz a foto no próprio dispositivo antes de a guardar.
   const shrinkPhoto = file => createImageBitmap(file).then(bmp => {
     const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
@@ -1445,7 +5876,7 @@
     const release = () => { clearInterval(timer); if (stream) { stream.getTracks().forEach(x => x.stop()); musMic(false); } stream = null; };
     const idle = () => box.replaceChildren(...(canRecord()
       ? [el('button', { class: 'ghost withtag', type: 'button', onclick: start }, icon('mic', 20), t().recStart), el('p', { class: 'fine' }, t().recHint(Math.round(JMAX / 60)))]
-      : [el('p', { class: 'fine' }, t().recUnsupported)]));
+      : [el('p', { class: 'fine' }, resting ? t().rest.note : t().recUnsupported)]));
     const done = () => {
       const slot = el('div', { class: 'recdone' });
       if (blob) slot.append(player(blob));
@@ -1453,7 +5884,9 @@
       box.replaceChildren(slot, el('button', { class: 'ghost', type: 'button', onclick: () => { blob = null; hasAudio = false; secs = 0; idle(); } }, t().recDelete));
     };
     function start() {
+      if (resting) return idle();
       navigator.mediaDevices.getUserMedia({ audio: true }).then(s => {
+        if (resting || !box.isConnected || !sheet.open) { s.getTracks().forEach(x => x.stop()); return idle(); }
         stream = s; const chunks = [];
         musMic(true); // a música de fundo cala-se enquanto grava, para não ficar na gravação
         rec = new MediaRecorder(s);
@@ -1466,21 +5899,55 @@
           el('button', { class: 'danger', type: 'button', onclick: () => rec.state === 'recording' && rec.stop() }, t().recStop));
       }).catch(() => toast(t().micDenied));
     }
+    const restRecorder = () => {
+      if (resting && rec?.state === 'recording') { rec.stop(); release(); }
+      else if (!hasAudio && !stream) idle();
+    };
+    window.addEventListener('pn-rest', restRecorder);
+    sheet.addEventListener('close', () => window.removeEventListener('pn-rest', restRecorder), { once: true });
     hasAudio ? done() : idle();
     sheet.addEventListener('close', () => { if (rec && rec.state === 'recording') { rec.onstop = null; rec.stop(); } release(); }, { once: true });
 
+    // Escrever primeiro os novos anexos com um id livre. Só depois de o diário
+    // apontar para eles podem ser removidos os antigos.
+    let saving = false;
     const saveEntry = async () => {
+      if (saving) return;
       if (rec && rec.state === 'recording') return toast(t().recStop);
-      const out = { id: e.id, date: DATE.test(date.value) && date.value <= todayIso() ? date.value : e.date, title: qLine.value.trim().slice(0, 80), text: text.value.trim(),
+      const baby = state.baby, list = baby.journal, slot = state.mediaSlot;
+      const i = list.findIndex(x => x.id === e.id), previous = list[i];
+      const changed = blob || photoBlob || !!e.audio !== hasAudio || !!e.photo !== hasPhoto;
+      const id = previous && changed ? 'j' + rand(12) : e.id;
+      const out = { id, date: DATE.test(date.value) && date.value <= todayIso() ? date.value : e.date, title: qLine.value.trim().slice(0, 80), text: text.value.trim(),
         audio: hasAudio, secs: hasAudio ? secs : 0, mood, photo: hasPhoto, at: e.at || '', book: e.book || 'baby' };
       if (!out.text && !out.audio && !out.photo) return toast(t().journalNeed);
-      try { if (blob) await audioStore.put(e.id, blob); else if (!hasAudio && e.audio) await audioStore.del(e.id); }
-      catch { out.audio = false; out.secs = 0; toast(t().audioFail); }
-      try { if (photoBlob) await audioStore.put(e.id + ':photo', photoBlob); else if (!hasPhoto && e.photo) await audioStore.del(e.id + ':photo'); }
-      catch { out.photo = false; toast(t().photoFail); }
-      const list = state.baby.journal, i = list.findIndex(x => x.id === e.id);
-      if (i >= 0) list[i] = out; else list.push(out);
-      jday = out.date; save(); closeSheet(); render();
+      saving = true;
+      const fresh = new Map();
+      let staged = false;
+      try {
+        if (changed) {
+          if (hasAudio) fresh.set(id, blob || await audioStore.get(e.id, slot));
+          if (hasPhoto) fresh.set(id + ':photo', photoBlob || await audioStore.get(e.id + ':photo', slot));
+          if ([...fresh.values()].some(b => !b?.size)) throw Error('missing');
+          if (fresh.size) { await audioStore.stage(slot, fresh); staged = true; }
+        }
+        if (state.baby !== baby || !sheetShown() || !text.isConnected) throw Error('changed');
+        if (previous) list[i] = out; else list.push(out);
+        if (!saveRetiring(previous && changed ? [previous] : [])) {
+          if (previous) list[i] = previous; else list.pop();
+          throw Error('storage');
+        }
+      } catch {
+        if (staged) {
+          const keys = [...fresh.keys()];
+          try { await cleanDrop(prepareDrop(keys, slot)); }
+          catch { await audioStore.discard(slot, keys).catch(() => toast(t().clearPending)); }
+        }
+        saving = false;
+        text.setCustomValidity(t().saveFail); text.reportValidity(); text.setCustomValidity('');
+        return;
+      }
+      jday = out.date; closeSheet(); render();
     };
     openSheet(sheetHead('', bookTitle(e.book)),
       el('div', { class: 'jpaper jwrite' }, date, qLine, other, text),
@@ -1491,11 +5958,13 @@
   };
   const deleteJournal = e => openSheet(sheetHead('', t().journalTitle), el('p', { style: 'margin-top:10px' }, t().journalDelete),
     el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
-      el('button', { class: 'danger', onclick: () => { dropMedia(e); state.baby.journal = state.baby.journal.filter(x => x.id !== e.id); save(); closeSheet(); render(); } }, t().remove)));
+      el('button', { class: 'danger', onclick: () => { const before = state.baby.journal; state.baby.journal = before.filter(x => x.id !== e.id); if (!saveRetiring([e])) { state.baby.journal = before; closeSheet(); return; } closeSheet(); render(); } }, t().remove)));
   // Escrever na página de um dia (só texto): a página do diário e o caderno da casinha (zonas da ilha) guardam daqui.
   const journalAdd = (book, date, title, text) => {
     const e = { book, id: 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date, title, text, audio: false, secs: 0, mood: '', photo: false, at: date === todayIso() ? nowHM() : '' };
-    state.baby.journal.push(e); save(); return e;
+    state.baby.journal.push(e);
+    if (!save({ verify: true })) { state.baby.journal.pop(); return null; }
+    return e;
   };
   // Diário: um caderno com uma página por dia. Tudo o que se escreve num dia vai para a mesma página.
   const viewJournal = () => {
@@ -1503,16 +5972,20 @@
     const days = [...new Set([...J.map(e => e.date), today, ...(jday ? [jday] : [])])].sort();
     if (!jday || !days.includes(jday)) jday = today;
     const at = days.indexOf(jday), short = d => fmtDate(d, { day: 'numeric', month: 'short' });
-    const go = d => { jday = d; jq = null; render(); };
+    const go = d => {
+      const prev = jday;
+      jday = d; jq = null; render();
+      if (d !== prev) document.querySelector('.jpage')?.setAttribute('data-turn', d < prev ? 'prev' : 'next');
+    };
     const moments = J.filter(e => e.date === jday).sort((a, b) => (a.at || '').localeCompare(b.at || '') || a.id.localeCompare(b.id));
     const age = ageOn(jday), foods = [...new Set(state.log.filter(x => x.date === jday).map(x => x.food))].map(id => fname(F.byId.get(id)));
     const written = new Set(J.map(e => e.date)).size;
 
     const moment = e => {
-      const audio = el('div', { class: 'jaudio' }, el('button', { class: 'ghost withtag small', onclick: () => audioStore.get(e.id).then(b => { if (b) { const a = player(b); audio.replaceChildren(a); a.play().catch(() => {}); } else toast(t().audioFail); }).catch(() => toast(t().audioFail)) },
+      const audio = el('div', { class: 'jaudio' }, el('button', { class: 'ghost withtag small', onclick: () => audioStore.get(e.id).then(b => { if (resting) return; if (b && audio.isConnected) { const a = player(b); audio.replaceChildren(a); a.play().catch(() => {}); } else toast(t().audioFail); }).catch(() => toast(t().audioFail)) },
         icon('mic', 18), `${t().listen} · ${clock(e.secs)}`));
       const photo = e.photo ? el('img', { class: 'jphoto', alt: '', hidden: true }) : null;
-      if (photo) audioStore.get(e.id + ':photo').then(b => { if (b) { photo.src = URL.createObjectURL(b); photo.hidden = false; } }).catch(() => {});
+      if (photo) audioStore.get(e.id + ':photo').then(b => { if (b && photo.isConnected) { photo.src = URL.createObjectURL(b); photo.hidden = false; } }).catch(() => {});
       return el('section', { class: 'jmoment' },
         el('div', { class: 'jmhead' }, el('span', { class: 'jtime' }, e.at || ''), el('button', { class: 'jedit', 'aria-label': t().edit, onclick: () => openJournalForm(e) }, icon('edit', 16))),
         e.title && el('p', { class: 'jq hand' }, e.title),
@@ -1526,11 +5999,14 @@
     const base = Math.floor(parse(today).getTime() / 864e5);
     const qIndex = jq === -1 ? -1 : (jq ?? base) % Q.length;
     const question = qIndex >= 0 && !used.has(Q[qIndex]) ? Q[qIndex] : '';
-    const area = el('textarea', { class: 'jlines', rows: 3, maxLength: 4000, placeholder: moments.length ? t().jContinue : t().journalPlaceholder, 'aria-label': t().journalText,
-      oninput: () => { area.style.height = 'auto'; area.style.height = area.scrollHeight + 'px'; saveBtn.disabled = !area.value.trim(); } });
-    const saveBtn = el('button', { class: 'primary small', disabled: true, onclick: () => {
+    // Só em memória enquanto se está na Casinha, separado por livro e por dia.
+    const drafts = zone?.book?.drafts, pageKey = mkey(jday);
+    const area = el('textarea', { class: 'jlines', rows: 3, maxLength: 4000, value: drafts?.get(pageKey) || '', placeholder: moments.length ? t().jContinue : t().journalPlaceholder, 'aria-label': t().journalText,
+      oninput: () => { drafts?.set(pageKey, area.value); area.style.height = 'auto'; area.style.height = area.scrollHeight + 'px'; saveBtn.disabled = !area.value.trim(); } });
+    const saveBtn = el('button', { class: 'primary small', disabled: !area.value.trim(), onclick: () => {
       const text = area.value.trim(); if (!text) return;
-      journalAdd(jbook, jday, question, text);
+      if (!journalAdd(jbook, jday, question, text)) return;
+      drafts?.delete(pageKey);
       jq = null; render(); toast(t().jSaved);
     } }, t().jSavePage);
     const writer = el('div', { class: 'jwriter' },
@@ -1582,41 +6058,107 @@
     ];
   };
 
+  // Três leituras locais em paralelo. Não iniciar trabalho para páginas já fechadas.
+  const loadBookPhotos = (photos, print) => {
+    const baby = state.baby, slot = state.mediaSlot, label = print.textContent;
+    let next = 0, missing = false, done = false, timer;
+    const active = () => !done && print.isConnected && state.baby === baby && state.mediaSlot === slot;
+    const finish = () => {
+      clearTimeout(timer);
+      if (!active()) return;
+      done = true;
+      print.textContent = label;
+      print.removeAttribute('aria-busy');
+      print.disabled = false;
+      if (missing) print.parentNode.before(el('p', { class: 'muted', role: 'status' }, t().jPhotoMissing));
+    };
+    const watch = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { missing = true; finish(); }, 15000);
+    };
+    const read = async () => {
+      while (active() && next < photos.length) {
+        const { photo, key } = photos[next++];
+        try {
+          const blob = await audioStore.get(key, slot);
+          if (!active()) return;
+          if (!blob) { missing = true; continue; }
+          photo.src = URL.createObjectURL(blob);
+          if (photo.decode) await photo.decode();
+          if (active()) {
+            photo.hidden = false;
+            photo.parentElement.hidden = false;
+          }
+        } catch {
+          if (photo.src.startsWith('blob:')) URL.revokeObjectURL(photo.src);
+          photo.removeAttribute('src');
+          missing = true;
+        } finally {
+          if (active()) watch();
+        }
+      }
+    };
+    print.disabled = true;
+    print.setAttribute('aria-busy', 'true');
+    print.textContent = t().jPhotoBusy;
+    setTimeout(() => {
+      if (!active()) return;
+      watch();
+      Promise.all([read(), read(), read()]).then(finish);
+    }, 0);
+  };
+
   // Livro do diário: todas as páginas seguidas, para imprimir ou guardar em PDF.
   const viewJBook = () => {
-    const J = state.baby.journal.filter(e => e.book === jbook), name = state.baby.name;
-    const days = [...new Set(J.map(e => e.date))].sort();
-    const long = d => fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), short = d => fmtDate(d, { day: 'numeric', month: 'long', year: 'numeric' });
-    return [
+    const name = state.baby.name, entries = new Map(), meals = new Map(), photos = [];
+    for (const e of state.baby.journal) {
+      if (e.book !== jbook) continue;
+      if (!entries.has(e.date)) entries.set(e.date, []);
+      entries.get(e.date).push(e);
+    }
+    const days = [...entries.keys()].sort();
+    if (jbook === 'baby' && days.length) for (const e of state.log) {
+      if (!entries.has(e.date)) continue;
+      if (!meals.has(e.date)) meals.set(e.date, new Set());
+      meals.get(e.date).add(e.food);
+    }
+    const format = opts => {
+      const formatter = new Intl.DateTimeFormat(state.lang, opts);
+      return d => formatter.format(parse(d));
+    };
+    const long = format({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), short = format({ day: 'numeric', month: 'long', year: 'numeric' });
+    const print = el('button', { class: 'primary', disabled: !days.length, onclick: () => window.print() }, t().jExportPrint);
+    const pages = [
       el('button', { class: 'ghost noprint', style: 'align-self:flex-start', onclick: () => { tab = 'journal'; render(); window.scrollTo(0, 0); } }, '‹ ' + t().journalTitle),
       el('div', { class: 'bookcover' }, el('img', { src: 'img/diario-fundo.jpg', alt: '', width: 1100, height: 733 }),
         el('p', { class: 'hand' }, bookTitle(jbook)),
         days.length ? el('p', { class: 'jmeta' }, days.length > 1 ? `${short(days[0])} – ${short(days[days.length - 1])}` : short(days[0])) : el('p', { class: 'jmeta' }, t().journalFirst)),
       el('div', { class: 'card noprint' }, el('p', { class: 'muted' }, t().jExportNote),
-        el('div', { class: 'btnrow' }, el('button', { class: 'primary', disabled: !days.length, onclick: () => window.print() }, t().jExportPrint))),
+        el('div', { class: 'btnrow' }, print)),
       days.map(d => {
         const age = jbook === 'baby' ? ageOn(d) : '', mood = state.baby.jmoods[jbook === 'parents' ? d + '|p' : d];
-        const foods = jbook === 'baby' ? [...new Set(state.log.filter(x => x.date === d).map(x => x.food))].map(id => fname(F.byId.get(id))) : [];
+        const foods = Array.from(meals.get(d) || [], id => fname(F.byId.get(id)));
         return el('article', { class: 'bookday' },
           el('p', { class: 'jdate hand' }, long(d)),
           (age || mood) && el('p', { class: 'jside' }, [age && t().ageThen(name, age), mood && t().moods[mood]].filter(Boolean).join(' · ')),
-          J.filter(e => e.date === d).sort((a, b) => (a.at || '').localeCompare(b.at || '') || a.id.localeCompare(b.id)).map(e => {
+          entries.get(d).sort((a, b) => (a.at || '').localeCompare(b.at || '') || a.id.localeCompare(b.id)).map(e => {
             const photo = e.photo ? el('img', { class: 'jphoto', alt: '', hidden: true }) : null;
-            if (photo) audioStore.get(e.id + ':photo').then(b => { if (b) { photo.src = URL.createObjectURL(b); photo.hidden = false; } }).catch(() => {});
+            if (photo) photos.push({ photo, key: e.id + ':photo' });
             return el('section', { class: 'bookmoment' },
               e.at && el('span', { class: 'jtime' }, e.at),
               e.title && el('p', { class: 'jq hand' }, e.title),
-              photo && el('div', { class: 'jpolaroid' }, photo),
+              photo && el('div', { class: 'jpolaroid', hidden: true }, photo),
               e.text && el('p', { class: 'booktext hand' }, e.text),
               e.audio && el('p', { class: 'jside' }, `${t().voiceNote} · ${clock(e.secs)}`));
           }),
           foods.length ? el('p', { class: 'jfoods' }, el('b', {}, t().thatDay + ': '), foods.join(', ')) : null);
       })
     ];
+    if (photos.length) loadBookPhotos(photos, print);
+    return pages;
   };
 
   // ---------- guias ----------
-  const sourcesText = () => (CFG.content && CFG.content.sources || []).join(', ');
   // Ilustração de cada guia (desenho fixo, sem texto do utilizador).
   const GUIDE_ART = {
     ready: '<path d="M44 50h72a36 36 0 0 1-72 0z" class="f"/><ellipse cx="80" cy="50" rx="36" ry="7" class="a"/><path d="M104 46l22-26" class="l"/><ellipse cx="129" cy="16" rx="6" ry="8" transform="rotate(40 129 16)" class="f"/><path d="M66 34c-4-5 4-8 0-13M80 32c-4-5 4-8 0-13M94 34c-4-5 4-8 0-13" class="l thin"/>',
@@ -1641,13 +6183,14 @@
   };
   const guideCard = g => el('button', { class: 'gcard', onclick: () => openGuide(g) }, guideArt(g),
     el('span', { class: 'gtxt' }, guideLocked(g) && ptag(), el('span', { class: 'rname' }, g.title), el('span', { class: 'gmin' }, icon('journal', 14), t().readMin(guideMinutes(g)))));
+  const guideSections = g => g.sections.map(sec => [el('h3', { class: 'sub' }, sec.h), (sec.p || []).map(x => el('p', { class: 'gp' }, x)),
+      sec.list ? el('ul', { class: 'ing' }, sec.list.map(x => el('li', {}, x))) : null]);
   const openGuide = g => guideLocked(g) && !isPremium() ? openPaywall() : openSheet(guideArt(g, 'hero'), sheetHead('', g.title), el('p', { class: 'gmin' }, icon('journal', 14), t().readMin(guideMinutes(g))), el('p', { class: 'muted', style: 'margin-top:8px' }, g.intro),
-    g.sections.map(sec => [el('h3', { class: 'sub' }, sec.h), (sec.p || []).map(x => el('p', { class: 'gp' }, x)),
-      sec.list ? el('ul', { class: 'ing' }, sec.list.map(x => el('li', {}, x))) : null]),
+    guideSections(g),
     g.id === 'gagging' && CFG.links && CFG.links.firstAid && CFG.links.firstAid[state.lang]
-      ? el('div', { class: 'btnrow' }, el('a', { class: 'ghost linkbtn', href: CFG.links.firstAid[state.lang], rel: 'noopener', target: '_blank' }, t().firstAidLink)) : null,
+      ? el('div', { class: 'btnrow' }, el('a', { class: 'ghost linkbtn', href: CFG.links.firstAid[state.lang], rel: 'noopener noreferrer', target: '_blank' }, t().firstAidLink)) : null,
     shopBlock((SHOP.guides || {})[g.id]),
-    el('p', { class: 'fine', style: 'margin-top:16px' }, t().guideSources(sourcesText())),
+    sources(guideSources[g.id] || ['dgs'], true),
     el('p', { class: 'fine', style: 'margin-top:6px' }, t().disclaimer));
   const viewGuides = () => {
     const guides = (window.DiaryGuides || {})[state.lang] || [];
@@ -1664,30 +6207,268 @@
     const L = Object.assign({ controller: CFG.brand.name, contact: '', updated: '' }, CFG.legal);
     const fill = x => x.replace(/\{controller\}/g, L.controller).replace(/\{contact\}/g, L.contact || t().legalNoContact)
       .replace(/\{date\}/g, L.updated ? fmtDate(L.updated, { day: 'numeric', month: 'long', year: 'numeric' }) : '—');
-    openSheet(sheetHead('', page.title), el('p', { class: 'badge warn', style: 'display:inline-block;margin-top:8px' }, t().legalDraft),
-      page.sections.map(sec => [el('h3', { class: 'sub' }, fill(sec.h)), sec.p.map(x => el('p', { class: 'gp' }, fill(x)))]));
+    const texts = window.DiaryLegal[state.lang];
+    const headings = page.sections.map(sec => el('h3', { class: 'sub', tabindex: '-1' }, fill(sec.h)));
+    const menu = page.sections.length > 4 && texts.contents ? el('details', { class: 'legalIndex' },
+      el('summary', {}, texts.contents),
+      headings.map(heading => el('button', { type: 'button', class: 'linkish', onclick: () => {
+        menu.open = false;
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+      } }, heading.textContent))) : null;
+    openSheet(sheetHead('', page.title),
+      el('div', { class: 'legalText' },
+        el('p', { class: 'badge warn' }, texts.review || t().legalDraft),
+        menu,
+        page.sections.map((sec, i) => [headings[i], sec.p.map(x => el('p', {
+          class: x === '{contact}' ? 'gp legalContact' : 'gp'
+        }, fill(x)))]),
+        key === 'medical' && sources(['sns', 'allergy', 'allergyES', 'sos', 'emergencyEU'])));
+  };
+  // As licenças são texto local. O conteúdo de cada uma só entra no diálogo quando é aberto.
+  // A edição móvel substitui os dados da edição web durante a compilação.
+  const artCredit = () => {
+    const a = t().aboutArt;
+    return el('div', { class: 'artCredit' },
+      el('h3', { class: 'sub' }, a.title),
+      el('p', { class: 'gp' }, a.voice),
+      el('p', { class: 'gp' }, a.sound),
+      el('p', { class: 'gp' }, a.scope, el('br'), el('strong', { lang: 'en' }, a.credit)));
+  };
+  const openCredits = () => {
+    const C = t().credits, data = window.DiaryCredits;
+    const entry = (title, text, label) => {
+      const summary = el('summary', {}, title, label && el('span', { class: 'creditType', lang: 'en' }, label));
+      const section = el('details', { class: 'creditItem' }, summary);
+      section.addEventListener('toggle', () => {
+        if (!section.open || section.childElementCount > 1) return;
+        section.append(
+          el('pre', { class: 'creditText', lang: 'en' }, text),
+          el('button', { type: 'button', class: 'linkish', onclick: () => {
+            section.open = false;
+            summary.focus();
+            summary.scrollIntoView({ block: 'nearest' });
+          } }, C.collapse));
+      });
+      return section;
+    };
+    openSheet(sheetHead('', C.title),
+      artCredit(),
+      el('p', { class: 'gp' }, C.intro),
+      el('h3', { class: 'sub' }, C.mobile),
+      entry('Capacitor 9.2.0', data.capacitor, 'MIT'),
+      entry('Apache Cordova · AndroidX · Kotlin', data.apache, 'Apache 2.0'),
+      entry(C.android, data.android.join('\n'), 'Apache 2.0'),
+      el('h3', { class: 'sub' }, C.fonts),
+      Object.entries(data.fonts).map(([name, text]) => entry(name, text, 'OFL 1.1')));
   };
   const legalLinks = () => (window.DiaryLegal || {})[state.lang] ? el('div', { class: 'legallinks' }, [['privacy', 'legalPrivacy'], ['terms', 'legalTerms'], ['medical', 'legalMedical']].map(([k, label]) =>
     el('button', { class: 'linkish', onclick: () => openLegal(k) }, t()[label]))) : null;
 
   // ---------- views ----------
-  // ---------- A nuvem (protótipo, só em português; frases e regras em nuvem.js) ----------
+  // ---------- A nuvem (conversa PT e escrita local ES, regras em nuvem.js) ----------
   // Uma personagem que vive na app: flutua num canto, reage ao que acontece e, quando a mãe lhe toca, abre-se em grande
   // para ouvir. A mãe diz como correu a refeição; a nuvem mostra o que percebeu e só guarda depois de a mãe confirmar.
   const NV = window.DiaryNuvem;
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // O ensaio nunca muda, sem aviso, para um reconhecedor de voz externo.
+  const localSpeech = !!window.NuvemLivre || !!document.querySelector('meta[name="pn-local"]');
+  const BrowserSR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Só iniciar o reconhecimento nativo quando o motor permite exigir processamento no aparelho.
+  const speechReader = localSpeech ? window.NuvemLocalSR :
+    BrowserSR?.prototype && 'processLocally' in BrowserSR.prototype ? class extends BrowserSR {
+      start(...args) {
+        this.processLocally = true;
+        if (this.processLocally !== true) throw Error('localVoice');
+        return super.start(...args);
+      }
+    } : null;
+  let SR = resting ? null : speechReader;
+  const voiceInfo = () => resting ? t().rest.write : localSpeech
+    ? SR ? 'A voz é transcrita neste computador. O áudio não é guardado. A Nuvem não dá conselhos de saúde.'
+      : 'O ditado local está indisponível. Podes escrever. A Nuvem não dá conselhos de saúde.'
+    : SR ? t().nvPrivacy : t().nvNoMic;
   // Escondida enquanto config.js > nuvem.enabled for false; ?nuvem=1 liga-a só neste telemóvel, para testar.
+  const developerPreview = location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname);
   let nuvemTest = (() => {
+    if (!developerPreview) return false;
     try {
       const q = new URLSearchParams(location.search).get('nuvem');
       if (q === '1') localStorage.setItem('pn-nuvem', '1'); else if (q === '0') localStorage.removeItem('pn-nuvem');
       return localStorage.getItem('pn-nuvem') === '1';
     } catch { return false; }
   })();
-  const nuvemOn = () => !!NV && state.lang === 'pt' && (!!(CFG.nuvem && CFG.nuvem.enabled) || nuvemTest);
-  // Na app instalada no iPhone o endereço não leva ?nuvem=1: 5 toques no título «Sobre o conteúdo» (Definições) ligam ou desligam o teste.
+  // Mudar o idioma não pode esconder os controlos das lembranças.
+  const cadernoOn = () => !!NV && (!!(CFG.nuvem && CFG.nuvem.enabled) || nuvemTest);
+  const nuvemOn = () => state.lang === 'pt' && cadernoOn();
+  // Solo peticiones completas. Un desahogo nunca autoriza la lectura de un diario.
+  const nubePeticion = words => {
+    const s = words.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+      .replace(/[¡!¿?.,]/g,' ').replace(/\s+/g,' ').trim()
+      .replace(/^nube /,'').replace(/ por favor$/,'');
+    const requests = [
+      ['book', /^(?:(?:abre|ver|muestra|muestrame|quiero ver) )?(?:(?:el|mi|tu) )?cuaderno(?: de (?:la )?nube)?$/],
+      ['handoff', /^(?:(?:prepara|muestra|haz|quiero) )?(?:un |el )?resumen(?: de hoy| del dia)? para (?:la familia|la guarderia|los abuelos|papa|mama)$/],
+      ['care', /^(?:ver |mostrar |resumen de )?(?:las )?ultimas 24 horas$/],
+      ['shop', /^(?:(?:abre|ver|muestrame|ensename|quiero ver) )?(?:la |mi )?lista de (?:la )?compras?$/],
+      ['plan', /^(?:(?:abre|ver|muestrame|quiero ver) )?(?:el |mi )?(?:menu|plan)(?: de (?:esta |la )?semana| semanal)$/],
+      ['recipes', /^(?:(?:abre|ver|buscar|busca|muestrame|quiero ver) )?(?:las )?recetas(?: para hoy)?$/]
+    ];
+    for (const [id,re] of requests) if (re.test(s)) return {id};
+    const today = s.match(/^(?:que (?:ha comido|comio|tomo|ha tomado)(?: (?:el|mi) bebe)?|(?:ver |muestrame )?(?:las )?comidas de|resumen(?: de las comidas)? de) (hoy|ayer)$/);
+    if (today) return {id:'summary', yesterday:today[1]==='ayer'};
+    const dinner = s.match(/^(?:(?:sugiere|quiero|busco|prepara) (?:una )?)?cena (?:en familia|para todos|familiar)(?: en ([1-9]\d?) minutos?)?(?: para ([1-9]) adultos?)?$/);
+    if (dinner || /^(?:que (?:cenamos|hacemos para cenar)(?: hoy)?|que hago (?:hoy )?para cenar)$/.test(s))
+      return {id:'dinner', minutes:Number(dinner?.[1] || 30), adults:Number(dinner?.[2] || 2)};
+    // El formulario habitual permite revisar las horas, los conflictos y el consentimiento.
+    const nap = s.match(/^(?:(?:apunta|anota|registra) )?(?:(?:la )?siesta|(?:ha dormido|durmio)(?: la siesta)?) (?:hoy )?de(?:sde)? (?:las )?([01]?\d|2[0-3]):([0-5]\d) (?:a|hasta) (?:las )?([01]?\d|2[0-3]):([0-5]\d)$/);
+    if (nap) return {id:'nap', start:nap[1].padStart(2,'0')+':'+nap[2], end:nap[3].padStart(2,'0')+':'+nap[4]};
+    const meal = s.match(/^(?:(?:apunta|anota|registra) (?:el |la )?|(?:hoy )?(?:ha )?)(desayuno|desayunado|almorzo|almorzado|comida|merienda|merendo|merendado|cena|ceno|cenado) (?:de hoy )?(?:una? |la |el )?([a-z ]+)$/);
+    if (meal) {
+      const byName = {desayuno:'breakfast',desayunado:'breakfast',almorzo:'lunch',almorzado:'lunch',comida:'lunch',
+        merienda:'snack',merendo:'snack',merendado:'snack',cena:'dinner',ceno:'dinner',cenado:'dinner'};
+      const food = F.foods.find(f => NV.norm(fname(f)) === meal[2]);
+      if (food) return {id:'draft', meal:byName[meal[1]],food};
+    }
+    return null;
+  };
+  const nubeEsOn = () => state.lang === 'es' && cadernoOn() && !!NV.castellano;
+  const openNubeEs = () => {
+    if (!nubeEsOn() || !state.onboarded || document.querySelector('#sheet[open] .nubeEs')) return;
+    const es = NV.castellano, talk = es.session(), L = t().nubeEs;
+    const owner = state.current, opened = todayIso(), on = new AbortController();
+    const prep = () => owner === state.current && opened === todayIso() && sleepCurrent();
+    const art = nuvemArt('felt');
+    art.setAttribute('aria-hidden','true');
+    const status = el('p', { class:'nubeEsReply', role:'status', 'aria-live':'polite', 'aria-atomic':'true' });
+    const choices = el('div', { class:'nubeEsChoices' });
+    const input = el('textarea', { rows:2, maxLength:600, autocomplete:'off', autocapitalize:'sentences',
+      enterKeyHint:'send', placeholder:L.prompt, 'aria-label':L.prompt, lang:'es-ES' });
+    input.spellcheck = false;
+    input.setAttribute('autocorrect','off');
+    const send = el('button', { type:'submit', class:'primary nubeEsSend', disabled:true }, L.send);
+    const form = el('form', { class:'nubeEsForm', autocomplete:'off' }, input, send);
+    const panel = el('section', { class:'nubeEs', 'aria-label':L.title, lang:'es' },
+      el('div', { class:'nubeEsAnswer' }, art, status), choices, form,
+      el('button', { class:'linkish nubeEsHelp', type:'button', onclick:() => answer(talk.show('emergency')) }, L.help),
+      el('p', { class:'fine' }, L.private));
+    panel.setAttribute('translate','no');
+    const active = () => panel.isConnected && sheetShown() && nubeEsOn() && !on.signal.aborted;
+    let dictation, mood = 'care', offer = 0;
+    const clear = () => { input.value = ''; send.disabled = true; };
+    const cleanup = () => {
+      on.abort(); observer.disconnect(); dictation?.dispose(); clear(); status.textContent = ''; choices.replaceChildren(); panel.remove();
+    };
+    const dismiss = () => {
+      const current = panel.isConnected;
+      cleanup();
+      if (current && sheet.open) sheet.close();
+    };
+    const observer = new MutationObserver(() => { if (!panel.isConnected) cleanup(); });
+    const available = id => {
+      if (['meal','draft'].includes(id)) return state.started !== false;
+      if (['recipes','dinner','plan','shop'].includes(id)) return hasRecipes() && TABS.some(x => x[0] === 'recipes');
+      return true;
+    };
+    const choose = (id, req, version) => {
+      if (!active() || offer !== version || !available(id)) return;
+      if (id === 'close') return dismiss();
+      dictation?.cancel();
+      if (id === 'tools') {
+        return answer([L.choose, ['summary','meal','sleep','book','foods','more']]);
+      }
+      if (id === 'more') return answer([L.organise, ['dinner','recipes','plan','shop','care','handoff','listen']]);
+      if (!Object.prototype.hasOwnProperty.call(L.actions,id) && !['meal','sleep','foods'].includes(id)) return answer(talk.show(id));
+      if (!prep()) { dismiss(); toast(t().localChanged); return; }
+      // Leer únicamente los nombres de alimentos del día elegido, tras el toque.
+      if (id === 'summary') {
+        const date = req?.yesterday ? sleepShift(opened,-1) : opened;
+        const rows = state.log.filter(row => row.date === date && F.byId.has(row.food));
+        const lines = [...MEALS,null].flatMap(m => {
+          const names = [...new Set(rows.filter(r => (r.meal || null) === m).map(r => fname(F.byId.get(r.food))))];
+          return names.length ? [(m ? t().meals[m] : t().mealOther) + ' · ' + names.join(', ')] : [];
+        });
+        return answer([L.day(req?.yesterday) + '\n' + (lines.join('\n') || L.none), ['hide','tools']]);
+      }
+      if (id === 'hide') return answer(talk.show('start'));
+      if (id === 'nap') {
+        const range = sleepCore.make(opened,req.start,opened,req.end);
+        if (range.error) return answer([t().sleep[range.error],['sleep','listen']]);
+        cleanup(); openSleepForm(opened,null,sleepEntry(range)); return;
+      }
+      if ((id === 'foods' && !req?.food) || ['recipes','plan','shop'].includes(id)) {
+        const segment = id==='recipes' ? 'list' : id;
+        if (id!=='foods' && segment!=='list' && weekLocked() && !hasMyWeek()) { cleanup(); openWeekSample(segment); return; }
+        dismiss();
+        if (id !== 'foods') { planOffset = 0; rseg = segment; }
+        tab = id === 'foods' ? 'foods' : 'recipes'; render(); window.scrollTo(0,0); return;
+      }
+      cleanup();
+      if (id === 'book') openCaderno();
+      else if (id === 'care') openCareNow(careNowText.es, () => openHandoff());
+      else if (id === 'handoff') openHandoff();
+      else if (id === 'dinner') openFamilyMeal(req || {});
+      else if (id === 'foods') openFoodDetail(req.food);
+      else if (id === 'sleep') openSleep();
+      else if (id === 'draft') openPicker(opened,req.meal,req.food);
+      else openPicker(opened);
+    };
+    const answer = ([message, ids, expression], req = null) => {
+      const urgent = ids.includes('emergency'), version = ++offer;
+      dictation?.cancel();
+      if (urgent) clear();
+      art.dataset.mood = mood = urgent ? 'calm' : expression || 'care';
+      status.textContent = message;
+      panel.classList.toggle('showHelp', urgent);
+      choices.replaceChildren(...ids.filter(available).map(id =>
+        id === 'emergency' ? el('a',{ class:'danger nvcall', href:'tel:112' }, es.labels[id]) :
+        el('button', { class:'ghost', type:'button', 'data-next':id, onclick:() => choose(id, req, version) },
+          id === 'foods' && req?.food ? L.card(fname(req.food)) :
+          id === 'summary' && req?.yesterday ? L.yesterday : L.actions[id] || es.labels[id])));
+      input.blur();
+      $('sheetBody').scrollTop = 0;
+    };
+    const submit = () => {
+      if (!active() || !input.value.trim()) return;
+      const text = input.value.trim();
+      clear();
+      const response = crisisText(text) ? talk.show('emergency') : talk.hear(text);
+      if (response[1].includes('emergency')) return answer(response);
+      const req = nubePeticion(text);
+      if (req && available(req.id)) {
+        const prompt = req.id === 'draft' ? L.draft(t().meals[req.meal],fname(req.food)) :
+          req.id === 'nap' ? L.nap(req.start,req.end) : L.prompts[req.id];
+        return answer([prompt,[req.id,'listen']],req);
+      }
+      const food = response[3] === 'catalog' ? es.foodFor(text,F.foods) : null;
+      answer(response, food ? {food} : null);
+    };
+    input.addEventListener('input', () => { send.disabled = !input.value.trim(); });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+    });
+    form.addEventListener('submit', e => { e.preventDefault(); submit(); });
+    openSheet(sheetHead('', L.title), panel);
+    dictation = window.PNMobile?.dictation?.({
+      form,input,locale:'es-ES',
+      button:el('button',{type:'button',class:'pn-dictate','aria-label':L.dictate,'aria-pressed':'false'},icon('mic',19)),
+      feedback:el('span',{class:'pn-dictate-note','aria-live':'polite','aria-atomic':'true'}),
+      scope:() => () => active() && prep(),
+      allowed:() => !resting && active(),
+      quiet:recording => { musMic(recording); art.dataset.mood = recording ? 'listen' : mood; }
+    });
+    answer(talk.show(nightNow() ? 'night' : 'start'));
+    observer.observe($('sheetBody'), { childList:true });
+    const opts = { signal:on.signal };
+    sheet.addEventListener('close', () => { if (!sheet.open) cleanup(); }, opts);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) dismiss(); }, opts);
+    window.addEventListener('pagehide', dismiss, opts);
+    window.addEventListener('storage', e => { if (!e.key || e.key === KEY || e.key === ACC_KEY || e.key === healthKey(owner)) dismiss(); }, opts);
+  };
+
+  // Só no servidor local de desenvolvimento. A versão distribuída ignora estes atalhos.
   let nuvemTaps = 0, nuvemTapAt = 0;
   const nuvemTap = () => {
+    if (!developerPreview) return;
     const now = Date.now(); nuvemTaps = now - nuvemTapAt < 800 ? nuvemTaps + 1 : 1; nuvemTapAt = now;
     if (nuvemTaps < 5 || !NV || state.lang !== 'pt') return;
     nuvemTaps = 0; nuvemTest = !nuvemTest;
@@ -1705,7 +6486,7 @@
     <g class="nvfx heart"><path d="M100 4s-12-7.6-12-17a7 7 0 0 1 12-4.4A7 7 0 0 1 112-13c0 9.4-12 17-12 17z"/></g>
     <g class="nvfx rings"><circle cx="100" cy="98" r="86"/><circle cx="100" cy="98" r="100"/></g>
   </svg>`;
-  const NV_CALM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let NV_CALM = CALM;
   // Clipes animados da nuvem (feitos à mão, 30 fps, com transparência; img/nuvem-anim/<nome>.webp). Só no ecrã grande:
   // descarregam-se quando a mãe abre a nuvem e tocam por cima do boneco montado (que fica escondido enquanto tocam).
   // Todos começam e acabam na pose normal, por isso a troca entre clipe e boneco não salta. Sem clipe, fica o boneco.
@@ -1744,13 +6525,126 @@
     if (NV_ANIM[name]) node.clipT = setTimeout(() => { nvClipStop(node); if (then) then(); }, NV_ANIM[name] * 1000);
     return true;
   };
+  // A Nuvem de feltro usa as mãos e a ponta do cachecol da própria ilustração.
+  // Uma atuação por personagem. Não mexe nas molas da voz, no humor nem nos pés do passeio.
+  const nvReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  nvReduced?.addEventListener?.('change', () => { CALM = NV_CALM = resting || reduceMotion(); });
+  const feltMotion = (art, moment) => {
+    art.endMotion?.();
+    const body = art.querySelector('.nvgest'), runs = [], timers = [], guests = [], reset = [];
+    const play = (part, frames, duration, delay = 0) => {
+      if (!part) return;
+      const run = part.animate(frames, { duration, delay, easing: 'linear', fill: 'backwards' });
+      runs.push(run);
+    };
+    const after = (delay, fn) => timers.push(setTimeout(() => {
+      if (art.endMotion !== stop) return;
+      if (!art.isConnected || document.hidden) { stop(); return; }
+      fn();
+    }, delay));
+    const stop = () => {
+      if (art.endMotion !== stop) return;
+      timers.forEach(clearTimeout);
+      runs.forEach(a => a.cancel());
+      guests.forEach(el => el.remove());
+      reset.forEach(fn => fn());
+      delete art.dataset.moment; delete art.dataset.pose; delete art.dataset.expression;
+      delete art.endMotion;
+    };
+    art.endMotion = stop;
+    if (moment) art.dataset.moment = moment;
+    const face = name => { if (name) art.dataset.expression = name; else delete art.dataset.expression; };
+    const move = (part, steps, duration, delay) => play(part, steps.map(([offset, x = 0, y = 0, a = 0, w = 1, h = w]) => ({
+      offset, transform: 'translate(' + x + '%, ' + y + '%) rotate(' + a + 'deg) scale(' + w + ',' + h + ')',
+      easing: 'cubic-bezier(.36,0,.24,1)'
+    })), duration, delay);
+    const pose = (name, ms, side = 1) => {
+      art.dataset.pose = name;
+      const sway = (...steps) => move(body, [[0], ...steps, [1]], ms);
+      const paw = (dir, ...steps) => move(body.querySelector(dir === 1 ? '.nvRight' : '.nvLeft'),
+        [[0], ...steps.map(([f,x,y,a]) => [f,dir*x,y,dir*a]), [1]], ms);
+      const both = (...steps) => { paw(1, ...steps); paw(-1, ...steps); };
+      const fringe = body.querySelector('.nvFringe');
+      switch (name) {
+        case 'wave':
+          sway([.16,0,3,-4,1.04,.95],[.34,0,-5,5],[.68,0,-3,3],[.86,0,1,-1]);
+          paw(side,[.18,0,2,14],[.36,2,-1,-114],[.47,2,-1,-78],[.59,2,-1,-117],[.72,2,-1,-80],[.86,0,0,9]);
+          break;
+        case 'clap':
+          sway([.14,0,5,0,1.05,.94],[.32,0,-5,-3],[.55,0,-2,3],[.75,0,-5,-2],[.9,0,2,0]);
+          both([.14,1,1,-24],[.31,-24,-1,62],[.41,-13,-2,41],[.51,-24,-1,62],[.61,-13,-2,41],[.71,-24,-1,62],[.87,-7,0,18]);
+          break;
+        case 'hug':
+          sway([.22,0,-3,-5,1.04],[.51,0,2,4,1.08,1.01],[.74,0,2,3,1.07,1.01]);
+          paw(-1,[.2,-5,-1,-50],[.43,-21,0,66],[.58,-24,1,69],[.77,-24,1,67]);
+          paw(1,[.2,-5,-1,-50],[.43,-20,-4,63],[.58,-24,-6,72],[.77,-24,-5,68]);
+          break;
+        case 'kiss':
+          sway([.3,0,-2,-6,1.05],[.6,0,-4,4],[.77,0,-2,3]);
+          paw(-1,[.28,-23,-14,103],[.45,-23,-14,103],[.68,-3,-5,-80]);
+          break;
+        case 'scarf':
+          sway([.24,0,3,-4],[.44,-1,5,4,1.02,.96],[.67,0,1,-2]);
+          paw(1,[.28,-8,-4,52],[.51,-11,-8,61],[.64,-8,-6,50],[.76,-12,-8,62]);
+          break;
+        case 'stretch':
+          sway([.17,0,5,0,1.04,.93],[.44,0,-5,-5,.97,1.09],[.65,0,-5,4,.98,1.07],[.86,0,3,1,1.04,.96]);
+          both([.15,0,0,10],[.42,0,-4,-122],[.65,0,-3,-111],[.85,0,0,-25]);
+          break;
+        case 'settle':
+          sway([.18,0,2,-3],[.4,0,6,-6,1.06,.92],[.7,0,4,-6,1.04,.96],[.89,0,5,-2,1.04,.95]);
+          both([.29,-10,1,32],[.56,-13,1,42],[.79,-12,1,40]);
+          break;
+        case 'sniff':
+          sway([.26,side*4,2,side*12],[.4,side*6,5,side*15,1.02,.97],[.54,side*5,1,side*13],
+            [.63,side*6,4,side*15],[.79,side*2,-2,side*6]);
+          paw(side,[.25,-6,-2,-66],[.66,-7,-3,-69],[.78,-3,0,-19]);
+          break;
+        case 'wonder':
+          sway([.17,0,3,0,1.04,.94],[.34,0,-9,-5,.96,1.06],[.55,0,-3,4],[.75,0,1,2]);
+          both([.32,0,-2,-73],[.58,0,-1,-51],[.82,0,1,5]);
+          break;
+        case 'nod':
+          sway([.21,0,4,-2,1.02,.94],[.42,0,-3,1],[.61,0,3,2,1.02,.95],[.81,0,-1,0]);
+          break;
+        case 'no':
+          sway([.21,-4,0,-6],[.48,4,1,6],[.72,-2,1,-3]);
+          break;
+        case 'lean':
+          sway([.22,side*2,-1,side*6],[.43,side*4,0,side*9],[.69,side*3,1,side*7]);
+          break;
+        case 'laugh':
+          sway([.16,0,3,-5,1.03,.96],[.32,0,-4,4],[.48,0,2,3,1.03,.96],[.62,0,-3,-4],[.78,0,2,-2]);
+          both([.22,0,-1,-40],[.41,0,0,-18],[.65,0,-2,-56]);
+          break;
+      }
+      const wind = name === 'scarf' ? 16 : 7 * side;
+      move(fringe, [[0],[.28,0,0,-wind * .5],[.55,0,0,wind],[.81,0,0,-wind * .38],[1]], ms);
+    };
+    return { play, move, after, stop, pose, face, guests, reset };
+  };
+  const feltReactions = {
+    acenar: 'wave', palmas: 'clap', abracar: 'hug', beijinho: 'kiss', pensar: 'scarf', sim: 'nod', nao: 'no',
+    surpresa: 'wonder', acordar: 'stretch', encolher: 'settle', rir: 'laugh', provar: 'sniff', triste: 'settle',
+    espreitar: 'lean', envergonhada: 'scarf', respirar: 'settle'
+  };
+  const feltReact = (art, key) => {
+    const name = feltReactions[key];
+    if (!name || !art.classList.contains('felt')) return false;
+    if (NV_CALM || nvReduced?.matches || document.hidden || !art.animate) return true;
+    if (name === 'wave' && window.PNOlhar?.gesto(art,'ola')) return true;
+    const act = feltMotion(art), ms = name === 'hug' ? 1840 : 1330;
+    act.pose(name, ms); act.after(ms, act.stop);
+    return true;
+  };
+
   const nvClipStop = node => { if (!node) return; clearTimeout(node.clipT); node.classList.remove('clipping'); const img = node.querySelector('.nvclip'); if (img) delete img.dataset.clip; };
   // Que clipe toca em cada estado (só no ecrã grande).
   const nvClipMood = (node, mood) => {
     if (!node) return;
     if (!node.querySelector('.nvclip')) { // sem clipes (a nuvem de feltro do mundo): a reação fica num gesto, uma vez
       const j = ['happy', 'care', 'idle'].includes(mood) && node.dataset.joy;
-      if (j) { delete node.dataset.joy; if (NV_JOY_GEST[j]) nvGesture(node, NV_JOY_GEST[j]); }
+      if (j) { delete node.dataset.joy; if (!feltReact(node, j) && NV_JOY_GEST[j]) nvGesture(node, NV_JOY_GEST[j]); }
       return;
     }
     // Contente: o salto quando se guarda uma refeição; o risinho quando a mãe conta uma coisa boa ou lhe dá um nome.
@@ -1775,15 +6669,20 @@
     // Com «felt»: a mesma nuvem feita de lã de feltro, para viver no mundo de feltro (corpo e caras da mesma grelha).
     const felt = /\bfelt\b/.test(cls || ''), base = felt ? 'img/nuvem-feltro' : 'img/nuvem';
     const face = n => el('img', { class: 'nvface f-' + n, src: `${base}-${n}.webp`, alt: '', width: felt ? 437 : 421, height: felt ? 173 : 195, draggable: false });
-    return el('span', { class: 'nvchar ' + (cls || '') }, el('span', { class: 'nvshadow' }),
+    const art = el('span', { class: 'nvchar ' + (cls || '') }, el('span', { class: 'nvshadow' }),
       el('span', { class: 'nvbody' }, el('span', { class: 'nvgest' }, el('img', { class: 'nvimg', src: base + '.webp', alt: '', width: 663, height: 629, draggable: false }),
-        ['open', 'happy', 'listen', 'talk', 'care'].map(face)),
+        ['open', 'happy', 'listen', 'talk', 'care'].map(face),
+        felt ? ['nvFringe', 'nvPaw nvLeft', 'nvPaw nvRight'].map(cls => el('span', { class: cls, 'aria-hidden': 'true' })) : null),
         cls === 'big' ? el('img', { class: 'nvclip', alt: '', draggable: false }) : null), fx);
+    if (felt) window.PNOlhar?.ligar(art);
+    return art;
   };
   const nightNow = () => { const h = new Date().getHours(); return h >= 22 || h < 6; };
   // Cada mudança de cara cancela as anteriores (temporizadores e fim de fala), para não voltar a uma cara antiga.
   const setMood = (node, mood, ms) => {
     if (!node) return;
+    // A reescuta pode começar sem cortar um abraço que a Nuvem acabou de iniciar.
+    if (mood !== 'listen' || node.dataset.moment) node.endMotion?.();
     node.dataset.mood = mood; delete node.dataset.wait; clearTimeout(node.moodT); clearTimeout(node.talkT); clearInterval(node.ampT); node.gen = (node.gen || 0) + 1;
     nvVoice(node, false);
     // A falar, o corpo todo acompanha a voz: pequenos impulsos irregulares, como sílabas.
@@ -1804,6 +6703,8 @@
   const nvGesture = (node, g) => {
     const s = node && !NV_CALM && node.querySelector('.nvgest');
     if (!s) return;
+    node.endMotion?.();
+    if (node.hasAttribute('data-gesto-vivo') && g === 'wiggle') return;
     s.classList.remove(...NV_GESTS.map(x => 'g-' + x)); void s.offsetWidth; s.classList.add('g-' + g);
     clearTimeout(s.gT); s.gT = setTimeout(() => s.classList.remove('g-' + g), 1500);
   };
@@ -1845,7 +6746,8 @@
       const x = b.x, s = Math.max(-.3, Math.min(.3, x.s)), a = node.classList.contains('clipping') ? x.amp : 0; // no clipe «falar» é o corpo todo que acompanha a voz
       node.style.transform = `translate(${x.px.toFixed(2)}px,${(x.py - a * 3).toFixed(2)}px) rotate(${x.tilt.toFixed(2)}deg) scale(${(1 + s + a * .02).toFixed(4)},${(1 - s - a * .02).toFixed(4)})`;
       node.style.setProperty('--ex', x.ex.toFixed(2) + '%'); node.style.setProperty('--ey', x.ey.toFixed(2) + '%');
-      if (b.voice) node.style.setProperty('--amp', x.amp.toFixed(3));
+      window.PNOlhar?.olhar(node, x.ex, x.ey);
+      if (b.voice) { node.style.setProperty('--amp', x.amp.toFixed(3)); window.PNOlhar?.falar(node); }
       if (moving) busy = true;
     }
     if (busy && !document.hidden) nvRaf = requestAnimationFrame(nvTick); else nvLastT = 0;
@@ -1885,12 +6787,17 @@
     });
   };
   const nvLookAt = (x, y, ms) => { nvLook(x, y); clearTimeout(nvLookT); nvLookT = setTimeout(() => nvLook(null), ms); };
-  if (!NV_CALM) {
+  { // Permanecem disponíveis ao sair do descanso sem recarregar a app.
+    let lookX, lookY;
     const follow = e => {
+      if (NV_CALM || document.hidden) return;
+      // Guardar a última posição, mesmo que o dedo mude de direção entre dois fotogramas.
+      lookX = e.clientX; lookY = e.clientY;
       if (nvLookRaf) return;
-      nvLookRaf = requestAnimationFrame(() => { nvLookRaf = 0; nvLookAt(e.clientX, e.clientY, 2200); });
+      nvLookRaf = requestAnimationFrame(() => { nvLookRaf = 0; if (!NV_CALM && !document.hidden) nvLookAt(lookX, lookY, 2200); });
     };
     document.addEventListener('pointerdown', e => {
+      if (NV_CALM || document.hidden) return;
       follow(e);
       const hit = e.target.closest && e.target.closest('.nvdock, .skynv');
       if (hit) nvAim(hit.querySelector('.nvchar'), null, { s: 3.4 }); // achata-se ao toque e volta com um balanço (a nuvem grande tem os gestos dela)
@@ -1899,26 +6806,28 @@
     // Ao deslizar a página, olha para onde o ecrã vai.
     let lastY = scrollY, scrollRaf = 0;
     addEventListener('scroll', () => {
-      if (scrollRaf) return;
+      if (NV_CALM || document.hidden || scrollRaf) return;
       scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; const dy = scrollY - lastY; lastY = scrollY; if (Math.abs(dy) > 6) nvLookAt(innerWidth / 2, dy > 0 ? innerHeight * 1.4 : -innerHeight * .4, 700); });
     }, { passive: true });
     // Pestanejar com ritmo variado (2,4 a 6,2 s), às vezes duas vezes seguidas, como quem está mesmo a olhar.
     const blink = () => {
       setTimeout(blink, 2400 + Math.random() * 3800);
-      if (document.hidden) return;
-      const all = document.querySelectorAll('.nvchar'), shut = () => { all.forEach(c => c.classList.add('blink')); setTimeout(() => all.forEach(c => c.classList.remove('blink')), 120); };
+      if (NV_CALM || document.hidden) return;
+      const foreground = document.querySelector('.nvstage[open]') || document;
+      const all = foreground.querySelectorAll('.nvchar'), shut = () => { all.forEach(c => c.classList.add('blink')); setTimeout(() => all.forEach(c => c.classList.remove('blink')), 120); };
       shut(); if (Math.random() < .22) setTimeout(shut, 280);
     };
     setTimeout(blink, 2000);
     // Gestos sozinha, de 9 em 9 a 18 em 18 segundos, só quando está parada (não a falar nem a ouvir).
     const idle = () => {
       setTimeout(idle, 9000 + Math.random() * 9000);
-      if (document.hidden) return;
+      if (NV_CALM || document.hidden) return;
       document.querySelectorAll('.nvchar').forEach(c => {
+        if (c.classList.contains('felt') && c.closest('.islenv,.insideNv')) return;
         if (!c.getBoundingClientRect().width) return;
         const mood = c.dataset.mood || 'idle';
         if (mood === 'sleep') { if (Math.random() < .3) nvGesture(c, 'yawn'); return; }
-        if (mood !== 'idle') return;
+        if (mood !== 'idle' || c.hasAttribute('data-gesto-vivo') || c.hasAttribute('data-held')) return;
         const g = ['wiggle', 'hop', 'spin', 'peek', 'look', 'look'][Math.floor(Math.random() * 6)];
         if (g !== 'look') return nvGesture(c, g);
         const r = c.getBoundingClientRect();
@@ -1941,7 +6850,7 @@
   const musPlaying = () => !!mus.el && !mus.el.paused;
   // O nível que a música deve ter agora (0 = calada).
   const musTarget = () => {
-    if (!mus.on || document.hidden || mus.mic) return 0;
+    if (resting || !mus.on || document.hidden || mus.mic) return 0;
     const v = MUSIC.level * (musNight() ? MUSIC.night : 1);
     return mus.breath ? v * MUSIC.breath : mus.voice.size ? v * MUSIC.duck : v;
   };
@@ -1967,7 +6876,7 @@
     }
   };
   const musPlay = () => {
-    if (!mus.el) return;
+    if (resting || !mus.el) return;
     if (mus.ctx && mus.ctx.state !== 'running') { try { const r = mus.ctx.resume(); if (r && r.catch) r.catch(() => {}); } catch { /* fica para o próximo toque */ } }
     try { const p = mus.el.play(); if (p && p.then) p.then(musMark, musMark); } catch { /* fica para o próximo toque */ }
   };
@@ -2002,6 +6911,7 @@
   const musSession = on => { try { if (navigator.audioSession) navigator.audioSession.type = on ? 'playback' : 'auto'; } catch { /* não há */ } };
   // Começa (ou recomeça) do silêncio e sobe devagar (2 s).
   const musStart = () => {
+    if (resting) return;
     musSession(true);
     musBuild();
     if (!musPlaying()) {
@@ -2041,7 +6951,8 @@
   }, true));
   // Ligada numa vez anterior: o iPhone só deixa tocar depois de um toque, por isso começa no primeiro toque em qualquer sítio.
   const musKick = e => {
-    if (!mus.on || document.hidden || (e.target && e.target.closest && e.target.closest('.musbtn, .musswitch'))) return;
+    if (dismissEntrance) return;
+    if (resting || !mus.on || document.hidden || e.target?.closest?.('.musbtn, .musswitch, .restbtn, .restswitch')) return;
     if (!musPlaying()) musStart(); else if (mus.ctx && mus.ctx.state !== 'running') musPlay();
   };
   ['touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, musKick, true));
@@ -2050,10 +6961,39 @@
   window.addEventListener('pagehide', () => { if (mus.el) mus.el.pause(); });
   musMark();
   // O «♪» redondo do topo do «Hoje» e o interruptor das Definições (os dois mostram sempre o mesmo).
-  const musBtn = () => el('button', { class: 'musbtn', 'aria-pressed': String(mus.on), 'aria-label': t().musicTitle, title: t().musicTitle, onclick: () => musSet(!mus.on) },
+  const restSet = (on, here = true) => {
+    if (resting === on) return;
+    resting = on;
+    if (here) lsSet(REST_KEY, on ? '1' : null);
+    CALM = NV_CALM = on || reduceMotion();
+    SR = on ? null : speechReader;
+    document.documentElement.toggleAttribute('data-rest', on);
+    if (on) {
+      hush();
+      document.querySelectorAll('audio').forEach(a => a.pause());
+      musSession(false);
+    }
+    musMark();
+    window.dispatchEvent(new Event('pn-rest'));
+    document.querySelectorAll('.restbtn').forEach(b => b.setAttribute('aria-pressed', String(on)));
+    document.querySelectorAll('.restswitch input').forEach(i => { i.checked = on; });
+    document.querySelectorAll('.musbtn, .musswitch input').forEach(b => { b.disabled = on; });
+    // Numa segunda janela, não fechar a conversa nem deitar fora um rascunho.
+    if (here && $('isleWorld') && !zone && !sheet.open) {
+      render(); document.querySelector('.restbtn')?.focus({ preventScroll: true });
+    }
+    if (here) toast(restStored() !== on ? t().rest.once : on ? t().rest.on : t().rest.off);
+  };
+  window.addEventListener('storage', e => { if (e.key === REST_KEY) restSet(e.newValue === '1', false); });
+  document.addEventListener('play', e => { if (resting && e.target instanceof HTMLMediaElement) e.target.pause(); }, true);
+  const restBtn = () => el('button', { type: 'button', class: 'restbtn', title: t().rest.title,
+    'aria-pressed': String(resting), 'aria-label': t().rest.title, onclick: () => restSet(!resting) }, icon('rest', 22));
+  const restCard = () => el('div', { class: 'card' }, el('h2', {}, t().rest.title), el('p', { class: 'muted' }, t().rest.note),
+    el('label', { class: 'check restswitch' }, el('input', { type: 'checkbox', role: 'switch', checked: resting, onchange: e => restSet(e.target.checked) }), t().rest.label));
+  const musBtn = () => el('button', { class: 'musbtn', disabled: resting, 'aria-pressed': String(mus.on), 'aria-label': t().musicTitle, title: t().musicTitle, onclick: () => musSet(!mus.on) },
     el('span', { 'aria-hidden': 'true' }, '♪'));
   const musCard = () => el('div', { class: 'card' }, el('h2', {}, t().musicTitle), el('p', { class: 'muted' }, t().musicNote),
-    el('label', { class: 'check musswitch' }, el('input', { type: 'checkbox', role: 'switch', checked: mus.on, onchange: e => musSet(e.target.checked) }), t().musicLabel));
+    el('label', { class: 'check musswitch' }, el('input', { type: 'checkbox', role: 'switch', checked: mus.on, disabled: resting, onchange: e => musSet(e.target.checked) }), t().musicLabel));
   // Toque com sítio, na nuvem grande. Reconhece: festa na cabeça («pat»), festas contínuas de um lado para o outro («pet»:
   // derrete-se), dedo parado na barriga («tickle»: riso), dois toques («double»: saltinho) e deslizar rápido («flick»:
   // cambalhota). Enquanto o dedo está nela, achata-se e segue-o com atraso; ao largar, volta com balanço.
@@ -2150,98 +7090,116 @@
       stop() { if (on) { removeEventListener('deviceorientation', tilt); removeEventListener('devicemotion', shake); on = false; } const b = nvBodies.get(char); if (b && b.lean) { b.lean = 0; nvRun(); } }
     };
   };
-  // Fala: põe o boneco a mexer a boca enquanto fala (com voz, até acabar; sem voz, pelo tamanho da frase).
-  // Voz: a do próprio telemóvel. Para soar calma e não a robô, escolhe a melhor voz portuguesa instalada (as
-  // «melhoradas» ou «naturais» primeiro), fala devagar, num tom suave, e frase a frase, com uma pausa entre elas.
-  const nuvemVoiceOk = () => !!window.speechSynthesis;
-  const VOICE_KEY = 'pn-nuvem-voice';
-  if (nuvemVoiceOk()) { try { speechSynthesis.getVoices(); } catch { /* as vozes carregam quando o browser quiser */ } }
-  const ptVoices = () => {
-    const all = speechSynthesis.getVoices(), pt = all.filter(v => /^pt[-_]PT/i.test(v.lang));
-    const score = v => {
-      const n = (v.name + ' ' + v.voiceURI).toLowerCase();
-      return (/premium|natural|neural/.test(n) ? 40 : 0) + (/enhanced|melhorad|siri/.test(n) ? 30 : 0) + (/compact|espeak/.test(n) ? -20 : 0) +
-        (/joana|catarina|fernanda|raquel|in[eê]s/.test(n) ? 10 : 0) + (/joaquim|duarte/.test(n) ? -5 : 0);
-    };
-    return pt.slice().sort((x, y) => score(y) - score(x)); // só vozes de Portugal: nunca uma voz brasileira
-  };
-  const nuvemVoice = () => { const list = ptVoices(), saved = lsGet(VOICE_KEY); return list.find(v => v.voiceURI === saved) || list[0] || null; };
-  // Diz o texto frase a frase. soft = tom de consolo, ainda mais devagar. Chama done quando acaba (ou se falhar).
-  const sayAloud = (text, soft, done) => {
-    speechSynthesis.cancel();
-    musVoice('tts', true); // a voz do telemóvel (só no modo IA de teste) também baixa a música
-    const v = nuvemVoice(), parts = (String(text).match(/[^.!?…]+[.!?…]*/g) || [text]).map(x => x.trim()).filter(Boolean);
-    let ended = false; const end = () => { if (!ended) { ended = true; musVoice('tts', false); if (done) done(); } };
-    parts.forEach((part, i) => {
-      const u = new SpeechSynthesisUtterance(part);
-      u.lang = v ? v.lang : 'pt-PT'; if (v) u.voice = v;
-      u.rate = soft ? 0.84 : 0.9; u.pitch = soft ? 0.98 : 1.04; u.volume = 1;
-      u.onerror = end; if (i === parts.length - 1) u.onend = end;
-      speechSynthesis.speak(u);
-    });
-  };
-  // Voz em fluxo (só nas respostas do modo IA de teste, só vozes de Portugal): diz cada frase assim que fica completa,
-  // enquanto o resto da resposta ainda está a chegar. feed(texto até agora, fim?) e, no fim, end(quando acabar de falar).
-  const streamTalk = soft => {
-    const v = nuvemVoice(), me = { cut: false };
-    let said = 0, queued = 0, ended = 0, closed = false, cb = null;
-    const fin = () => { if (closed && ended >= queued && cb) { const f = cb; cb = null; musVoice('tts', false); f(); } };
-    const push = part => {
-      if (me.cut || !part.trim()) return;
-      if (!queued) musVoice('tts', true); // como em sayAloud: a voz do telemóvel também baixa a música
-      const u = new SpeechSynthesisUtterance(part.trim());
-      u.lang = v ? v.lang : 'pt-PT'; if (v) u.voice = v;
-      u.rate = soft ? 0.84 : 0.9; u.pitch = soft ? 0.98 : 1.04; u.volume = 1;
-      queued++; u.onend = u.onerror = () => { ended++; fin(); };
-      speechSynthesis.speak(u);
-    };
-    me.feed = (full, last) => {
-      let rest = full.slice(said), m;
-      while ((m = rest.match(/^[\s\S]*?[.!?…]+(?=\s)/))) { push(m[0]); said += m[0].length; rest = full.slice(said); }
-      if (last && rest.trim()) { push(rest); said = full.length; }
-    };
-    me.end = f => { closed = true; cb = f; if (me.cut) { cb = null; musVoice('tts', false); f(); } else fin(); };
-    return me;
-  };
-  // Gravações (audio/nuvem/<id>.mp3): as frases fixas têm voz gravada, mais natural do que a do telemóvel.
+  // Só a voz gravada da Zara. Frases sem gravação, incluindo as do ensaio com IA, ficam no balão.
   // Um só elemento de áudio para tudo: no iPhone, depois de tocar uma vez num toque da pessoa, pode tocar sozinho.
-  let nvAudio = null;
-  const hush = () => { if (nvAudio) { nvAudio.onended = nvAudio.onerror = null; nvAudio.pause(); } if (nuvemVoiceOk()) speechSynthesis.cancel(); musVoice('tts', false); };
-  // Toca as gravações pela ordem dada; se alguma falhar (ficheiro em falta, sem rede), chama fail.
-  const playClips = (ids, done, fail) => {
-    if (!nvAudio) { nvAudio = new Audio(); musWatch(nvAudio); } // enquanto a nuvem fala, a música de fundo baixa
-    let i = 0;
-    const next = () => {
-      if (i >= ids.length) { done(); return; }
-      nvAudio.onended = () => { i++; next(); };
-      nvAudio.onerror = () => { nvAudio.onended = nvAudio.onerror = null; fail(); };
-      nvAudio.src = `audio/nuvem/${ids[i]}.mp3`;
-      const pr = nvAudio.play(); if (pr && pr.catch) pr.catch(() => { if (nvAudio.onerror) nvAudio.onerror(); });
+  // Um único endereço de áudio para todas as refeições. Nunca enviar nomes de
+  // alimentos, identificadores do bebé ou dados do diário para pedir uma fala.
+  const summaryURL = 'audio/nuvem/resumo.pt.mp3';
+  let nvAudio = null, playback = 0, summaryPack = null, direct = false;
+  let cueTimer, cueDeadline;
+  const clearCue = () => {
+    clearInterval(cueTimer); clearTimeout(cueDeadline);
+    nvAudio.onended = nvAudio.onerror = nvAudio.onloadedmetadata = nvAudio.onseeked = null;
+  };
+  const hush = () => {
+    playback++;
+    if (nvAudio) { clearCue(); nvAudio.pause(); }
+  };
+  const loadSummary = () => {
+    if (!summaryPack) summaryPack = fetch(summaryURL, { credentials: 'omit', referrerPolicy: 'no-referrer' })
+      .then(r => { if (!r.ok) throw Error('audio'); return r.arrayBuffer(); })
+      .catch(e => { summaryPack = null; throw e; });
+    return summaryPack;
+  };
+  // Alguns motores só aceitam áudio de um ficheiro. Tocar a janela do mesmo MP3
+  // e falhar para texto se o leitor não conseguir posicionar-se com precisão.
+  const playRange = (range, done, fail) => {
+    const [start, end] = range.map(b => b / 10000);
+    clearCue();
+    const token = playback;
+    const seek = () => {
+      if (token !== playback) return;
+      nvAudio.onloadedmetadata = null;
+      nvAudio.onseeked = () => {
+        nvAudio.onseeked = null;
+        if (token !== playback) return;
+        if (Math.abs(nvAudio.currentTime - start) > .09 || document.hidden) return fail();
+        cueTimer = setInterval(() => {
+          if (nvAudio.currentTime < end) return;
+          clearCue(); nvAudio.pause(); done();
+        }, 18);
+        nvAudio.play().catch(fail);
+      };
+      try { nvAudio.currentTime = start; } catch { fail(); }
     };
-    next();
+    nvAudio.onerror = fail;
+    cueDeadline = setTimeout(fail, 7000);
+    nvAudio.preload = 'auto';
+    if (nvAudio.getAttribute('src') === summaryURL && nvAudio.readyState >= 1 && !nvAudio.error) seek();
+    else { nvAudio.onloadedmetadata = seek; nvAudio.src = summaryURL; nvAudio.load(); }
+  };
+  const playClips = (ids, done, fail) => {
+    if (resting) return fail();
+    // Verificar também os pedidos por ID e as repetições, antes de tocar qualquer trecho.
+    const summary = ids[0]?.startsWith('resumo/');
+    if (!ids.length || !(summary ? ids.every(id => id?.startsWith('resumo/') && NV.summaryRange(id.slice(7))) : ids.every(NV.canPlay))) return fail();
+    if (!nvAudio) { nvAudio = new Audio(); musWatch(nvAudio); }
+    const token = ++playback;
+    let i = 0, pack;
+    const error = () => {
+      if (token !== playback) return;
+      hush(); fail();
+    };
+    const next = () => {
+      if (token !== playback) return;
+      if (i >= ids.length) { clearCue(); done(); return; }
+      const id = ids[i], range = summary && NV.summaryRange(id.slice(7));
+      if (summary && (document.hidden || !range || (pack && range[1] > pack.byteLength))) return error();
+      const ended = () => { i++; next(); };
+      if (summary && direct) return playRange(range, ended, error);
+      const fallback = () => {
+        if (nvAudio.onended !== ended || token !== playback) return;
+        if (!summary) return error();
+        direct = true;
+        playRange(range, ended, error);
+      };
+      // Iniciar a leitura só com play(), após a verificação do turno.
+      nvAudio.preload = 'none';
+      nvAudio.onended = ended;
+      nvAudio.onerror = fallback;
+      try {
+        if (summary) {
+          const bytes = new Uint8Array(pack, range[0], range[1] - range[0]);
+          nvAudio.src = 'data:audio/mpeg;base64,' + btoa(String.fromCharCode(...bytes)) + '#' + id + '.mp3';
+        } else nvAudio.src = 'audio/nuvem/' + id + '.mp3';
+        const pr = nvAudio.play();
+        if (pr?.catch) pr.catch(e => {
+          if (nvAudio.onended !== ended) return;
+          if (e.name === 'NotSupportedError') fallback();
+          else error();
+        });
+      } catch { error(); }
+    };
+    if (summary && !direct) loadSummary().then(data => { pack = data; next(); }, error);
+    else next();
   };
   // clips: gravações a tocar em vez de ler o texto (quando o texto junta frases fixas). Sem isso, procura a gravação da frase.
-  const speak = (node, text, after, clips, then, live) => {
+  const speak = (node, text, after, clips, then, onFailure, sound = state.nuvemVoice, readingOnly = false) => {
     if (NV_MORE[node.dataset.joy] && node.querySelector('.nvclip')) nvAnimFetch(node.dataset.joy); // a reação descarrega enquanto ela fala (só no palco)
     setMood(node, 'talk');
     node.dataset.tone = after === 'care' ? 'care' : ''; // a consolar fala com a cara meiga, sem o sorriso aberto
     const gen = node.gen, done = () => { if (node.gen === gen) { setMood(node, after || 'idle', after && after !== 'idle' ? 2600 : 0); if (then) then(); } };
-    const quiet = () => { node.talkT = setTimeout(done, Math.min(4200, 600 + text.length * 35)); };
-    if (!state.nuvemVoice) { quiet(); return; }
-    if (live) { live.end(done); return; } // resposta da IA que já está a ser dita frase a frase
-    // Uma só voz: a nuvem fala só com as gravações dela (voz Zara). Se a gravação falhar, tenta outra vez e, se voltar
-    // a falhar, fica só o balão (sem passar para a voz do telemóvel). A voz do telemóvel (só de Portugal) fica apenas
-    // para as respostas do modo IA de teste, que não têm gravação.
-    const tts = () => { try { if (nuvemVoiceOk() && nuvemTest && aiOn() && ptVoices().length) { sayAloud(text, after === 'care', done); return; } } catch { /* sem voz */ } quiet(); };
+    const quiet = () => { node.talkT = setTimeout(done, readingOnly ? 300 : Math.min(4200, 600 + text.length * 35)); };
+    if (resting || !sound) { quiet(); return; }
     hush();
     const ids = clips || (NV.clip(text) ? [NV.clip(text)] : null);
     if (ids && ids.length) {
       let tries = 0;
       nvVoice(node, true);
-      const go = () => { try { playClips(ids, done, () => { if (node.gen !== gen) return; if (++tries < 2) setTimeout(() => { if (node.gen === gen) go(); }, 250); else { nvVoice(node, false); quiet(); } }); } catch { nvVoice(node, false); quiet(); } };
+      const go = () => { try { playClips(ids, done, () => { if (node.gen !== gen) return; if (++tries < 2) setTimeout(() => { if (node.gen === gen) go(); }, 250); else { nvVoice(node, false); onFailure?.(); quiet(); } }); } catch { nvVoice(node, false); onFailure?.(); quiet(); } };
       go(); return;
     }
-    tts();
+    quiet();
   };
 
   // ---------- Modo IA da nuvem (só em teste) ----------
@@ -2249,6 +7207,10 @@
   // A chave fica só no localStorage de quem a colou: nunca vai para o repositório. Por isso este modo só existe com o
   // teste ligado; para todas as mães é preciso um servidor que guarde a chave.
   const AI_KEY = 'pn-nuvem-key', AI_MEM = 'pn-nuvem-mem', AI_CHAT = 'pn-nuvem-chat';
+  // Retirar credenciais de ensaio desativadas, preservando as lembranças para revisão no Caderno.
+  if (!developerPreview) {
+    try { localStorage.removeItem(AI_KEY); localStorage.removeItem('pn-nuvem'); } catch { /* indisponível */ }
+  }
   const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
   const lsList = k => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch { return []; } };
   const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* sem armazenamento */ } };
@@ -2258,8 +7220,114 @@
   // nuvem se lembrar de um dia para o outro («Ontem estavas cansada…»). Sem IA nem servidor. A mãe vê, corrige e apaga
   // tudo isto em «O caderno da nuvem» (openCaderno).
   const ME_KEY = 'pn-nuvem-me';
-  const nvMe = () => { try { const v = JSON.parse(localStorage.getItem(ME_KEY)); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+  const nvMe = () => {
+    try {
+      const v = JSON.parse(localStorage.getItem(ME_KEY));
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        if (v.choice?.version !== 1 || !(v.choice.at > 0)) v.off = true;
+        return v;
+      }
+    } catch { /* sem autorização verificável */ }
+    return { off: true };
+  };
+  // Preferências explícitas por bebé, separadas da memória pessoal de conversas.
+  // Só códigos conhecidos. Nunca copiar frases, desabafos, durações ou dados do diário.
+  const familyRituals = ['none','story','song','hug','light'], familyWelcomes = ['none','you','night'];
+  const familyPrefs = m => !Array.isArray(m.family) ? [] : state.babies.flatMap(({id}) => {
+    const x = m.family.find(f => f?.baby === id && f.version === 1 && Number.isSafeInteger(f.at) && f.at > 0 &&
+      familyRituals.includes(f.ritual) && familyWelcomes.includes(f.welcome));
+    return x ? [{baby:id,version:1,at:x.at,active:x.active === true,ritual:x.ritual,welcome:x.welcome,
+      recall:x.recall === true && state.sleepGrants?.some(g => g.baby === id && g.at === x.grant) === true,
+      grant:Number.isSafeInteger(x.grant) ? x.grant : 0}] : [];
+  });
+  const familyPref = () => sleepCurrent() ? familyPrefs(nvMe()).find(f => f.baby === state.current) : null;
+  const setFamilyList = (m, rows) => { if (rows.length) m.family = rows; else delete m.family; };
+  const saveFamilyPref = pref => {
+    const m = nvMe(), rows = familyPrefs(m).filter(f => f.baby !== state.current);
+    if (pref) rows.push(pref);
+    setFamilyList(m,rows);
+    try {
+      const raw = JSON.stringify(m);
+      localStorage.setItem(ME_KEY,raw);
+      if (localStorage.getItem(ME_KEY) !== raw) return false;
+    } catch { return false; }
+    invalidateNuvem();
+    return true;
+  };
+  const familyWelcome = new Map();
+  const forgetFamily = id => {
+    if (id) familyWelcome.delete(id); else familyWelcome.clear();
+    const m = nvMe();
+    if (!m.family) return;
+    setFamilyList(m, id ? familyPrefs(m).filter(f => f.baby !== id) : []);
+    lsSet(ME_KEY,m);
+  };
+  const openFamilyMemory = (back = closeSheet) => {
+    if (!sleepCurrent()) { toast(t().localChanged); return; }
+    const L = t().sleep, pref = familyPref(), guard = sleepGuard();
+    const select = (name,list) => el('select',{id:'family-'+name},list.map(value =>
+      el('option',{value,selected:pref?.[name] === value},L.options[value])));
+    const ritual = select('ritual',familyRituals), welcome = select('welcome',familyWelcomes);
+    const recall = el('input',{type:'checkbox',id:'family-recall',checked:pref?.recall});
+    const allow = el('input',{type:'checkbox',id:'family-consent',checked:pref?.active});
+    const status = el('p',{class:'sleepError',role:'alert'});
+    const put = (choice,message) => {
+      if (!saveFamilyPref(choice)) { status.textContent = t().saveFail; return; }
+      familyWelcome.delete(state.current);
+      back(); toast(message);
+    };
+    const submit = () => {
+      if (!allow.checked) { status.textContent = L.agree; allow.focus(); return; }
+      const read = sleepAllowed() && recall.checked;
+      if (ritual.value === 'none' && welcome.value === 'none' && !read) { status.textContent = L.choose; ritual.focus(); return; }
+      put({baby:state.current,version:1,at:Date.now(),active:true,ritual:ritual.value,welcome:welcome.value,
+        recall:read,grant:read ? state.sleepGrants.find(g => g.baby === state.current).at : 0},L.prefSaved);
+    };
+    sleepSheet(L.memory,sleepProfile(pref ? pref.active ? L.active : L.paused : L.off),
+      el('p',{class:'fine'},L.scope),state.lang !== 'pt' && el('p',{class:'fine'},L.note),
+      el('label',{class:'field'},L.greeting,welcome),el('label',{class:'field'},L.personalise,ritual),
+      sleepAllowed() && el('label',{class:'check'},recall,L.recall),
+      el('label',{class:'check sleepConsent'},allow,L.remember),status,
+      el('div',{class:'btnrow'},sleepBtn(t().cancel,'ghost',guard(() => back())),sleepBtn(L.savePrefs,'primary familySave',guard(submit))),
+      pref && el('div',{class:'sleepTools'},
+        pref.active && sleepBtn(L.pause,'linkish familyPause',guard(() => put({...pref,active:false},L.paused))),
+        sleepBtn(L.forget,'linkish familyForget',guard(() => {
+          if (window.confirm(L.sure)) put(null,L.forgotten);
+        }))));
+  };
+
+  // Um tema por perfil, até ao fim do dia seguinte. Nunca a frase original.
+  const wishTopics = { draw: 'Desenhar', read: 'Ler', walk: 'Passear', paint: 'Pintar', write: 'Escrever', sing: 'Cantar' };
+  const tomorrow = () => { const d = parse(todayIso()); d.setDate(d.getDate() + 1); return iso(d); };
+  const wishes = m => m.off || !Array.isArray(m.wishes) ? [] : m.wishes.filter(w =>
+    w && Object.hasOwn(wishTopics, w.topic) && [todayIso(), tomorrow()].includes(w.date) && state.babies.some(b => b.id === w.baby));
+  const myWish = m => wishes(m).find(w => w.baby === state.current);
+  const forgetWishes = id => {
+    const m = nvMe();
+    if (!m.wishes) return;
+    const keep = id ? wishes(m).filter(w => w.baby !== id) : [];
+    if (keep.length) m.wishes = keep; else delete m.wishes;
+    lsSet(ME_KEY, m);
+  };
+  const expireWishes = () => {
+    const m = nvMe();
+    if (!m.wishes || localProblem) return;
+    const keep = wishes(m);
+    if (keep.length === m.wishes.length) return;
+    if (keep.length) m.wishes = keep; else delete m.wishes;
+    lsSet(ME_KEY, m);
+  };
+  const planWish = topic => {
+    const m = nvMe(), date = tomorrow();
+    if (m.off || !Object.hasOwn(wishTopics, topic)) return false;
+    m.wishes = [...wishes(m).filter(w => w.baby !== state.current), { baby: state.current, topic, date }];
+    lsSet(ME_KEY, m);
+    const saved = myWish(nvMe());
+    return saved?.topic === topic && saved.date === date;
+  };
   const nvMeSave = m => {
+    if (m.off) delete m.choice;
+    if (m.wishes) { m.wishes = wishes(m); if (!m.wishes.length) delete m.wishes; }
     const keep = iso((d => (d.setDate(d.getDate() - 30), d))(parse(todayIso())));
     m.days = [...new Set(m.days || [])].filter(d => d >= keep).sort();
     m.moods = Object.fromEntries(Object.entries(m.moods || {}).filter(([d]) => d >= keep));
@@ -2285,7 +7353,8 @@
     const baby = state.baby.name || 'o bebé';
     const recent = state.log.filter(e => e.date >= ago(3) && e.date < today).sort((a, b) => b.date.localeCompare(a.date));
     const hush = new Set(m.hush || []); // recusas que a mãe pediu para esquecer (no caderno): ficam no diário, a nuvem não fala delas
-    const no = recent.find(e => e.like === -1 && !hush.has(e.id) && !state.log.some(x => x.food === e.food && x.date > e.date && x.like === 1));
+    const { fits } = recipeFits();
+    const no = recent.find(e => e.like === -1 && fits(e.food) && !hush.has(e.id) && !state.log.some(x => x.food === e.food && x.date > e.date && x.like === 1));
     if (no && F.byId.has(no.food)) {
       const n = Math.round((parse(today) - parse(no.date)) / 864e5);
       return { text: NV.PHRASES.recall.refusal, note: `${fname(F.byId.get(no.food))} · ${when(n).toLowerCase()} · ${baby}` };
@@ -2309,15 +7378,42 @@
     if (m.off) return;
     if (!m.met) m.met = today;
     m.days = [...(m.days || []), today];
-    if (mood) { m.moods = m.moods || {}; if (mood === 'help' || !m.moods[today] || NV_FEEL[mood]) m.moods[today] = mood; }
+    if (mood && mood !== 'help') { m.moods = m.moods || {}; if (!m.moods[today] || NV_FEEL[mood]) m.moods[today] = mood; }
     nvMeSave(m);
   };
   // «Chama-te Algodão», «o teu nome é…», «vou-te chamar…»
   const NAME_RE = /(?:chama-te|chamas-te|o teu nome (?:é|e|vai ser|passa a ser)|vou-te chamar|vou chamar-te|vou te chamar)\s+([\p{L}][\p{L}' -]{0,20})/iu;
   const cleanName = v => String(v || '').replace(/[^\p{L}' -]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 20).replace(/^\p{Ll}/u, c => c.toUpperCase());
-  const aiOn = () => nuvemTest && !!NV && !!NV.AI && !!lsGet(AI_KEY);
+  const aiOn = () => developerPreview && nuvemTest && !!NV && !!NV.AI && !!lsGet(AI_KEY);
   const AI_TIMES = 'pn-nuvem-times';
-  const aiForget = () => { lsSet(AI_MEM, null); lsSet(AI_CHAT, null); lsSet(AI_TIMES, null); };
+  // Uma ação só vale para a sessão, o bebé e as permissões em que começou.
+  let nvRevision = 0;
+  const nvRequests = new Set();
+  const invalidateNuvem = () => {
+    nvRevision++;
+    for (const ctrl of nvRequests) ctrl.abort();
+    nvRequests.clear();
+  };
+  const nvScope = () => {
+    const revision = nvRevision, ref = acc, baby = state.baby, signed = signedIn(), remember = nvRemembers();
+    return () => revision === nvRevision && state.baby === baby && acc === ref && signed === signedIn() &&
+      (!signed || sessionValid(ref)) && remember === nvRemembers();
+  };
+  addEventListener('storage', e => {
+    if (e.key === healthKey(state.current) && state.onboarded) {
+      if ($('health-choice')) $('health-choice').checked = healthAllowed();
+      if (['path', 'allergens', 'recipes', 'foods'].includes(tab)) render();
+    }
+    if (sheetShown() && sheet.querySelector('.frozenBoard') && (!e.key || [KEY, ME_KEY, ACC_KEY, healthKey(state.current)].includes(e.key))) {
+      closeSheet(); $('sheetBody').replaceChildren();
+    }
+    const refreshNotebook = sheet.querySelector('.cdbody') && (!e.key || [KEY, ME_KEY, ACC_KEY, AI_MEM, AI_CHAT].includes(e.key));
+    if (sheetShown() && (refreshNotebook || (sheet.querySelector('.sleepBox') && (!e.key || [KEY, ME_KEY, ACC_KEY].includes(e.key))))) { closeSheet(); $('sheetBody').replaceChildren(); }
+    if (!e.key || [ME_KEY, AI_MEM, AI_CHAT, AI_KEY, KEY, ACC_KEY].includes(e.key)) invalidateNuvem();
+  });
+  const aiForget = () => { invalidateNuvem(); lsSet(AI_MEM, null); lsSet(AI_CHAT, null); lsSet(AI_TIMES, null); };
+  // A opção de conservar o diário e o Caderno não inclui a sessão de IA de teste.
+  const endTestSession = () => { forgetWishes(); forgetFamily(); aiForget(); lsSet(AI_KEY, null); lsSet(KITCHEN_KEY, null); };
   // Memória da nuvem com IA (como a do Tolan), só neste telemóvel (pn-nuvem-mem):
   // profile = o que é estável (quem ajuda, o trabalho, a fase, o que o bebé gosta e recusa, como a mãe costuma estar);
   // notes = notas soltas das conversas, com data e como a mãe estava; tidied = último dia em que foi arrumada.
@@ -2327,7 +7423,7 @@
     const blank = { v: 2, profile: {}, notes: [], tidied: '' };
     if (Array.isArray(v)) {
       const m = { ...blank, notes: v.filter(x => typeof x === 'string' && x.trim()).map(x => ({ d: todayIso(), t: x.trim().slice(0, 140), mood: '' })) };
-      lsSet(AI_MEM, m); return m;
+      return m;
     }
     if (!v || v.v !== 2) return blank;
     const profile = {};
@@ -2345,9 +7441,7 @@
   // O perfil estável, como texto (vai em cache: muda pouco, por isso não se paga outra vez em cada mensagem).
   const profileText = m => {
     const rows = NV.AI.profileKeys.map(([k, label]) => m.profile[k] ? `- ${label}: ${m.profile[k]}` : '').filter(Boolean);
-    return ['Perfil (o que já sabes e é estável):',
-      `- A nuvem chama-se: ${nvName() || 'a nuvem (a mãe ainda não te deu nome)'}`,
-      `- O bebé: ${state.baby.name || 'sem nome indicado'}`, ...rows].join('\n');
+    return ['Perfil (o que já sabes e é estável):', ...rows].join('\n');
   };
   // Notas que vêm a propósito: as que partilham palavras com o que a mãe disse (ou com o assunto que o leitor de tom
   // viu) e as mais recentes. Assim a nuvem lembra-se do que importa sem receber a memória toda.
@@ -2362,23 +7456,20 @@
   };
   // Primeira semana da mãe na app: aí a nuvem responde sempre com o modelo grande (é quando se ganha ou perde a mãe).
   const firstWeek = () => !state.since || (parse(todayIso()) - parse(state.since)) / 864e5 < 7;
-  // O que a nuvem recebe em cada mensagem (refeito a cada vez): o dia, o bebé, o que já está registado hoje, o tom,
-  // as notas que vêm a propósito e, para os alimentos de que a pessoa fala, o texto «como servir» da própria app.
+  // O pedido recebe a mensagem e o catálogo público. Nunca juntar automaticamente o diário ou o perfil do bebé.
   const nuvemContext = (text, route, mem) => {
-    const today = todayIso(), age = ageMonths(), tried = new Set(state.log.map(e => e.food)).size;
-    const meals = MEALS.map(m => `${t().meals[m]}: ${mealLine(today, m) || 'nada registado'}`).join('; ');
+    const today = todayIso();
     const serve = (window.DiaryServe || {}).pt || {}, notes = nvRemembers() ? relevantNotes(mem || memGet(), text, route && route.about) : []; // memória desligada no caderno: nada
-    const band = age === null ? null : age < 9 ? 0 : age < 12 ? 1 : 2, ages = ['dos 6 aos 8 meses', 'dos 9 aos 11 meses', 'a partir de 1 ano'];
+    const ages = ['dos 6 aos 8 meses', 'dos 9 aos 11 meses', 'a partir de 1 ano'];
     const fromApp = NV.parse(text, F.foods).items.slice(0, 4).map(x => {
       const sv = serve[x.id], f = fname(F.byId.get(x.id));
-      if (!Array.isArray(sv)) return '';
-      return band === null ? `${f}, como servir conforme a idade: ${sv.map((v, i) => `${ages[i]}: ${v}`).join(' ')}` : `${f}, como servir nesta idade: ${sv[band]}`;
+      if (!Array.isArray(sv) || !sv.length) return '';
+      if (F.byId.get(x.id)?.min12) return sv[2] ? `${f}, ${ages[2]}: ${sv[2]}` : '';
+      return `${f}, como servir conforme a idade: ${sv.map((v, i) => `${ages[i]}: ${v}`).join(' ')}`;
     }).filter(Boolean);
-    const tone = route ? `Tom: ${route.tone}${route.firstWeek ? ' · primeira semana da mãe na app' : ''}.` : '';
+    const tone = route ? `Tom: ${route.tone}${route.firstWeek && nvRemembers() ? ' · primeira semana da mãe na app' : ''}.` : '';
     return [
       `Estado (${fmtDate(today, { weekday: 'long', day: 'numeric', month: 'long' })}, ${new Date().toTimeString().slice(0, 5)})`,
-      `Bebé: ${age !== null ? age + ' meses' : 'idade não indicada'}. Já provou ${tried} alimentos diferentes.`,
-      `Hoje: ${meals}.`,
       tone,
       notes.length && `Notas (data · como a mãe estava):\n${notes.map(n => `${n.d}${n.mood ? ' · ' + n.mood : ''}: ${n.t}`).join('\n')}`,
       fromApp.length && `Da app (só como servir, nunca quando começar):\n${fromApp.join('\n')}`,
@@ -2396,24 +7487,25 @@
   // Pedido curto com resposta em JSON (leitor de tom e arrumação da memória), no modelo rápido e sem pensar.
   const aiJson = async (model, system, schema, content, ms, maxTokens) => {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), ms);
+    nvRequests.add(ctrl);
     try {
       const res = await aiFetch({ model, max_tokens: maxTokens || 400, ...(/haiku/.test(model) ? { thinking: { type: 'disabled' } } : {}), system,
         output_config: { effort: 'low', format: { type: 'json_schema', schema } }, messages: [{ role: 'user', content }] }, ctrl.signal);
       const data = await res.json().catch(() => null);
       if (!res.ok || !data || data.stop_reason === 'refusal' || data.stop_reason === 'max_tokens') throw new Error('json');
       return JSON.parse((data.content || []).filter(b => b.type === 'text').map(b => b.text).join(''));
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); nvRequests.delete(ctrl); }
   };
   // Leitor de tom (como o do Tolan): decide o modelo pelo que está em jogo, não pelo custo. Um pedido de ajuda ou um
   // desabafo apanhado pelas regras da própria app vai logo para o modelo grande, sem esperar pelo leitor.
-  const nuvemRoute = async (text, r, before) => {
-    const fw = firstWeek(), t0 = Date.now();
+  const nuvemRoute = async (text, r) => {
+    const fw = nvRemembers() && firstWeek(), t0 = Date.now();
     if (r.mood === 'help') return { tone: 'crise', about: [], firstWeek: fw, by: 'app', ms: 0 };
     if (NV.CARE.includes(r.mood)) return { tone: 'emocional', about: [], firstWeek: fw, by: 'app', ms: 0 };
     try {
       const c = CFG.nuvem || {};
       const out = await aiJson(c.routerModel || 'claude-haiku-5-5', NV.AI.router, NV.AI.routerSchema,
-        (before ? `A nuvem tinha dito: «${before.slice(0, 200)}»\n` : '') + `A mãe diz: ${text}`, 2500, 200);
+        `A mãe diz: ${text}`, 2500, 200);
       if (!NV.AI.tones.includes(out.tone)) throw new Error('tone');
       return { tone: out.tone, about: (Array.isArray(out.about) ? out.about : []).map(String).slice(0, 4), firstWeek: fw, by: 'ia', ms: Date.now() - t0 };
     } catch { return { tone: r.items.length || r.journal ? 'registo' : 'leve', about: [], firstWeek: fw, by: 'falhou', ms: Date.now() - t0 }; }
@@ -2427,14 +7519,14 @@
   // contradições, deita fora o ruído e passa para o perfil o que já está confirmado. Se falhar, tenta amanhã.
   const nvTidy = async () => {
     if (!nvRemembers()) return;
-    const m = memGet(), today = todayIso();
+    const valid = nvScope(), m = memGet(), today = todayIso();
     if (m.tidied === today) return;
     m.tidied = today; memSave(m);
     if (!m.notes.length) return;
     try {
       const out = await aiJson((CFG.nuvem || {}).routerModel || 'claude-haiku-5-5', NV.AI.tidy, NV.AI.tidySchema(),
         `Hoje é ${today}.\nPerfil: ${JSON.stringify(m.profile)}\nNotas: ${JSON.stringify(m.notes)}`, 30000, 3000);
-      if (!out || typeof out.profile !== 'object' || !Array.isArray(out.notes)) return;
+      if (!valid() || !aiOn() || !out || typeof out.profile !== 'object' || !Array.isArray(out.notes)) return;
       const fresh = memGet(); // entretanto pode ter chegado uma nota nova: fica
       const kept = out.notes.filter(n => n && typeof n.t === 'string' && n.t.trim()).slice(0, 20)
         .map(n => ({ d: DATE.test(n.d) ? n.d : today, t: n.t.trim().slice(0, 140), mood: String(n.mood || '').slice(0, 20) }));
@@ -2451,7 +7543,7 @@
   // Pede a resposta ao Claude em fluxo: o texto chega aos bocadinhos (onText recebe o que já se pode mostrar) e, no
   // fim, vêm os dados depois do separador. Devolve { say, mood, log, journal, remember, times }; se falhar, lança um
   // erro com .status e .detail.
-  const nuvemAsk = async (text, { route, t0 = Date.now(), onText } = {}) => {
+  const nuvemAsk = async (text, { route, t0 = Date.now(), onText, valid } = {}) => {
     // Com a memória desligada no caderno, a nuvem não usa nem guarda conversas, notas ou perfil.
     const history = (nvRemembers() ? lsList(AI_CHAT) : []).filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
     const mem = nvRemembers() ? memGet() : { v: 2, profile: {}, notes: [], tidied: '' }, model = routeModel(route || { tone: 'leve' }), big = !/haiku/.test(model);
@@ -2459,7 +7551,7 @@
       model, max_tokens: 4000, stream: true,
       // As instruções fixas e o perfil estável vão em cache: só se pagam por inteiro quando mudam.
       system: [{ type: 'text', text: NV.AI.system(F.foods), cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: profileText(mem), cache_control: { type: 'ephemeral' } }],
+        ...(nvRemembers() ? [{ type: 'text', text: profileText(mem), cache_control: { type: 'ephemeral' } }] : [])],
       output_config: { effort: 'low' }, // respostas curtas e rápidas
       messages: [...history, { role: 'user', content: nuvemContext(text, route, mem) }]
     };
@@ -2467,12 +7559,14 @@
     else body.thinking = { type: 'disabled' }; // no modelo rápido, sem pensar: a primeira palavra chega mais cedo
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45000);
     const tm = { at: Date.now(), tone: route ? route.tone : '', by: route ? route.by : '', model, route: route ? route.ms : 0 };
+    nvRequests.add(ctrl);
     try {
       tm.req = Date.now() - t0;
       let res = await aiFetch(body, ctrl.signal, big);
       if (!res.ok) {
         let data = await res.json().catch(() => null);
         const msg = () => (data && data.error && data.error.message) || '';
+        if (!valid()) return;
         if (res.status === 400 && big && /fallback|beta/i.test(msg())) { // conta sem a opção de recurso: repete sem ela
           const plain = Object.assign({}, body); delete plain.fallbacks;
           res = await aiFetch(plain, ctrl.signal, false);
@@ -2496,6 +7590,7 @@
       };
       for (;;) {
         const { value, done } = await reader.read();
+        if (!valid()) { ctrl.abort(); return; }
         if (value) buf += dec.decode(value, { stream: true });
         let i;
         while ((i = buf.indexOf('\n\n')) >= 0) {
@@ -2511,7 +7606,8 @@
       if (!say) throw Object.assign(new Error('shape'), { status: 0, detail: '' });
       if (tm.sent == null) tm.sent = tm.end;
       Object.assign(tm, { cache: usage.cache_read_input_tokens || 0, write: usage.cache_creation_input_tokens || 0, input: usage.input_tokens || 0, output: usage.output_tokens || 0 });
-      lsSet(AI_TIMES, [...nvTimes(), tm].slice(-30));
+      if (!valid()) return;
+      if (nvRemembers()) lsSet(AI_TIMES, [...nvTimes(), tm].slice(-30));
       // Guarda as últimas trocas (só as palavras da pessoa e o que a nuvem disse) e as notas novas, com data e tom.
       if (nvRemembers()) lsSet(AI_CHAT, [...history, { role: 'user', content: text }, { role: 'assistant', content: say }].slice(-12));
       const add = (Array.isArray(meta.remember) ? meta.remember : []).map(x => String(x).trim().slice(0, 140)).filter(Boolean);
@@ -2519,7 +7615,7 @@
       const same = (a, b) => { a = NV.norm(a).replace(/[^a-z0-9 ]/g, ''); b = NV.norm(b).replace(/[^a-z0-9 ]/g, ''); return a === b || a.includes(b) || b.includes(a); };
       if (add.length && nvRemembers()) { const m = memGet(), today = todayIso(); for (const t of add) if (!m.notes.some(n => n.d === today && same(n.t, t))) m.notes.push({ d: today, t, mood: route ? route.tone : '' }); memSave(m); }
       return { say, shown, mood: meta.mood, log: meta.log || null, journal: meta.journal || null, remember: add, times: tm };
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); nvRequests.delete(ctrl); }
   };
 
   // A nuvem solta: fica num canto em todos os ecrãs, arrasta-se com o dedo e salta quando se regista uma refeição.
@@ -2621,19 +7717,300 @@
   const islePlace = ([iw, ih], [x, y, w], z) =>
     `left:${pc(x - w / 2)};top:${pc(y - w * ih / iw * ISLE_AR * .96)};width:${pc(w)};z-index:${z || Math.round(y * 100) + 50};--wd:${(x * 2.4).toFixed(2)}`;
   const isleImg = (k, extra) => el('img', { src: ISLE.file(k), alt: '', loading: 'lazy', decoding: 'async', draggable: false, ...extra });
+  // Pequenos encontros de feltro. Nunca disparam os comandos dos objetos nem escolhem
+  // alimentos. Os deslocamentos são relativos ao boneco, mesmo durante o zoom.
+  const nvVisit = (act, nv, butterfly) => {
+    const guest = el('span', { class: 'nvVisitor', 'aria-hidden': 'true',
+      style: butterfly ? 'left:36%;top:-19%;width:28%' : 'left:42%;top:-27%;width:30%' },
+      isleImg(butterfly ? 'borboleta' : 'passarinho', { loading: 'eager' }));
+    act.guests.push(guest);
+    nv.append(guest);
+    const flight = butterfly
+      ? [[0, -315, 80, -19], [.2,-145,-48,-23], [.32,-38,0,6], [.44,73,-25,19],
+        [.6,143,54,30], [.69,113,24,17], [.85,180,-72,9], [1,315,-124,-16]]
+      : [[0,305,-103,-17], [.16,124,-42,-23], [.26,0,6,9,1.08,.88], [.31,0,0,-6],
+        [.45,0,1,-11], [.53,0,-25,3], [.6,0,5,-4,1.03,.96], [.71,0,0,-4], [.84,-104,-75,10], [1,-283,-140,19]];
+    const ms = butterfly ? 4800 : 5100;
+    act.move(guest, flight, ms);
+    act.play(guest, [{ opacity: 0 },{ opacity: 1, offset: .15 },{ opacity: 1, offset: .84 },{ opacity: 0 }], ms);
+    if (butterfly) {
+      act.play(guest.firstChild, Array.from({ length: 33 }, (_, i) =>
+        ({ transform: 'scaleX(' + (i % 2 ? '.54' : '1') + ')', easing: 'ease-in-out' })), ms);
+    }
+    act.after(480, () => { act.face('curious'); act.pose('lean', 1290, butterfly ? -1 : 1); });
+    act.after(1840, () => act.face('soft'));
+    act.after(2350, () => { act.face('joy'); act.pose(butterfly ? 'wonder' : 'nod', 1190); });
+    act.after(3640, () => { act.face('soft'); act.pose('wave', 1410, butterfly ? 1 : -1); });
+    return ms;
+  };
+
+  const nvScene = (art, nv, name, target) => {
+    const act = feltMotion(art, name);
+    let duration = 3100;
+    if (name === 'bird' || name === 'butterfly') {
+      duration = nvVisit(act, nv, name === 'butterfly');
+    } else if (name === 'flower') {
+      // Dois passos às flores da clareira, uma pausa para as cheirar e o regresso.
+      duration = 5100;
+      act.move(nv, [[0],[.09,-4,-9,-3],[.16,-7,-5,1],[.24,-10,-15,-3],[.31,-12,-11],
+        [.67,-12,-11],[.76,-9,-14,3],[.85,-6,-5,2],[.92,-3,-9,-1],[1]], duration);
+      act.face('soft');
+      act.after(1420, () => { act.face('closed'); act.pose('sniff', 1850, -1); });
+      const z = target.style.zIndex;
+      target.style.zIndex = '180';
+      act.reset.push(() => { target.style.zIndex = z; });
+      act.move(target, [[0],[.19,-49,12,8],[.31,-104,235,-14],[.4,-59,312,-6,1.1],[.52,-64,315,3,1.1],
+        [.65,-61,311,-5,1.1],[.76,-90,242,6],[.9,-38,17,5],[1]], duration);
+      act.after(3170, () => act.face('joy'));
+      act.after(4170, () => act.face('soft'));
+    } else if (name === 'plant') {
+      // Na ilha, aproxima-se de uma das plantas que a família já fez nascer.
+      const [x, y, w] = target.at, [cx, cy, width] = ISLE.NUVEM;
+      const side = x < cx ? -1 : 1;
+      const dx = side * Math.min(46, Math.max(0, (Math.abs(x - cx) - w * .3) * 100 / width - 42));
+      const dy = Math.max(-35, Math.min(35, (y - cy) * 100 / width));
+      duration = 4900;
+      act.move(nv, [[0],[.09,dx*.32,dy*.32-6,side*4],[.16,dx*.5,dy*.5],[.23,dx*.78,dy*.78-5,side*3],
+        [.32,dx,dy],[.66,dx,dy],[.75,dx*.65,dy*.65-6,-side*3],[.83,dx*.4,dy*.4],[.9,dx*.23,dy*.23-4],[1]], duration);
+      act.face('curious');
+      act.after(1420, () => act.pose('lean', 1680, side));
+      act.move(target.firstChild, [[0],[.3,0,0,-side*8],[.65,0,0,side*4],[1]], 1450, 1830);
+      act.after(2310, () => act.face('joy'));
+      act.after(3760, () => act.face('soft'));
+    } else if (name === 'garden') {
+      // A folha abana e a Nuvem acompanha-a com o olhar, sem colher ou regar.
+      const plant = target.querySelector('.gardenArt');
+      const a = target.getBoundingClientRect(), b = nv.getBoundingClientRect();
+      const side = a.left + a.width / 2 < b.left + b.width / 2 ? -1 : 1;
+      act.move(plant, [[0],[.18,0,0,-7],[.46,0,0,5],[.68,0,0,-2],[1]], 2270);
+      act.face('curious'); act.pose('lean', 1560, side);
+      act.after(1620, () => { act.face('soft'); act.pose('nod', 1230); });
+    } else if (name === 'can') {
+      act.face('curious'); act.pose('lean', 1350);
+      act.move(target, [[0],[.28,0,-5,-24],[.53,0,-3,-12],[.73,0,-7,-21],[1]], 1660, 560);
+      act.after(1530, () => { act.face('joy'); act.pose('wave', 1400); });
+    } else {
+      const quiet = name === 'settle' || name === 'stretch';
+      act.face(quiet ? 'closed' : 'soft');
+      act.pose(name, 2730);
+      act.after(2240, () => act.face(name === 'stretch' ? 'joy' : 'soft'));
+    }
+    act.after(duration, act.stop);
+    return duration;
+  };
+
+  // As voltas da Nuvem partilham a grelha e a câmara dos passeios. Não entram em
+  // salas, não recolhem alimentos e nunca escrevem no perfil nem no armazenamento.
+  const nvVoltas = (S, livre) => {
+    const {nv,art} = S;
+    const origem = ISLE.NUVEM.slice(0,2);
+    let passeio = null, pouso = null, regresso = null;
+    const pode = () => livre() && !exploring() && !dismissEntrance && !NV_CALM &&
+      !nvReduced.matches && !nightNow() && !document.hidden && !art.closest('[inert]') &&
+      !art.classList.contains('breath') && !art.hasAttribute('data-confide') &&
+      !art.hasAttribute('data-gesto-vivo') && art.dataset.mood === 'idle';
+    const caminho = (de, ate) => {
+      const via = ISLE.route(de, ate);
+      if (!via.length) return null;
+      let total = 0, inicio = de;
+      const trechos = via.map(fim => {
+        const d = ISLE.span(inicio, fim), trecho = { a: inicio, b: fim, d, antes: total };
+        total += d; inicio = fim;
+        return trecho;
+      });
+      return { duracao: 1.18 + total * 3.25, ponto: u => {
+        const s = total * Math.max(0, Math.min(1, u));
+        const {a,b,d,antes} = trechos.find(v => s <= v.antes + v.d) || trechos[trechos.length-1];
+        const f = d ? (s-antes)/d : 1;
+        return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f];
+      } };
+    };
+    const limpar = () => {
+      S.scene.classList.remove('nvPasseio','nvLonge','nvFarm','nvEggs');
+      S.life.fauna?.rest();
+      pouso=regresso=null;
+    };
+    const sair = ({ toque = false, repor = false } = {}) => {
+      const repouso = repor || NV_CALM || nvReduced.matches || document.hidden || nightNow();
+      if (!passeio) {
+        if (repouso && pouso && S.walk === pouso && S === worldS && !zone && !decoMode && WL0) {
+          const {x,y,z,xFim,yFim,zFim} = regresso;
+          limpar();
+          S.walk=null; nv.style.transform=''; nv.style.zIndex='';
+          if (ZM.x===xFim && ZM.y===yFim && ZM.z===zFim) zoomTo(z,x,y,true);
+        }
+        return;
+      }
+      const v = passeio; passeio = null;
+      S.scene.classList.remove('nvLonge','nvFarm','nvEggs');
+      S.life.fauna?.rest();
+      v.cena?.terminar(toque && !NV_CALM && !document.hidden);
+      if (repouso && S === worldS && !zone && !decoMode && WL0 && S.walk === v.ponto) {
+        limpar();
+        S.walk=null; nv.style.transform=''; nv.style.zIndex='';
+        zoomTo(v.base.z,v.base.x,v.base.y,true);
+        return;
+      }
+      // Não saltar debaixo do dedo. Um novo caminho da família tem sempre prioridade.
+      if (S.walk === v.ponto) {
+        pouso = v.ponto;
+        regresso = { ...v.base, xFim: ZM.x, yFim: ZM.y, zFim: ZM.z };
+        if (S === worldS && !zone && WL0) walkPlace();
+      }
+    };
+    const iniciar = () => {
+      if (!pode() || !WL0 || !window.PNRotinas || S.walk && S.walk !== pouso) return 0;
+      const {x,y,z} = ZM;
+      const voltando = pouso && S.walk === pouso;
+      // Se a família arrastou o mapa, regressa sem puxar a câmara atrás de si.
+      const manual = voltando && (x !== regresso.xFim || y !== regresso.yFim || z !== regresso.zFim);
+      // Uma câmara que a família orientou manualmente não segue uma volta automática.
+      if (!voltando && (Math.abs(z-.6)>.005 || Math.abs(x+z*WL0.S/2-WL0.W/2)>2 || S.manobrou)) return 0;
+      const nome = voltando ? 'regresso' : window.PNRotinas.escolher(new Date().getHours());
+      const quinta = nome === 'ovos' || nome === 'pasto';
+      const alvo = nome === 'ovos' ? [.424,.717] : nome === 'pasto' ? [.536,.617] :
+        nome === 'ponte' ? [.42,1.065] : ISLE.DOORS[nome];
+      const trajeto = voltando ? caminho(origem,pouso) : alvo && caminho(origem,alvo);
+      if (!trajeto) return 0;
+      if (ISLE.ISLANDS[nome]) isleLoad(nome);
+      else if (nome === 'ponte') isleLoad('pomar');
+      const inicio = performance.now(), {duracao} = trajeto;
+      S.scene.classList.add('nvPasseio');
+      S.scene.classList.toggle('nvFarm', quinta);
+      S.scene.classList.toggle('nvEggs', nome === 'ovos');
+      const cena = voltando ? null : window.PNRotinas.criar(nv,art,nome,Math.random()<.5);
+      const base = voltando && !manual ? regresso : { x,y,z };
+      const total = voltando ? duracao : duracao*2 + 6;
+      // Enquadrar a Nuvem e os animais juntos, sem centrar só a personagem.
+      const lado = nome === 'ovos' ? -.087 : nome === 'pasto' ? .123 : 0;
+      passeio = { inicio, base, total, trajeto, cena, voltando, manual, nome, lado, ponto:S.walk, ultimo:-100,
+        foco:Math.min(1.05,Math.max(.7,WL0.W/(WL0.S*.37))), yInicial:y, xInicial:x, zInicial:z };
+      return total*1000;
+    };
+    const passo = agora => {
+      const v=passeio;
+      if (!v) return;
+      if (!pode() || S.walk !== v.ponto || art.endMotion) { sair(); return; }
+      if (agora - v.ultimo < 32) return;
+      v.ultimo=agora;
+      const {base,total,trajeto,cena,voltando}=v, {duracao}=trajeto;
+      const t=Math.max(0,(agora-v.inicio)/1000);
+      if (t>=total) {
+        cena?.terminar(false);
+        passeio=null; limpar();
+        S.walk=null; nv.style.transform=''; nv.style.zIndex='';
+        zoomTo(base.z,base.x,base.y,true);
+        return;
+      }
+      const volta=voltando || t>=duracao+6;
+      const u=Math.min(1,(volta ? total-t : t)/duracao);
+      const f=u*u*(3-2*u);
+      const p=trajeto.ponto(f);
+      const onda=Math.sin(Math.PI*u), marcha=onda*Math.sin(t*9);
+      const q=trajeto.ponto(Math.min(1,f+.01));
+      const rumo=Math.sign(q[0]-p[0])*(volta?-1:1)*onda;
+      const emCasa=1-f;
+      if (u<1 || !v.chegou) {
+        v.chegou=u===1;
+        S.walk=v.ponto=p;
+        S.scene.classList.toggle('nvLonge',!v.manual && (p[0]<.10 || p[0]>.90 || p[1]<.2 || p[1]>.86));
+        walkPlace(5*Math.abs(marcha));
+        const {W,S:lado,A,B}=WL0;
+        const z=base.z+(v.foco-base.z)*f;
+        const x=W/2-(p[0]+v.lado*f)*z*lado, y=(A+B)/2-(p[1]-.06)*z*lado;
+        const cx=voltando ? base.x+(v.xInicial-base.x)*f : emCasa*base.x+f*x;
+        const cy=voltando ? base.y+(v.yInicial-base.y)*f : emCasa*base.y+f*y;
+        zoomTo(voltando ? base.z+(v.zInicial-base.z)*f : z,cx,cy,true);
+      }
+      if (cena) {
+        cena.fase(volta?'volta':u<1?'ida':'atividade');
+        const alvos = v.nome==='pasto' ? S.life.fauna?.graze(t-duracao) :
+          v.nome==='ovos' ? [[.302,.703],[.302,.703]] : null;
+        cena.desenhar(t-duracao,marcha,rumo,Math.min(1,t*3,(total-t)*3),alvos);
+      }
+    };
+    const desligar = () => {
+      sair();
+      if (pouso && pouso===S.walk) {
+        S.walk=null;
+        if(S===worldS) worldCamSet=false;
+      }
+      limpar();
+    };
+    S.reporPasseio = () => sair({ repor: true });
+    return { iniciar, passo, sair, desligar, ocupada:()=>!!passeio };
+  };
+
+  // A mãe tem sempre a vez. Um toque invalida até os gestos ainda por começar.
+  // O relógio só pertence à sala visível, não acrescenta um ciclo de desenho.
+  const nvLeisure = (art, nv, available, choose, first, voltas) => {
+    if (NV_CALM || !nvReduced || !art.animate) return () => {};
+    const abort = new AbortController(), options = { capture: true, passive: true, signal: abort.signal };
+    const pointers = new Set();
+    let timer, turn = 0, next = 0, recebeu = false;
+    const pause = toque => {
+      clearTimeout(timer);
+      voltas?.sair({ toque });
+      if (art.dataset.moment) art.endMotion?.();
+    };
+    const plan = ms => {
+      clearTimeout(timer);
+      if (!abort.signal.aborted && !pointers.size && !document.hidden && !nvReduced.matches) timer = setTimeout(tick, ms);
+    };
+    const tick = () => {
+      if (!art.isConnected || abort.signal.aborted) return pause();
+      if (voltas && nv.parentElement?.querySelector('.wsay')) recebeu = true;
+      if (NV_CALM || document.hidden || nvReduced.matches || nightNow() || sheet.open || !available() ||
+          art.dataset.mood !== 'idle' || art.classList.contains('breath') || art.closest('[inert]')) {
+        pause(); plan(1800); return;
+      }
+      if (art.dataset.moment || voltas?.ocupada()) { plan(240); return; }
+      if (art.endMotion || art.querySelector('.nvgest[class*="g-"]')) { plan(1900); return; }
+      const wait = next - performance.now();
+      if (wait > 0) { plan(wait); return; }
+      const partir = voltas && (turn || recebeu) && turn % 4 !== 3;
+      const duracao = partir && voltas.iniciar();
+      const length = duracao || nvScene(art, nv, ...choose(turn));
+      const primeiro = turn++ === 0;
+      next = performance.now() + length + (voltas && !duracao && primeiro ? 1400 : 7700 + Math.random() * 5700);
+      plan(240);
+    };
+    const reset = e => {
+      if (e.type === 'pointerdown') {
+        pointers.add(e.pointerId);
+        // Se tocou na Nuvem em pleno passo, o clique pertence-lhe mesmo ao voltar ao lugar.
+        if (e.isTrusted && nv.contains(e.target) && ['flower', 'plant'].includes(art.dataset.moment))
+          nv.setPointerCapture?.(e.pointerId);
+      }
+      if (e.type === 'pointerup' || e.type === 'pointercancel') pointers.delete(e.pointerId);
+      if (e.type === 'visibilitychange' || e.type === 'blur') pointers.clear();
+      if (nvReduced.matches || document.hidden) art.endMotion?.();
+      next = 0; pause(e.type === 'pointerdown'); plan(6800 + Math.random() * 1700);
+    };
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'wheel', 'visibilitychange'])
+      document.addEventListener(type, reset, options);
+    window.addEventListener('blur', reset, { signal: abort.signal });
+    window.addEventListener('pn-rest', reset, { signal: abort.signal });
+    nvReduced.addEventListener?.('change', reset, { signal: abort.signal });
+    plan(first);
+    return () => { abort.abort(); pause(); };
+  };
+
   const isleLive = (root, scene, { art, nv, horta, night, intro, inline, life, order }) => {
-    if (CALM || !scene.animate) return null;
+    if (inline && window.PNFauna) life.fauna = window.PNFauna.mount(scene.querySelector('.islebox'), state.lang, CALM || !scene.animate, night);
+    if (CALM || !scene.animate) return life.fauna?.stop || null;
     const near = scene.querySelector('.islenear'), far = scene.querySelector('.islefar'), box = scene.querySelector('.islebox');
     // No mundo do «Hoje», o mapa é o chão: não há parallax (as estrelas e o sol ficam presos às nuvens da borda).
     const layers = inline ? [] : [...root.querySelectorAll('.islelayer')].map(x => [x, +x.dataset.depth]);
     if (intro) {
       near.animate(inline ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'translateY(16%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, delay: 90, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
-      setTimeout(() => { if (night || !nv.isConnected || document.body.classList.contains('zoning')) return; nvGesture(art, 'wiggle'); setMood(art, 'happy', 1500); }, 560); // a nuvem acena (não a meio de uma conversa)
+      setTimeout(() => { if (night || !nv.isConnected || document.hidden || (inline && (!clear() || exploring() || worldS.walk)) || document.body.classList.contains('zoning')) return; setMood(art, 'happy', 1500); if (!feltReact(art, 'acenar')) nvGesture(art, 'wiggle'); }, 560); // a nuvem acena (não a meio de uma conversa)
     }
     const rnd = (a, b) => a + Math.random() * (b - a), t0 = performance.now();
     const today = todayIso(), G = order.length, FROM = ISLE.LIFE_FROM;
-    const due = { gust: t0 + rnd(3500, 6500), wander: night ? Infinity : t0 + rnd(5000, 8000), shoot: night ? t0 + rnd(1800, 4000) : Infinity, calm: 0,
-      fly: night || G < FROM.borboleta || isleDeco().items.some(x => x.kind === 'borboleta') ? Infinity : t0 + rnd(2500, 5000), // a borboleta posta pela mãe descansa peek: life.peek ? t0 + rnd(5000, 9000) : Infinity,
+    const due = { gust: t0 + rnd(3500, 6500), wander: night || inline ? Infinity : t0 + rnd(5000, 8000), shoot: night ? t0 + rnd(1800, 4000) : Infinity, calm: 0,
+      fly: night || G < FROM.borboleta || isleDeco().items.some(x => x.kind === 'borboleta') ? Infinity : t0 + rnd(2500, 5000), // a borboleta posta pela mãe descansa
+      peek: life.peek ? t0 + rnd(5000, 9000) : Infinity,
       rain: ISLE.rainy(today) && !(inline && isleRainDay === today) ? t0 + 2400 : Infinity };
     let raf = 0, px = 0, py = 0, tx = 0, ty = 0, base = null, walking = false, seen = true;
     const clamp = v => Math.max(-1, Math.min(1, v));
@@ -2688,10 +8065,31 @@
     };
     // A da folha corre enquanto a folha está aberta; a do «Hoje» só quando está à vista e nada está por cima.
     const active = () => !document.hidden && (inline ? seen && !sheetShown() && !document.querySelector('.nvstage[open]') : true);
+    // A primeira visita não depende de haver registos. Quando a mãe está a guiar
+    // a Nuvem, não mudamos o seu destino nem a posição escolhida.
+    const clear = () => active() && worldS?.art === art && wsState === 'min' && !zone && !decoMode &&
+      !wpop && !ZM.hold && !ZM.moving && !worldS.trail && !worldS.vector && !worldS.delivery &&
+      !worldS.padId && !box.querySelector('.wsay') && !scene.classList.contains('onTrip');
+    const plants = horta.filter(h => ISLE.GARDEN.includes(h.dataset.k));
+    const moments = ['bird', 'flower', 'scarf', 'can', 'stretch', 'settle'];
+    if (due.fly !== Infinity) moments.splice(4, 0, 'butterfly');
+    if (plants.length) moments.splice(2, 0, 'plant');
+    const voltas = inline && !night ? nvVoltas(worldS, clear) : null;
+    const finishLife = inline && !night ? nvLeisure(art, nv, clear, turn => {
+      if (worldS.walk) return [['scarf', 'stretch', 'bird', 'lean', 'settle'][turn % 5]];
+      const name = moments[turn % moments.length];
+      if (name === 'plant') return [name, plants[Math.floor(Math.random() * plants.length)]];
+      if (name === 'flower') {
+        const flower = box.querySelector('.islelife.flor');
+        return flower ? [name, flower] : ['stretch'];
+      }
+      return [name, life.regador.firstChild];
+    }, 4800, voltas) : null;
+
     const set = st => { scene.dataset.loop = st; root.classList.toggle('paused', st === 'paused'); };
     const tick = now => {
       if (!scene.isConnected || (!inline && !sheetShown())) return stop();
-      if (!active()) { raf = 0; set('paused'); return; }
+      if (!active()) { voltas?.sair(); raf = 0; set('paused'); return; }
       if (now > due.gust) { scene.classList.add('gust'); due.calm = now + 4600; due.gust = now + rnd(11000, 19000); }
       if (due.calm && now > due.calm) { scene.classList.remove('gust'); due.calm = 0; }
       if (now > due.wander) { wander(); due.wander = now + rnd(14000, 22000); }
@@ -2699,7 +8097,10 @@
       if (now > due.fly) { fly(); due.fly = now + rnd(14000, 26000); }
       if (now > due.peek) { peek(); due.peek = now + rnd(20000, 40000); }
       if (now > due.rain) { rain(); due.rain = Infinity; }
-      if (inline) worldZoomTick();
+      if (inline) {
+        voltas?.passo(now); worldZoomTick(now);
+        if (!zone && !decoMode && wsState === 'min') life.fauna?.step(now);
+      }
       px += (tx - px) * .08; py += (ty - py) * .08;
       // Parallax: só escreve enquanto as camadas ainda não chegaram ao sítio (com o telemóvel parado, não faz nada).
       if (Math.abs(tx - px) + Math.abs(ty - py) > .001) for (const [x, d] of layers) x.style.transform = `translate3d(${(px * d).toFixed(2)}px,${(py * d * .6).toFixed(2)}px,0)`;
@@ -2716,6 +8117,7 @@
     if (io) io.observe(root);
     const stop = () => {
       cancelAnimationFrame(raf); raf = 0; set('off');
+      finishLife?.(); voltas?.desligar(); life.fauna?.stop(); art.endMotion?.();
       removeEventListener('deviceorientation', orient); document.removeEventListener('visibilitychange', wake); document.removeEventListener('close', wake, true);
       if (io) io.disconnect();
       if (isleStop === stop) isleStop = null;
@@ -2745,7 +8147,46 @@
   };
   const ISLE_FIRM = ['ovo', 'frango', 'iogurte', 'pao']; // não balançam ao vento (o ninho, o galinheiro, a bilha e o cesto)
   // A cena da ilha (céu, ilha, horta, marcos, nuvem), a mesma na folha e no «Hoje». Na folha cada coisa é um botão que diz o que é;
-  // no «Hoje» (inline) são só imagens e a cena toda abre a folha (só a nuvem, em português, é que abre a conversa).
+  // no «Hoje» (inline) são só imagens e a cena toda abre a folha.
+  // Pomar visto do céu. Na composição de 1200 × 1000 a ponte termina em (600, 342)
+  // e a Nuvem entra pela clareira em (600, 595). O centro fica livre entre as copas.
+  const orchardIsland = () => {
+    const piece = (name, x, foot, w, shade) => {
+      const [width, height] = name === 'ilha' ? [1200, 807] : ISLE.DIM[name];
+      // A ilustração é decorativa. Mesmo sem imagem, o Pomar continua acessível.
+      const show = e => {
+        const failed = e.type === 'error';
+        e.currentTarget.style.visibility = failed ? 'hidden' : '';
+        if (shade) shade.hidden = failed;
+      };
+      return el('img', { class: 'isleisleimg', 'data-piece': name, 'data-src': ISLE.file(name),
+        alt: '', width, height, loading: 'lazy', decoding: 'async', draggable: false, onerror: show, onload: show,
+        style: 'left:' + pc((x - w / 2) / 1200) + ';bottom:' + pc(1 - foot / 1000) + ';width:' + pc(w / 1200) });
+    };
+    // A ponte e a clareira ficam livres. A sombra usa o mesmo pé e escala de cada árvore.
+    const grove = [
+      ['arvore-oliveira', 295, 398, 200], ['arvore-pera', 789, 418, 182],
+      ['arvore-pessego', 405, 452, 212], ['arvore-laranja', 928, 537, 229],
+      ['arvore-maca', 220, 560, 242], ['planta-banana', 1050, 605, 164],
+      ['arvore-abacate', 128, 610, 137]
+    ];
+    const shades = grove.map(([, x, foot, w]) => el('span', { class: 'orchardShade',
+      style: 'left:' + pc((x - .37 * w) / 1200) + ';top:' + pc((foot - .19 * w) / 1000) + ';width:' + pc(w * 1.14 / 1200) }));
+    return el('span', { class: 'orchardIsland', 'aria-hidden': 'true' },
+      piece('ilha', 600, 1000, 1200), shades,
+      grove.map((tree, i) => piece(...tree, shades[i])),
+      piece('passarinho', 964, 220, 68),
+      piece('planta-morango', 314, 612, 103),
+      piece('planta-morango', 223, 649, 102),
+      piece('planta-morango', 403, 652, 110),
+      piece('planta-melancia', 464, 698, 113),
+      piece('planta-morango', 323, 707, 116),
+      piece('joaninha', 352, 637, 26),
+      piece('cesto', 638, 792, 116),
+      piece('flores', 716, 807, 84),
+      piece('borboleta', 99, 378, 64));
+  };
+
   const isleScene = ({ inline, world, was, tell, onNuvem }) => {
     const { order, foods, n } = isleGrow(), night = nightNow(), D = ISLE.DIM, G = order.length, L = ISLE.LIFE, FROM = ISLE.LIFE_FROM;
     const thing = (cls, k, pos, label, say, fresh, key, extra) => {
@@ -2767,10 +8208,10 @@
     const pas = () => isleImg('moinho-pas', { className: 'islepas', style: `width:${pc(P.w)};left:${pc(P.at[0] - P.w * P.c[0])};top:${pc(P.at[1] - pasH * P.c[1])};transform-origin:${pc(P.c[0])} ${pc(P.c[1])}` });
     const marcos = Object.entries(ISLE.ISLE_MARCOS).filter(([m, name]) => n >= +m && ISLE.MARCO_SPOT[name]).map(([m, name]) =>
       thing('islething marco', ISLE.MARCO_ART[name], islePlace(D[ISLE.MARCO_ART[name]], isleAt(name)), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n, name, name === 'moinho' ? pas() : null));
-    // A nuvem mora na clareira redonda do meio (em todos os idiomas; a conversa com ela é só em português).
+    // A nuvem mora na clareira redonda do meio em todos os idiomas.
     const art = nuvemArt(world ? 'felt' : ''); art.dataset.mood = night ? 'sleep' : 'idle';
     const nvPos = islePlace([663, 629], ISLE.NUVEM);
-    const nv = onNuvem ? el('button', { class: 'islenv', style: nvPos, 'aria-label': inline || (world && nuvemOn()) ? 'Falar com a nuvem' : t().isleNuvemLabel, onclick: e => onNuvem(e) }, art)
+    const nv = onNuvem ? el('button', { class: 'islenv', style: nvPos, 'aria-label': world && nubeEsOn() ? t().nubeEs.title : inline || (world && nuvemOn()) ? 'Falar com a nuvem' : t().isleNuvemLabel, onclick: e => onNuvem(e) }, art)
       : el('span', { class: 'islenv', style: nvPos, 'aria-hidden': 'true' }, art);
     // Vida (só enfeites): o regador ao lado da nuvem, flores, o cesto da colheita, o presente no dia de um marco, a joaninha numa planta da horta
     // e o coelhinho atrás do monte (este só aparece a mexer: com «reduzir movimento» nem se cria).
@@ -2799,26 +8240,34 @@
     const skyThings = [...Object.entries(ISLE.SKY_MARCOS), ['100', 'balao-ar']].filter(([m]) => n >= +m).map(([m, name]) =>
       thing('islesky' + (['balao', 'papagaio', 'balao-ar'].includes(name) ? ' float' : ''), ISLE.MARCO_ART[name] || name,
         skyPos(name, ISLE.SKY_SPOT[name]), upFirst(t().isleA[name]), marcoSay(name, +m), +m > was.n, name));
-    // No mundo: tocar no próprio sítio (a horta, a casinha, o galinheiro e o pomar, o monte e o lago) abre a zona; o galinheiro e o pomar
-    // abrem a horta lá em baixo, na quinta. Por cima de cada tabuleta do desenho, uma placa de madeira com o nome do sítio e o que lá se faz.
-    const go = k => () => k === 'pomar' ? zoneOpen('horta', { farm: true }) : zoneOpen(k);
-    const places = world ? Object.entries(ISLE.PLACES).map(([k, [x0, y0, x1, y1]]) => el('button', { class: 'isleplace', 'data-z': k, tabindex: -1, 'aria-hidden': 'true', onclick: go(k),
+    // O galinheiro da ilha principal continua a abrir a quinta. O Pomar tem uma ponte própria.
+    const go = k => () => exploring() ? walkTo(ISLE.DOORS[k], k) : enterPlace(k);
+    // Sem placas, os desenhos são também os controlos para teclado e leitor de ecrã.
+    const destino = k => ({ 'aria-label': k === 'quinta' ? doorName(k) : t().signs[k].join(': '), onclick: go(k),
+      onfocus: e => {
+        if (!WL0 || exploring() || zone || !e.target.matches(':focus-visible')) return;
+        const r = e.target.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        if (x < 0 || x > WL0.W || y < WL0.A || y > WL0.B)
+          zoomTo(ZM.z, ZM.x + WL0.W / 2 - x, ZM.y + (WL0.A + WL0.B) / 2 - y, true);
+      } });
+    const places = world ? Object.entries(ISLE.PLACES).map(([k, [x0, y0, x1, y1]]) => el('button', { class: 'isleplace', 'data-z': k, ...destino(k),
       style: `left:${pc(x0)};top:${pc(y0)};width:${pc(x1 - x0)};height:${pc(y1 - y0)}` })) : null;
     const board = (cls, k, [x, y]) => el('button', { class: cls, 'data-z': k, 'aria-label': t().signs[k].join(': '), onclick: go(k),
-      style: `left:${pc(x)};top:${pc(y)}` }, el('span', { class: 'isignb' }, el('b', {}, t().signs[k][0]), el('span', {}, t().signs[k][1])));
+      title: t().signs[k][0], style: `left:${pc(x)};top:${pc(y)}` }, el('span', { class: 'isignb' }, el('b', {}, t().signs[k][0]),
+        el('span', {}, t().signs[k][1])));
     const boards = world ? Object.entries(ISLE.SIGNS).filter(([k]) => !ISLE.ISLANDS[k]).map(([k, p]) => board('isign', k, p)) : null;
-    // À volta da ilha grande (só no mundo): as pontes de nuvem, as três ilhas pequenas (cada uma abre a sua zona) e as placas delas.
+    // À volta da ilha grande (só no mundo): as pontes de nuvem, as quatro ilhas (cada uma abre a sua zona) e as placas delas.
     // Por cima do mapa (as pontas das pontes pousam na borda dele). As imagens só se pedem quando a câmara chega perto (isleNear).
     const outer = world ? (() => {
       const A = ISLE.ISLES_ART, img = (k, cls) => el('img', { class: cls, 'data-src': ISLE.isleFile(k), alt: '', width: A[k][0], height: A[k][1], loading: 'lazy', decoding: 'async', draggable: false });
       const bridges = Object.entries(ISLE.BRIDGES).map(([k, { img: im, a, b, deck = .5 }]) => {
         const hor = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]), d = (-deck * 100).toFixed(1) + '%';
-        return el('span', { class: 'islebridge ' + (hor ? 'h' : 'v'), 'data-i': k, 'aria-hidden': 'true',
+        return el('button', { class: 'islebridge ' + (hor ? 'h' : 'v'), 'data-i': k, 'aria-label': t().walkBridge + ' · ' + doorName(k), onclick: () => bridgeWalk(k),
           style: hor ? `left:${pc(Math.min(a[0], b[0]))};top:${pc((a[1] + b[1]) / 2)};width:${pc(Math.abs(b[0] - a[0]))};translate:0 ${d}`
             : `left:${pc((a[0] + b[0]) / 2)};top:${pc(Math.min(a[1], b[1]))};height:${pc(Math.abs(b[1] - a[1]))};translate:${d} 0` }, img(im, 'islebridgeimg'));
       });
-      const isles = Object.entries(ISLE.ISLANDS).map(([k, { img: im, at: [x, y, w] }], i) => el('button', { class: 'isleisle', 'data-i': k, tabindex: -1, 'aria-hidden': 'true', onclick: go(k),
-        style: `left:${pc(x - w / 2)};top:${pc(y)};width:${pc(w)};--bd:-${(i * 2.7).toFixed(1)}s` }, img(im, 'isleisleimg')));
+      const isles = Object.entries(ISLE.ISLANDS).map(([k, { img: im, at: [x, y, w] }], i) => el('button', { class: 'isleisle', 'data-i': k, ...destino(k),
+        style: `left:${pc(x - w / 2)};top:${pc(y)};width:${pc(w)};--bd:-${(i * 2.7).toFixed(1)}s` }, k === 'pomar' ? orchardIsland() : img(im, 'isleisleimg')));
       return el('div', { class: 'isleout' }, isles, bridges, Object.keys(ISLE.ISLANDS).map(k => board('isignx', k, ISLE.SIGNS[k])));
     })() : null;
     // Duas camadas, para o parallax ao inclinar o telemóvel (só na folha): o mapa e, por cima, o céu da borda (estrelas, sol ou lua, marcos do céu).
@@ -2828,7 +8277,12 @@
         el('img', { class: 'islesun ' + sun, src: `img/ceu/${sun}.webp`, alt: '', loading: 'lazy', decoding: 'async', style: skyPos(sun, ISLE.SKY_SPOT[sun]) }),
         skyThings),
       el('div', { class: 'islelayer islenear', 'data-depth': 11 }, el('i', { class: 'isleshade', 'aria-hidden': 'true' }),
-        el('div', { class: 'islebox' }, el('img', { class: 'isleimg', src: mapBig ? ISLE.MAP.big : ISLE.MAP.src, alt: '', decoding: 'async', draggable: false }),
+        el('div', { class: 'islebox', style: world ? `--meadow:url("${mapBig ? ISLE.MAP.big : ISLE.MAP.src}")` : '' }, el('img', { class: 'isleimg', src: mapBig ? ISLE.MAP.big : ISLE.MAP.src, alt: '', decoding: 'async', draggable: false }),
+          // A textura de relva da clareira cobre os postes pintados no mapa quando não há indicações.
+          world ? Object.keys(ISLE.PLACES).filter(k => ISLE.SIGNS[k]).map(k => {
+            const [x,y] = ISLE.SIGNS[k];
+            return el('span', { class: 'isleGrass', 'data-meadow': k, 'aria-hidden': 'true', style: `left:${pc(x)};top:${pc(y)}` });
+          }) : null,
           world ? places : null, horta, marcos, life, nv,
           isleDeco().items.map(decoNode), world ? boards : null), outer),
       snow);
@@ -2846,6 +8300,7 @@
       box.querySelectorAll('.isledeco').forEach(x => x.remove());
       box.append(...isleDeco().items.map(decoNode));
       if (sign) sign.textContent = isleTitle();
+      worldS?.life.fauna?.place();
     };
     return { scene, art, nv, horta, night, order, foods, n, life: { regador, peek }, place, sign };
   };
@@ -2942,6 +8397,7 @@
     const dock = document.querySelector('.wdock'); if (!dock || !WL) return;
     const sh = dock.firstChild;
     if (s !== wsState) wpopClose();
+    sh.classList.toggle('rising', !quick && WS.indexOf(s) > WS.indexOf(wsState));
     wsState = s; try { sessionStorage.setItem('pn-gaveta', s); } catch { /* fica só até redesenhar */ }
     sh.classList.toggle('instant', !!quick);
     sh.style.transform = `translateY(${WL.off[s]}px)`;
@@ -2954,19 +8410,29 @@
   };
   // A gaveta é feita em viewToday (os conteúdos) e aqui ganha a pega (com as 4 refeições) e o arrastar: pela pega, pela linha do dia ou
   // pelas refeições (a parte aberta desliza por dentro, só na vertical). Ao largar, vai para o estado mais perto, contando com a velocidade.
-  const worldSheet = (head, meals, more, dots, add) => {
+  const worldSheet = (head, meals, more, dots, start, add) => {
     let moved = false, id = null, y0 = 0, o0 = 0, ly = 0, lt = 0, vy = 0, cur = 0;
     const handle = el('button', { class: 'whandle', 'aria-controls': 'wmore', 'aria-expanded': 'false', 'aria-label': t().sheetMore,
       onclick: () => wsGo(wsState === 'max' ? 'mid' : 'max'),
       onkeydown: e => { const i = WS.indexOf(wsState), to = e.key === 'ArrowUp' ? i + 1 : e.key === 'ArrowDown' ? i - 1 : -9; if (WS[to]) { e.preventDefault(); wsGo(WS[to]); } } },
       el('i', { class: 'wgrip', 'aria-hidden': 'true' }), dots);
     more.id = 'wmore';
-    const sh = el('div', { class: 'wsheet' }, add, handle, head, meals, more);
+    const resume = el('button', { type: 'button', class: 'kitchenResume', hidden: !kitchenRecall(),
+      'aria-haspopup': 'dialog', 'aria-label': t().kitchenDraft.resume, onclick: kitchenOffer },
+      isleImg('cesto', { loading: 'eager' }), el('span', {}, t().kitchenDraft.resume));
+    const sh = el('div', { class: 'wsheet' }, add, el('div', { class: 'walkActions' }, start, resume), handle, head, meals, more);
+    pullPanel(more, () => { if (wsState === 'max') wsGo('mid'); }, sh);
     // O dedo sai logo da gaveta ao puxar para cima: o arrastar segue-o na janela toda (sem captura, para os toques nos botões continuarem a ser toques).
     const move = e => {
       if (e.pointerId !== id) return;
       const dy = e.clientY - y0;
-      if (!moved) { if (Math.abs(dy) < 7) return; moved = true; sh.classList.add('drag'); wpopClose(); }
+      if (!moved) {
+        if (Math.abs(dy) < 7) return;
+        // Se o dedo interromper a transição, partir da posição que a pessoa vê.
+        const tr = getComputedStyle(sh).transform;
+        if (tr !== 'none' && window.DOMMatrixReadOnly) o0 = new DOMMatrixReadOnly(tr).m42;
+        moved = true; sh.classList.add('drag'); wpopClose();
+      }
       const o = o0 + dy, hi = WL.off.min;
       cur = o < 0 ? o * .25 : o > hi ? hi + (o - hi) * .25 : o; // elástico nas pontas
       sh.style.transform = `translateY(${cur.toFixed(1)}px)`;
@@ -2983,7 +8449,7 @@
     };
     sh.addEventListener('pointerdown', e => {
       moved = false;
-      if (!WL || e.button > 0 || e.target.closest('.wmore') || e.target.closest('.wadd') || id !== null) return;
+      if (!WL || e.button > 0 || e.target.closest('.wmore') || e.target.closest('.wadd,.walkActions') || id !== null) return;
       id = e.pointerId; y0 = ly = e.clientY; lt = e.timeStamp; vy = 0; o0 = cur = WL.off[wsState];
       addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
     });
@@ -2992,7 +8458,11 @@
   };
   // O tamanho do mapa (quadrado, em px do ecrã com a câmara a 1×): maior do que o ecrã (num telemóvel vê-se ~42-44 % da largura; num
   // tablet ~60 %) e sempre a tapar o ecrã todo.
-  const mapSize = (W, H) => Math.round(Math.max(W / (W < 600 ? .44 : .6), H / .9));
+  // Numa janela curta e quase quadrada, enquadrar também o galinheiro e a margem do lago.
+  const mapSize = (W, H) => {
+    const fraction = W >= 600 ? .6 : H <= 740 ? Math.max(.44, Math.min(.58, W / H * .61)) : .44;
+    return Math.round(Math.max(W / fraction, H / .9));
+  };
   // Mede o ecrã e põe cada coisa no sítio: o topo, a gaveta por cima dos separadores e o mapa por trás de tudo, com a câmara onde estava
   // (ou na clareira, ao abrir).
   const worldLayout = () => {
@@ -3004,10 +8474,22 @@
     const SH = sh.offsetHeight, hd = sh.querySelector('.whandle'), meals = sh.querySelector('.wmeals'), gap = parseFloat(getComputedStyle(sh).rowGap) || 10;
     const off = { max: 0, mid: Math.max(0, SH - (meals.offsetTop + meals.offsetHeight + gap)), min: Math.max(0, SH - (hd.offsetTop + hd.offsetHeight)) };
     const S = mapSize(W, H), prev = WL0;
+    box.classList.toggle('compactMap', W <= 430 || (H <= 740 && W <= 860));
     stage.style.left = stage.style.top = '0px'; stage.style.width = stage.style.height = S + 'px';
     WL0 = { A, W, H, S, B: Math.round(tabsT - (SH - off.min)) }; // B = o cimo da gaveta fechada
     WL = { off };
-    const empty = box.querySelector('.wempty'); if (empty) empty.style.top = Math.round(A + 10) + 'px';
+    box.style.setProperty('--walk-top', (A + 9) + 'px');
+    box.style.setProperty('--walk-bottom', (H - tabsT + 14) + 'px');
+    const empty = box.querySelector('.wempty');
+    if (empty) {
+      // Manter a ajuda no espaço livre do cabeçalho, ou debaixo do perfil se não couber.
+      const small = box.classList.contains('compactMap');
+      const badge = top.querySelector('.wpill').getBoundingClientRect();
+      const tools = top.querySelector('.wbtns').getBoundingClientRect();
+      const fits = small && tools.left - badge.right >= 52;
+      empty.style.left = !small ? '' : (fits ? badge.right + 5 : badge.left) + 'px';
+      empty.style.top = Math.round(fits ? badge.top : A + 6) + 'px';
+    }
     wsGo(wsState || wsSaved(), true);
     if (!prev || !worldCamSet) { worldCamSet = true; camHome(); }
     else { const k = S / prev.S; zoomTo(ZM.z, W / 2 - (prev.W / 2 - ZM.x) * k, (A + WL0.B) / 2 - ((prev.A + prev.B) / 2 - ZM.y) * k, true); }
@@ -3029,8 +8511,20 @@
     };
     if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2500 }); else setTimeout(go, 1200);
   };
-  const worldOff = () => { zoneDrop(); if (decoMode) decoLeave(true); if (worldStop) { worldStop(); worldStop = null; } wpopClose(); worldS = null; worldOn = false; WL = null; WL0 = null; worldCamSet = false; document.body.classList.remove('isleline', 'onworld', 'worldnight'); };
+  const worldOff = () => { walkStop(); document.body.classList.remove('exploring'); zoneDrop(); if (decoMode) decoLeave(true); if (worldStop) { worldStop(); worldStop = null; } wpopClose(); worldS = null; worldOn = false; WL = null; WL0 = null; worldCamSet = false; document.body.classList.remove('isleline', 'onworld', 'worldnight'); };
+  // A luz acompanha o relógio do aparelho. Não se pede localização nem meteorologia.
+  const islandLight = () => {
+    const box = $('isleWorld');
+    if (!box) return;
+    const h = new Date().getHours();
+    box.dataset.light = h < 6 || h >= 22 ? 'night' : h < 10 ? 'dawn' : h < 18 ? 'day' : 'dusk';
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) islandLight(); });
   const worldBuild = () => {
+    walkStop();
+    const previous = worldS?.owner === state.baby ? worldS : null;
+    if (!previous) worldCamSet = false;
+    document.body.classList.remove('exploring');
     zoneDrop(); // redesenhou-se (depois de guardar, outro idioma…): sai da zona sem viagem
     if (worldStop) { worldStop(); worldStop = null; }
     wpopClose();
@@ -3040,21 +8534,34 @@
     const b = state.baby, was = { ...b.ilhaVista }, pt = nuvemOn(), first = isleFirst();
     let S = null;
     // Tocar numa coisa: saltinho e, logo a seguir, o balão. Num grupo: os alimentos que o bebé já provou e o dia do primeiro;
-    // num marco: o que é e quando chegou; na nuvem (fora do português): quem é.
+    // num marco: o que é e quando chegou; na nuvem sem conversa: quem é.
     const tell = (title, line, node) => {
       const g = node && node.dataset.k, ids = ISLE.HOME[g] ? S.foods.get(g) || [] : null;
       const lines = ids ? [ids.length ? t().isleTried(ids.length) + ': ' + ids.map(id => fname(F.byId.get(id))).join(', ') : '',
         first.get(g) ? t().isleSince(fmtDate(first.get(g), { day: 'numeric', month: 'long' })) : ''] : [line];
       const farm = ids && !ISLE.GARDEN.includes(g);
-      const show = () => wpopOpen(node, title, lines, ids ? [t().hortaGo, () => zoneOpen('horta', farm ? { group: g, farm: true } : { group: g })] : null);
+      const fruit = ids && ids.find(id => orchardIds.has(id));
+      const show = () => wpopOpen(node, title, lines, fruit ? [t().garden.toOrchard, () => enterPlace('pomar', fruit)] : ids ? [t().hortaGo, () => zoneOpen('horta', farm ? { group: g, farm: true } : { group: g })] : null);
       if (isleHop(node === S.nv ? S.art : node.firstChild)) setTimeout(show, 140); else show();
     };
     // Em português, tocar na nuvem abre a conversa ali mesmo, no mundo (já a conversar, ou no monte, tocar nela é falar).
-    S = isleScene({ world: true, was, tell, onNuvem: pt ? () => { wpopClose(); if (zone && zone.talk) zone.talk.tap(); else if (!zone) nvOpen({ from: S.nv }); } : () => tell(t().isleNuvemLabel, t().isleNuvem, S.nv) });
+    S = isleScene({ world: true, was, tell, onNuvem: pt ? () => { wpopClose(); if (zone && zone.talk) zone.talk.tap(); else if (!zone) nvOpen({ from: S.nv }); }
+      : nubeEsOn() ? () => { if (!zone || zone.kind === 'monte') { wpopClose(); openNubeEs(); } }
+      : () => tell(t().isleNuvemLabel, t().isleNuvem, S.nv) });
     if (b.ilhaVista.g !== S.order.length || b.ilhaVista.n !== S.n) { b.ilhaVista = { g: S.order.length, n: S.n }; save(); }
+    islandLight();
     box.classList.toggle('night', S.night); document.body.classList.toggle('worldnight', S.night);
-    box.replaceChildren(...[el('div', { class: 'wstage' }, el('div', { class: 'wzoom' }, S.scene)), S.n ? null : el('p', { class: 'wempty' }, t().isleEmpty)].filter(Boolean));
+    box.replaceChildren(...[el('div', { class: 'wstage' }, el('div', { class: 'wzoom' }, S.scene)), S.n ? null :
+      el('button', { type: 'button', class: 'wempty', 'aria-haspopup': 'dialog', 'aria-label': t().firstVisit.title + ' · ' + t().isleEmpty,
+        onclick: firstVisit, title: t().firstVisit.title }, icon('compass', 18), el('span', {}, t().isleEmpty), el('span', { 'aria-hidden': 'true' }, '›'), icon('isleGuide', 23))].filter(Boolean));
     worldS = S;
+    S.owner = state.baby;
+    if (previous?.walk) S.walk = previous.walk;
+    if (previous?.explore && !decoMode && previous.delivery?.current()) {
+      S.delivery = previous.delivery;
+      S.nv.append(S.delivery.cargo);
+    }
+    box.append(walkPanel(S));
     if (!worldOn) { worldCamSet = false; Object.assign(ZM, { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0, vz: 0, vx: 0, vy: 0, moving: false, hold: false }); }
     worldLayout();
     zoomApply();
@@ -3073,22 +8580,23 @@
     worldLog = logN; worldKinds = kindsN;
     worldStop = isleLive(box, S.scene, { ...S, inline: true, intro });
     worldGestures(box);
+    if (previous?.explore && !decoMode) explore(true, true);
     if (decoMode) decoEnter(true); // redesenhou-se a meio de decorar (outro bebé, idioma…): continua a decorar
     else if (!decoAnnounce()) daySay();
   };
   // A frase do dia: um balão pequeno por cima da nuvem, uma vez por dia (só em português e de dia); desvanece-se sozinho.
   const daySay = () => {
-    if (!worldS || !nuvemOn() || worldS.night || !state.onboarded) return;
+    if (!worldS || exploring() || !nuvemOn() || worldS.night || !state.onboarded) return;
     const today = todayIso(); if (lsGet('pn-frase-dia') === today) return;
     setTimeout(() => {
-      if (!worldS || !worldS.nv.isConnected || zone || decoMode || wpop || sheetShown() || document.querySelector('.nvstage[open]') || document.querySelector('#isleWorld .wsay')) return;
+      if (!worldS || !worldS.nv.isConnected || exploring() || zone || decoMode || wpop || sheetShown() || document.querySelector('.nvstage[open]') || document.querySelector('#isleWorld .wsay')) return;
       lsSet('pn-frase-dia', today);
       const N = ISLE.NUVEM, at = worldS.walk || N, dayNum = Math.floor(parse(today).getTime() / 864e5);
       const say = el('p', { class: 'wsay', role: 'status', style: `left:${pc(at[0])};top:${pc(at[1] - N[2] * 629 / 663 * .9)}` }, NV.pick(NV.PHRASES.daily, dayNum),
-        nvTryDay() >= 0 && t().nvTryDock ? el('small', { class: 'nvpeektry' }, t().nvTryDock) : null); // nos primeiros 7 dias, um exemplo do que lhe dizer
+        nvTryDay() >= 0 && t().nvTryDock ? el('small', { class: 'nvpeektry' }, resting || (localSpeech && !SR) ? t().rest.hint : t().nvTryDock) : null); // nos primeiros 7 dias, um exemplo do que lhe dizer
       worldS.nv.parentNode.append(say);
-      if (!CALM) nvGesture(worldS.art, 'wiggle');
-      say.hideT = setTimeout(() => { say.classList.add('out'); setTimeout(() => say.remove(), CALM ? 0 : 700); }, 7000);
+      if (!CALM && !worldS.art.endMotion) feltReact(worldS.art, 'acenar');
+      say.hideT = setTimeout(() => { say.classList.add('out'); setTimeout(() => say.remove(), CALM || reduceMotion() ? 0 : 150); }, 7000);
     }, CALM ? 200 : 900);
   };
   // ---------- A câmara do mundo (arrastar, dois dedos, dois toques) ----------
@@ -3098,26 +8606,28 @@
   // «reduzir movimento» tudo salta logo para o sítio. Tocar numa coisa continua a abrir o balão; tocar no chão leva a nuvem até lá.
   const ZM = { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0, vz: 0, vx: 0, vy: 0, moving: false, hold: false };
   const Z_MAX = 1.6, CAM_M = .02; // CAM_M = quanto da borda do mapa (nuvens) pode ficar fora do ecrã
-  // O mínimo: a decorar, o mapa tapa sempre o ecrã; no mundo, afasta-se até se verem as três ilhas pequenas lado a lado (nunca abaixo de 0,15×).
+  // O mínimo: a decorar, o mapa tapa sempre o ecrã; no mundo, afasta-se até se verem as ilhas em redor (nunca abaixo de 0,15×).
   const zMin = () => {
     if (!WL0) return 1;
     const cover = Math.min(1, Math.max(.8, Math.max(WL0.W, WL0.H) / (WL0.S * (1 - 2 * CAM_M))));
     if (decoMode) return cover;
-    const [x0, , x1] = ISLE.WORLD;
-    return Math.min(cover, Math.max(.15, WL0.W / (WL0.S * (x1 - x0))));
+    const [x0, y0, x1, y1] = ISLE.WORLD;
+    return Math.min(cover, Math.max(.15, Math.min(WL0.W / (x1 - x0), (WL0.B - WL0.A) / (y1 - y0)) / WL0.S));
   };
   // Os limites da câmara (translate do mapa) para um zoom. A decorar, o mapa tapa sempre o ecrã; no mundo, a câmara vai até às ilhas
-  // pequenas (ilha.js > WORLD; em baixo pára na borda do mapa, como antes). Se o mundo couber no ecrã, fica ao meio.
+  // do norte ao sul (ilha.js > WORLD). Se o mundo couber no ecrã, fica ao meio.
   const camLim = z => {
     const { W, H, S } = WL0, w = S * z, m = w * CAM_M;
     if (decoMode) { const lim = (v, n) => { const lo = n - w + m, hi = -m; return lo > hi ? [(n - w) / 2, (n - w) / 2] : [lo, hi]; }; return [lim(0, W), lim(0, H)]; }
     const [X0, Y0, X1, Y1] = ISLE.WORLD, lim = (n, a, b) => { const lo = n - b * w, hi = -a * w; return lo > hi ? [(lo + hi) / 2, (lo + hi) / 2] : [lo, hi]; };
-    return [lim(W, X0, X1), lim(H, Y0, Y1)];
+    const y = (WL0.A + WL0.B - (Y0 + Y1) * w) / 2;
+    return [lim(W, X0, X1), (Y1 - Y0) * w <= WL0.B - WL0.A + 1 ? [y, y] : lim(H, Y0, Y1)];
   };
   // As ilhas pequenas: a imagem (e a da ponte) só se pede quando a câmara chega perto; fora do ecrã não balançam.
   const isleLoad = k => document.querySelectorAll(`#isleWorld .isleout [data-i="${k}"] img[data-src]`).forEach(i => { i.src = i.dataset.src; i.removeAttribute('data-src'); });
-  const isleNear = box => {
-    const S = WL0.S * ZM.z, x0 = -ZM.x / S, y0 = -ZM.y / S, x1 = x0 + WL0.W / S, y1 = y0 + WL0.H / S, m = .2;
+  const isleNear = (box, cam) => {
+    const [x, y] = cam ? cam.at(0, 0) : [ZM.x, ZM.y];
+    const S = WL0.S * (cam ? cam.k : ZM.z), x0 = -x / S, y0 = -y / S, x1 = x0 + WL0.W / S, y1 = y0 + WL0.H / S, m = .2;
     box.querySelectorAll('.isleout .isleisle').forEach(b => {
       const [a0, b0, a1, b1] = ISLE.isleBox(b.dataset.i), seen = a1 > x0 && a0 < x1 && b1 > y0 && b0 < y1;
       b.classList.toggle('away', !seen);
@@ -3128,12 +8638,14 @@
   const soft = (v, lo, hi, f = .35) => v < lo ? lo - (lo - v) * f : v > hi ? hi + (v - hi) * f : v;
   const zoomApply = () => {
     const E = zoomEls(); if (!E || zone) return; // numa zona, a câmara está no palco (zoneOpen)
+    window.PNOlhar?.escala?.(worldS?.art,E.s*ISLE.NUVEM[2]*ZM.z*.9);
     E.zw.style.transform = `translate3d(${ZM.x.toFixed(1)}px,${ZM.y.toFixed(1)}px,0) scale(${ZM.z.toFixed(4)})`;
     const box = $('isleWorld');
     box.dataset.zoom = ZM.z.toFixed(2); box.style.setProperty('--iz', (1 / ZM.z).toFixed(4));
     box.classList.toggle('zoomed', ZM.z > 1.02);
     box.classList.toggle('far', ZM.z < .55); // muito afastado: as placas da ilha grande saem (ficam as das ilhas pequenas)
-    signFit(box); isleNear(box);
+    if (!worldS?.scene.classList.contains('onTrip')) signFit(box);
+    isleNear(box);
   };
   // As placas não ficam cortadas na borda do ecrã: quando o poste está mesmo à beira (ou um pouco fora), a placa encosta-se à borda e
   // ganha uma setinha a apontar para o sítio. Com o poste muito longe, a placa sai do ecrã com o mapa. Nunca ficam por cima do topo
@@ -3142,10 +8654,15 @@
   // à esquerda e «Mercadinho ›» à direita (à altura da ponte, acima da gaveta e do +), e a Árvore dos marcos em cima, logo abaixo do topo,
   // com a seta para cima. Tocar abre a ilha. Quando o poste da ilha entra no ecrã, a placa volta ao seu sítio.
   const signFit = box => {
-    if (!WL0) return;
-    const { W, S: S0 } = WL0, z = ZM.z, S = S0 * z, sc = Math.max(1, z), m = 10, T = WL0.A + 8;
-    const add = document.querySelector('.wdock:not([data-state=max]) .wadd'), ar = add && add.getBoundingClientRect();
-    const bot = WL0.B - (WL && wsState ? WL.off.min - WL.off[wsState] : 0) - 8;
+    if (!WL0 || !exploring()) return;
+    const { W, S: S0 } = WL0, z = ZM.z, S = S0 * z, m = 10;
+    const T = WL0.A + 8;
+    // A área de passeio termina antes do comando, mesmo quando se aproxima o mapa.
+    const pad = worldS.pad?.getBoundingClientRect();
+    const bottom = WL0.B - (WL && wsState ? WL.off.min - WL.off[wsState] : 0) - 8;
+    const abovePad = pad?.width ? Math.min(bottom, pad.top - 10) : bottom;
+    // À escala normal, preservar o corredor lateral entre a Casinha e o Monte.
+    const bot = z > 1.02 ? abovePad : bottom;
     const sx = x => ZM.x + x * S, sy = y => ZM.y + y * S;
     const xs = [...box.querySelectorAll('.isignx')];
     const nv = worldS && worldS.nv && worldS.nv.isConnected && !box.classList.contains('far') && worldS.nv.getBoundingClientRect(); // a nuvem também não se tapa
@@ -3154,8 +8671,9 @@
       const k = s.dataset.z, p = ISLE.SIGNS[k], br = ISLE.BRIDGES[k];
       let c = '';
       if (!decoMode && br && p) {
-        const ax = sx(p[0]), ay = sy(p[1]), inView = ax > 0 && ax < W && ay > T + 30 && ay < bot;
-        if (!inView) c = br.a[0] === br.b[0] ? 'edgeT' : ISLE.ISLANDS[k].at[0] < .5 ? 'edgeL' : 'edgeR';
+        const gap = box.classList.contains('compactMap') && k === 'arvore' ? 76 : 30;
+        const ax = sx(p[0]), ay = sy(p[1]), inView = ax > 0 && ax < W && ay > T + gap && ay < bot;
+        if (!inView) c = br.a[0] === br.b[0] ? (p[1] > 1 ? 'edgeB' : 'edgeT') : ISLE.ISLANDS[k].at[0] < .5 ? 'edgeL' : 'edgeR';
       }
       s.classList.toggle('cmp', !!c); ['edgeT', 'edgeB'].forEach(e => s.classList.toggle(e, e === c));
       return [s, c];
@@ -3164,31 +8682,49 @@
     const taken = nv && nv.width ? [[nv.left + nv.width * .12, nv.top + nv.height * .15, nv.right - nv.width * .12, nv.bottom - nv.height * .1]] : [];
     box.querySelectorAll('.isign, .isignx').forEach(s => {
       const b = s.firstChild, p = ISLE.SIGNS[s.dataset.z]; if (!b || !p || mode.get(s)) return;
-      const half = b.offsetWidth * sc / 2, h = b.offsetHeight * sc, cx = sx(p[0]), by = sy(p[1]);
+      const half = b.offsetWidth / 2, h = b.offsetHeight, cx = sx(p[0]), by = sy(p[1]);
       let d = cx - half < m ? m - (cx - half) : cx + half > W - m ? (W - m) - (cx + half) : 0;
       if (Math.abs(d) > half * 2.2) d = 0;
-      const dy = by - h < T ? T - (by - h) : 0, hid = dy > h * 1.5;
+      let dy = Math.min(bot, Math.max(T + h, by)) - by;
+      const hid = dy > h * 1.5 || dy < -h * 2.5;
+      if (nv && z > 1.02 && !hid && cx+d+half > nv.left+nv.width*.1 && cx+d-half < nv.right-nv.width*.1 &&
+          by+dy > nv.top-8 && by+dy-h < nv.bottom+4) {
+        const abaixo = nv.bottom + 5 + h;
+        dy = (abaixo <= bot ? abaixo : Math.max(T+h, nv.top-10)) - by;
+      }
       const arrow = !(box.classList.contains('far') && s.classList.contains('isignx')); // afastado, as ilhas estão à vista: sem setas
       s.classList.toggle('edgeL', arrow && d > .5); s.classList.toggle('edgeR', arrow && d < -.5); s.classList.toggle('under', hid);
-      b.style.translate = Math.abs(d) > .5 || (dy > .5 && !hid) ? `${(d / sc).toFixed(1)}px ${(hid ? 0 : dy / sc).toFixed(1)}px` : '';
+      b.style.translate = Math.abs(d) > .5 || (Math.abs(dy) > .5 && !hid) ? `${d.toFixed(1)}px ${(hid ? 0 : dy).toFixed(1)}px` : '';
       if (!hid && !box.classList.contains('far') && s.classList.contains('isign')) taken.push([cx + d - half, by + dy - h, cx + d + half, by + dy]);
     });
-    // 3. A bússola das ilhas: à borda, sem tapar o topo, a gaveta, o + nem as outras placas.
+    // A placa sul pode precisar de toda a fila nos ecrãs estreitos.
+    const south = xs.find(s => mode.get(s) === 'edgeB');
+    const sideLimit = abovePad - (south ? south.firstChild.offsetHeight + 6 : 0);
     xs.forEach(s => {
       const c = mode.get(s); if (!c) return;
-      const b = s.firstChild, k = s.dataset.z, p = ISLE.SIGNS[k], br = ISLE.BRIDGES[k], w = b.offsetWidth * sc, h = b.offsetHeight * sc;
+      const b = s.firstChild, k = s.dataset.z, p = ISLE.SIGNS[k], br = ISLE.BRIDGES[k], w = b.offsetWidth, h = b.offsetHeight;
       let x0, y0;
-      if (c === 'edgeT') {
+      if (c === 'edgeB') {
+        const left = m, right = W - m;
+        x0 = (W - w) / 2;
+        y0 = abovePad - h;
+        for (const [l, t, r, btm] of taken) {
+          if (y0 >= btm + 3 || y0 + h <= t - 3 || x0 >= r + 4 || x0 + w <= l - 4) continue;
+          if (l - w - 5 >= left) x0 = l - w - 5;
+          else if (r + 5 + w <= right) x0 = r + 5;
+          else y0 = Math.max(T, t - h - 5);
+        }
+      } else if (c === 'edgeT') {
         x0 = Math.max(m, Math.min(W - m - w, sx(br.a[0]) - w / 2)); y0 = T;
       } else {
         x0 = c === 'edgeL' ? m : W - m - w;
-        let lo = bot; if (ar && ar.width && x0 + w > ar.left - 4 && x0 < ar.right + 4) lo = Math.min(lo, ar.top - 8);
+        const lo = sideLimit;
         y0 = Math.max(T, Math.min(lo - h, sy((br.a[1] + br.b[1]) / 2) - h / 2));
         for (let i = 0; i < 2; i++) for (const r of taken) if (x0 < r[2] + 4 && x0 + w > r[0] - 4 && y0 < r[3] + 6 && y0 + h > r[1] - 6) y0 = r[3] + 6 + h <= lo ? r[3] + 6 : Math.max(T, r[1] - 6 - h);
       }
       s.classList.toggle('edgeL', c === 'edgeL'); s.classList.toggle('edgeR', c === 'edgeR'); s.classList.remove('under');
-      // A placa está presa (translate(-50%,-100%)) ao poste: a tábua desloca-se do poste até ao sítio da borda (no ecrã, a escala dela é sc).
-      b.style.translate = `${((x0 + w / 2 - sx(p[0])) / sc).toFixed(1)}px ${((y0 + h - sy(p[1])) / sc).toFixed(1)}px`;
+      // A placa está presa (translate(-50%,-100%)) ao poste: a tábua desloca-se do poste até ao sítio da borda (a largura é constante no ecrã).
+      b.style.translate = `${(x0 + w / 2 - sx(p[0])).toFixed(1)}px ${(y0 + h - sy(p[1])).toFixed(1)}px`;
     });
   };
   // Vai para um zoom e um sítio (dentro dos limites): com mola no ciclo da ilha, ou logo (quick, ou com «reduzir movimento»).
@@ -3196,47 +8732,236 @@
     const E = zoomEls(); if (!E) return;
     z = Math.max(zMin(), Math.min(Z_MAX, z)); const [[x0, x1], [y0, y1]] = camLim(z);
     Object.assign(ZM, { tz: z, tx: Math.max(x0, Math.min(x1, x)), ty: Math.max(y0, Math.min(y1, y)), hold: false });
-    if (quick || CALM || !worldStop) { Object.assign(ZM, { z: ZM.tz, x: ZM.tx, y: ZM.ty, vz: 0, vx: 0, vy: 0, moving: false }); zoomApply(); } else ZM.moving = true;
+    if (quick || CALM || !worldStop) { Object.assign(ZM, { z: ZM.tz, x: ZM.tx, y: ZM.ty, vz: 0, vx: 0, vy: 0, moving: false }); zoomApply(); }
+    else { ZM.moving = true; ZM.springAt = performance.now(); }
   };
   // A câmara na clareira, com a nuvem ao meio do espaço entre o topo e a gaveta fechada.
   const camHome = quick => {
-    if (!WL0) return; const { W, S, A, B } = WL0, N = ISLE.NUVEM;
-    zoomTo(1, W / 2 - N[0] * S, (A + B) / 2 - (N[1] - N[2] * .45) * S, quick !== false);
+    if (!WL0) return; const { W, S, A, B } = WL0, N = ISLE.NUVEM, z = .6, size = S * z;
+    if (worldS) worldS.manobrou=false;
+    // Conservar a vista de 0,60× anterior à ponte sul, mesmo em ecrãs altos.
+    const y = Math.max(WL0.H - .98 * size, (A + B) / 2 - (N[1] - N[2] * .45) * size);
+    const south = B - 76 - ISLE.SIGNS.monte[1] * size;
+    zoomTo(z, W / 2 - N[0] * size, Math.min(y, south), quick !== false);
   };
-  const worldZoomTick = () => {
+  const worldZoomTick = now => {
     if (ZM.hold || !ZM.moving) return;
-    for (const [p, v, g] of [['z', 'vz', 'tz'], ['x', 'vx', 'tx'], ['y', 'vy', 'ty']]) { ZM[v] = (ZM[v] + (ZM[g] - ZM[p]) * .12) * .74; ZM[p] += ZM[v]; }
+    // A mola avança pelo tempo decorrido. Mesmo em ecrãs lentos só se desenha uma vez.
+    const steps = Math.min(60, Math.floor((now - ZM.springAt) * .06));
+    if (steps < 1) return;
+    ZM.springAt += steps * (1000 / 60);
+    for (const [p, v, g] of [['z', 'vz', 'tz'], ['x', 'vx', 'tx'], ['y', 'vy', 'ty']]) {
+      for (let i=0; i<steps; i++) { ZM[v] = (ZM[v] + (ZM[g] - ZM[p]) * .12) * .74; ZM[p] += ZM[v]; }
+    }
     if (Math.abs(ZM.tz - ZM.z) < .0008 && Math.abs(ZM.tx - ZM.x) + Math.abs(ZM.ty - ZM.y) < .4 && Math.abs(ZM.vz) * 400 + Math.abs(ZM.vx) + Math.abs(ZM.vy) < .2) {
       Object.assign(ZM, { z: ZM.tz, x: ZM.tx, y: ZM.ty, vz: 0, vx: 0, vy: 0, moving: false });
     }
     zoomApply();
   };
-  // A nuvem vai a pé até onde a mãe tocou no chão (no máximo um bocadinho de cada vez; aos saltinhos, só transform).
-  const NV_STEP = .16;
+  // Passear é opcional. A posição e o caminho pertencem só à cena e nunca entram no diário.
   const walkTf = p => { const N = ISLE.NUVEM, S = WL0 ? WL0.S : 0; return `translate(${((p[0] - N[0]) * S).toFixed(1)}px,${((p[1] - N[1]) * S).toFixed(1)}px)`; };
-  const walkPlace = () => { if (worldS && worldS.walk && !zone) { worldS.nv.style.transform = walkTf(worldS.walk); worldS.nv.style.zIndex = Math.round(worldS.walk[1] * 100) + 50; } };
-  const nvWalk = (cx, cy) => {
-    if (!worldS || zone || decoMode || !WL0 || !worldS.nv.isConnected || worldS.night) return false;
-    const r = worldS.nv.parentNode.getBoundingClientRect(), fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height;
-    if (!ISLE.walkable(fx, fy)) return false;
-    const N = ISLE.NUVEM, from = worldS.walk || [N[0], N[1]];
-    let dx = fx - from[0], dy = fy - from[1], d = Math.hypot(dx, dy);
-    if (d < .012) return false;
-    if (d > NV_STEP) { dx *= NV_STEP / d; dy *= NV_STEP / d; d = NV_STEP; }
-    let to = [from[0] + dx, from[1] + dy];
-    for (let i = 0; i < 8 && !ISLE.walkable(to[0], to[1]); i++) to = [from[0] + dx * (7 - i) / 8, from[1] + dy * (7 - i) / 8];
-    if (!ISLE.walkable(to[0], to[1])) return false;
-    const nv = worldS.nv, say = nv.parentNode.querySelector('.wsay'); if (say) say.remove();
-    nv.getAnimations().forEach(a => a.cancel());
-    worldS.walk = to;
-    nv.style.zIndex = Math.round(Math.max(to[1], from[1]) * 100) + 50;
-    if (CALM || !nv.animate) { walkPlace(); return true; }
-    const S = WL0.S, hops = Math.max(2, Math.round(d * S / 34)), ms = Math.round(Math.min(1500, 380 + d * S * 2.4)), side = Math.sign(dx) || 1;
-    const k = [...Array(hops * 2 + 1)].map((_, i) => { const f = i / (hops * 2), p = [from[0] + (to[0] - from[0]) * f, from[1] + (to[1] - from[1]) * f];
-      return { transform: `${walkTf(p)} translateY(${i % 2 ? -7 : 0}px) rotate(${i % 2 ? side * 3 : 0}deg)` }; });
-    nv.animate(k, { duration: ms, easing: 'linear' }).finished.catch(() => {}).then(() => { if (worldS && worldS.walk === to) walkPlace(); });
-    walkPlace();
+  const walkPlace = (lift = 0) => {
+    if (!worldS || !worldS.walk || zone) return;
+    const { nv, walk } = worldS;
+    nv.style.transform = walkTf(walk) + (lift ? ' translateY(-' + lift.toFixed(1) + 'px)' : '');
+    nv.style.zIndex = Math.max(50, Math.round(walk[1] * 100) + 50);
+  };
+  const feet = () => worldS.walk || ISLE.NUVEM.slice(0, 2);
+  const enterPlace = (k, seek) => k === 'pomar' || k === 'horta' || k === 'quinta'
+    ? zoneOpen('horta', { orchard: k === 'pomar', farm: k === 'quinta', seek }) : zoneOpen(k);
+  const doorName = k => k === 'quinta' ? t().garden.farm : t().signs[k][0];
+  const exploring = () => !!worldS?.explore;
+  const followFeet = (quick = true, z = ZM.z) => {
+    const { W, S, A, B } = WL0, p = feet();
+    zoomTo(z, W / 2 - p[0] * S * z, (A + B) / 2 - (p[1] - .06) * S * z, quick);
+  };
+  // No caminho pode-se parar. A entrega só acontece ao entrar na sala de destino.
+  const finishDelivery = kind => {
+    const load = worldS?.delivery;
+    if (!load) return;
+    // Uma visita pelo caminho não é uma entrega. Sem destino, a família saiu do passeio.
+    if (kind && kind !== load.hand.to) return;
+    worldS.action = null;
+    load.cargo.remove(); worldS.delivery = null;
+    if (kind !== load.hand.to || (load.hand.bloom && !load.hand.bloom.current())) return;
+    if (load.hand.dish) return load.hand.dish;
+    if (load.hand.basket) { worldS.taste = null; return; }
+    worldS.taste = { ...load.hand, delivered: true };
+  };
+  const walkPrompt = () => {
+    if (!exploring()) return;
+    const S = worldS, p = feet(), key = Object.keys(ISLE.DOORS).find(k => ISLE.span(p, ISLE.DOORS[k]) < (ISLE.ISLANDS[k] ? .16 : .115));
+    const away = p[0] < .05 || p[0] > .95 || p[1] < .12 || p[1] > 1;
+    S.scene.classList.toggle('onTrip', away || !!S.trail);
+    S.home.hidden = !away || !!S.trail;
+    const hand = S.delivery?.hand;
+    const action = S.trail ? 'stop' : (hand?.dish || hand?.bloom || hand?.basket) && key !== hand.to ? 'deliver' : key || (S.delivery ? 'deliver' : '');
+    if (action === S.action) return;
+    S.action = action;
+    if (!S.trail) signFit($('isleWorld'));
+    S.door.textContent = action === 'stop' ? t().walkStop : action === 'deliver' ? (hand.bloom ? t().bloom.go : hand.dish ? t().dining.travel : hand.to === 'pomar' ? t().garden.returnFruit : hand.to === 'horta' ? t().pantry.back : hand.to === 'mercado' ? t().market.go : t().harvest.travel) : key ? t().walkIn + ' · ' + doorName(key) : t().walkHint;
+    S.door.disabled = !action;
+  };
+  const walkStop = () => {
+    clearTimeout(worldTap.walk);
+    if (!worldS) return;
+    const S = worldS;
+    cancelAnimationFrame(S.frame); S.frame = null; S.trail = S.vector = S.padId = null;
+    S.keys?.clear();
+    if (S.knob) S.knob.style.transform = '';
+    if (S.scene.isConnected) { walkPlace(); walkPrompt(); }
+  };
+  const walkRun = () => {
+    const S = worldS;
+    if (S.frame) return;
+    const say = S.scene.querySelector('.wsay'); if (say) say.remove();
+    S.nv.getAnimations().forEach(a => a.cancel());
+    let last = performance.now(), length = 0;
+    const step = now => {
+      if (worldS !== S) return;
+      S.frame = null;
+      if (!S.nv.isConnected || zone || decoMode || ZM.hold || document.hidden || sheetShown() || (!S.vector && !S.trail)) return walkStop();
+      const elapsed = Math.max(0, Math.min(60, now - last)); last = now;
+      let left = S.vector ? elapsed * .00037 : CALM ? Infinity : elapsed * .00068;
+      while (left > 0) {
+        const p = feet();
+        if (S.vector) {
+          const delta = Math.min(.004, left), [x, y] = S.vector;
+          S.walk = ISLE.stride(p, x * delta, y * delta); left -= delta;
+        } else {
+          const path = S.trail.path, q = path[0], d = ISLE.span(p, q);
+          if (d > left) { S.walk = p.map((v, i) => v + (q[i] - v) * left / d); left = 0; }
+          else { S.walk = path.shift(); left -= d; }
+        }
+        length += ISLE.span(p, S.walk);
+        if (S.trail && !S.trail.path.length) break;
+      }
+      if (S.walk && S.explore) followFeet();
+      walkPlace(CALM ? 0 : 6 * Math.abs(Math.sin(length * 39)));
+      if (S.trail && !S.trail.path.length) {
+        const { enter, seek } = S.trail;
+        walkStop();
+        if (enter) enterPlace(enter, seek);
+        return;
+      }
+      walkPrompt();
+      S.frame = requestAnimationFrame(step);
+    };
+    S.frame = requestAnimationFrame(step);
+  };
+  const walkTo = (to, enter, seek) => {
+    if (worldS?.art.dataset.moment) worldS.art.endMotion?.();
+    if (!worldS || zone || decoMode || !WL0 || !worldS.nv.isConnected) return false;
+    const path = ISLE.route(feet(), to);
+    if (!path.length) return false;
+    walkStop(); wpopClose();
+    worldS.scene.classList.remove('nvLonge','nvPasseio');
+    worldS.trail = { path, enter, seek }; walkPrompt(); walkRun();
     return true;
+  };
+  const nvWalk = (cx, cy) => {
+    if (!worldS || zone || decoMode || !WL0 || !worldS.nv.isConnected || (worldS.night && !exploring())) return;
+    const r = worldS.nv.parentNode.getBoundingClientRect(), x = (cx - r.left) / r.width, y = (cy - r.top) / r.height;
+    if (exploring() && !ISLE.footing(x, y)) {
+      const door = Object.keys(ISLE.PLACES).find(k => {
+        const [l, t, r, b] = ISLE.PLACES[k];
+        return x >= l && x <= r && y >= t && y <= b;
+      });
+      if (door) walkTo(ISLE.DOORS[door], door);
+    } else if (exploring() || ISLE.walkable(x, y)) walkTo([x, y]);
+  };
+  const explore = (on, resume = false) => {
+    if (!worldS || zone || decoMode || !WL0) return;
+    const S = worldS;
+    walkStop(); wpopClose(); S.explore = on;
+    S.scene.classList.remove('nvLonge','nvPasseio');
+    document.body.classList.toggle('exploring', on);
+    S.scene.querySelectorAll('.isleplace,.isleisle').forEach(place => {
+      place.tabIndex = on ? -1 : 0;
+      if (on) place.setAttribute('aria-hidden', 'true');
+      else place.removeAttribute('aria-hidden');
+    });
+    if (on) {
+      S.walk = feet(); walkPlace(); walkPrompt();
+      if (!resume) { followFeet(false, .74); S.pad.focus({ preventScroll: true }); }
+    } else {
+      const pending = S.delivery?.hand.bloom;
+      finishDelivery();
+      if (pending) checkMarcos();
+      S.walk = null; S.nv.style.transform = ''; S.nv.style.zIndex = ''; S.scene.classList.remove('onTrip');
+      camHome(false); document.querySelector('.walkStart')?.focus({ preventScroll: true });
+    }
+  };
+  // Só o pedido explícito de explorar começa na clareira. A ponte, uma
+  // entrega ou o regresso de uma sala conservam o caminho da família.
+  const startExplore = () => {
+    if (worldS && !worldS.delivery) worldS.reporPasseio?.();
+    explore(true);
+  };
+  const bridgeWalk = k => {
+    if (!exploring()) explore(true);
+    if (!exploring()) return;
+    const returning = ISLE.span(feet(), ISLE.DOORS[k]) < .24;
+    walkTo(returning ? ISLE.NUVEM.slice(0, 2) : ISLE.DOORS[k]);
+  };
+  const steer = (x, y) => {
+    clearTimeout(worldTap.walk);
+    const d = Math.hypot(x, y);
+    if (!d) return walkStop();
+    const S = worldS;
+    S.trail = null; S.vector = [x / d, y / d];
+    S.knob.style.transform = 'translate(' + 22 * x / d + 'px,' + 22 * y / d + 'px)';
+    walkRun();
+  };
+  const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const walkKey = e => {
+    if (!exploring() || zone) return;
+    if (e.type === 'keydown' && (sheetShown() || e.ctrlKey || e.metaKey || e.altKey ||
+        e.target.closest?.('input,textarea,select,[contenteditable=true]'))) return;
+    if (e.key === 'Escape' && e.type === 'keydown') return worldS.trail ? walkStop() : explore(false);
+    if (e.key === 'Enter' && e.type === 'keydown' && !e.repeat && !e.target.closest?.('button,a') && worldS.action) return worldS.door.click();
+    if (!Object.hasOwn(directions, e.key) || (e.type === 'keyup' && !worldS.keys.has(e.key))) return;
+    e.preventDefault();
+    const keys = worldS.keys;
+    if (e.type === 'keyup') keys.delete(e.key); else keys.add(e.key);
+    let x = 0, y = 0;
+    for (const key of keys) { x += directions[key][0]; y += directions[key][1]; }
+    steer(x, y);
+  };
+  addEventListener('keydown', walkKey);
+  addEventListener('keyup', walkKey);
+  addEventListener('blur', walkStop);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) walkStop(); });
+  const walkPanel = S => {
+    S.keys = new Set();
+    S.knob = el('i', { 'aria-hidden': 'true' });
+    S.home = el('button', { class: 'walkHome', hidden: true, onclick: () => walkTo(ISLE.NUVEM.slice(0, 2)) }, icon('compass', 20), t().walkHome);
+    S.pad = el('div', { class: 'walkPad', tabIndex: 0, role: 'group', 'aria-label': t().walkKeys },
+      ...['‹', '›', '⌃', '⌄'].map(c => el('span', { 'aria-hidden': 'true' }, c)), S.knob);
+    const turn = e => {
+      if (S.padId !== e.pointerId || S !== worldS || !S.explore) return;
+      const r = S.pad.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+      if (Math.hypot(x, y) > 5) steer(x, y);
+      else {
+        // Ao passar pelo centro com o dedo ainda pousado, conservar a captura da roda.
+        cancelAnimationFrame(S.frame); S.frame = S.vector = null;
+        S.knob.style.transform = ''; walkPlace();
+      }
+    };
+    S.pad.onpointerdown = e => {
+      if (e.button > 0 || S.padId != null) return;
+      walkStop(); S.padId = e.pointerId; S.pad.setPointerCapture(e.pointerId); turn(e);
+    };
+    S.pad.onpointermove = turn;
+    S.pad.onlostpointercapture = S.pad.onpointerup = S.pad.onpointercancel = e => { if (S.padId === e.pointerId && worldS === S) walkStop(); };
+    S.door = el('button', { class: 'walkDoor', 'aria-live': 'polite', onclick: () => {
+      const k = S.action;
+      if (k === 'stop') walkStop();
+      else if (k === 'deliver' && S.delivery) walkTo(ISLE.DOORS[S.delivery.hand.to], S.delivery.hand.to);
+      else if (k) enterPlace(k);
+    } });
+    return el('div', { class: 'walkBar' }, S.home, S.pad, S.door,
+      el('button', { class: 'walkExit', onclick: () => explore(false) }, t().walkExit));
   };
   // Os gestos no mundo: arrastar o mapa (sempre), dois dedos, dois toques, tocar no chão e, a decorar, pegar nas coisas da ilha.
   let worldTap = { t: 0, x: 0, y: 0 }, worldEat = false;
@@ -3257,8 +8982,10 @@
       const dx = e.clientX - g.cx, dy = e.clientY - g.cy;
       if (!g.moved && Math.hypot(dx, dy) < 7) return;
       if (!g.moved) { g.moved = true; worldEat = true; wpopClose(); decoMenuClose(); }
+      if (g.type === 'guide') return steer(dx, dy);
       if (g.type === 'item') return decoDragMove(g, e);
       if (g.type === 'pan') {
+        worldS.manobrou = true;
         const sc = local(0, 0)[2], [[x0, x1], [y0, y1]] = camLim(ZM.z), now = performance.now(), dt = Math.max(1, now - g.lt);
         g.vx = .7 * (e.clientX - g.lx) / dt + .3 * g.vx; g.vy = .7 * (e.clientY - g.ly) / dt + .3 * g.vy; g.lx = e.clientX; g.ly = e.clientY; g.lt = now;
         Object.assign(ZM, { x: soft(g.x0 + dx / sc, x0, x1), y: soft(g.y0 + dy / sc, y0, y1), moving: false, hold: true });
@@ -3280,6 +9007,8 @@
       }
       const was = g; g = null;
       if (ptrs.size) return;
+      if (was.type === 'guide' && was.moved) return walkStop();
+      if (e.type === 'pointercancel' && was.type !== 'item') return settle();
       if (was.type === 'item') return was.moved && e.type !== 'pointercancel' ? decoDragEnd(was) : was.moved ? decoDragEnd(was, true) : decoTapItem(was.node);
       if (was.moved) return settle(performance.now() - was.lt < 90 ? was.vx : 0, performance.now() - was.lt < 90 ? was.vy : 0);
       // Dois toques num sítio vazio: aproxima ali (ou volta ao normal).
@@ -3297,7 +9026,8 @@
       if (!was.onButton && !decoMode) worldTap.walk = setTimeout(() => nvWalk(p[0], p[1]), 330);
     };
     box.onpointerdown = e => {
-      if (e.button > 0 || !zoomEls() || zone) return; // numa zona, o mapa não se mexe com o dedo
+      if (e.button > 0 || !zoomEls() || zone || e.target.closest('.walkBar')) return;
+      walkStop(); // numa zona, o mapa não se mexe com o dedo
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       if (ptrs.size === 1) { worldEat = false; ZM.moving = false; addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up); }
       if (ptrs.size === 2) {
@@ -3311,7 +9041,7 @@
       // A decorar, os enfeites da mãe ganham aos objetos da horta que estejam por cima no mesmo ponto (as áreas de toque destes são maiores).
       const tgt = e.target.closest ? e.target : null, hits = decoMode ? document.elementsFromPoint(e.clientX, e.clientY) : [];
       const item = decoMode && (hits.map(x => x.closest('#isleWorld .isledeco')).find(Boolean) || hits.map(x => x.closest('#isleWorld .islething')).find(Boolean));
-      g = item ? decoDragStart(item, e) : { ...panFrom(e.clientX, e.clientY), onButton: !!(tgt && tgt.closest('button')) };
+      g = item ? decoDragStart(item, e) : { ...panFrom(e.clientX, e.clientY), type: exploring() && tgt?.closest('.islenv') ? 'guide' : 'pan', onButton: !!(tgt && tgt.closest('button')) };
     };
     // Um gesto (arrastar, zoom) não é um toque; a decorar, os toques nas coisas da ilha não abrem o balão (abrem o menu do enfeite).
     if (!box.dataset.eat) {
@@ -3393,6 +9123,7 @@
   };
   const decoEnter = again => {
     if (!again && decoMode) return;
+    if (exploring()) explore(false); else walkStop();
     if (!again) closeSheet();
     if (tab !== 'today' || day !== todayIso() || !$('isleWorld')) { tab = 'today'; day = todayIso(); render(); }
     if (!worldS || !$('isleWorld')) return;
@@ -3414,6 +9145,7 @@
         el('div', { class: 'dtfoot' }, undoBtn, el('span', { class: 'muted dthint' }, t().decoHint), el('button', { class: 'linkish dtreset', onclick: decoResetAsk }, t().decoReset)));
       decoMode = { undo: keep ? keep.undo : [], tray, grid, undoBtn, name, changed: !!(keep && keep.changed), seen: keep ? keep.seen : { ...d.seen }, lang: state.lang, baby: state.current };
       document.body.append(tray);
+      foldPanel(tray, () => decoLayout(true));
       // Ao sair, o que estava novo na caixa já foi visto.
       d.seen = { ...decoEarned() }; save();
     }
@@ -3558,7 +9290,7 @@
     const tx = (B.l + B.r) / 2 - k * S * cx; if (ty === null) ty = (B.t + B.b) / 2 - k * S * cy;
     return { k, css: `translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) scale(${k.toFixed(4)})`, at: (fx, fy) => [tx + k * S * fx, ty + k * S * fy] };
   };
-  // O recorte e o sítio da nuvem de cada zona (a horta pela quinta abre com a câmara no pomar).
+  // O recorte e o sítio da Nuvem em cada zona, incluindo a ponte sul.
   const zoneSpot = () => ISLE.ZONES[zone.spot] || ISLE.ZONES[zone.kind];
   const zoneNv = ([x, y, sc]) => {
     const nv = worldS.nv, box = nv.parentNode, N = ISLE.NUVEM;
@@ -3586,21 +9318,26 @@
   // O toque que salta a viagem não carrega no que aparece debaixo do dedo.
   document.addEventListener('pointerdown', () => { if (zone && zone.moving) { zoneSkip(); zoneEat = Date.now(); } }, true);
   document.addEventListener('click', e => { if (zoneEat && Date.now() - zoneEat < 600) { zoneEat = 0; e.stopPropagation(); e.preventDefault(); } }, true);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && zone && !zone.leaving && !sheet.open && !wpop && !document.querySelector('.nvstage[open]')) { e.preventDefault(); zoneLeave(); } }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && zone && !zone.leaving && !sheet.open && !wpop && !document.querySelector('.nvstage[open]')) { e.preventDefault(); if (zone.inside?.closeTable()) return; if (zone.book?.page) roomBack(); else zoneLeave(); } }, true);
   // Põe a câmara e a nuvem no sítio da zona (com viagem, ou logo, ao redesenhar ou mudar o tamanho do ecrã). soft = só acompanhar o painel
   // de baixo, que cresceu ou encolheu (uma transição curta que não conta como viagem: um toque a meio não é comido).
   const zoneLayout = (quick, ms = 0, done, soft) => {
     const stage = document.querySelector('#isleWorld .wstage');
     if (!zone || zone.leaving || !WL0 || !stage || !worldS) return;
-    const Z = zoneSpot(), de = document.documentElement, W = de.clientWidth, H = de.clientHeight, head = headB();
+    const de = document.documentElement, W = de.clientWidth, H = de.clientHeight, head = headB();
     document.body.style.setProperty('--zt', Math.round(head) + 'px');
     const bar = zone.ui.find(n => n.classList.contains('zonebar')), tray = zone.ui.find(n => n.classList.contains('zonetray') || n.classList.contains('montepanel'));
     const low = zone.lastLow = zone.low ? zone.low() : tray ? tray.offsetHeight : 0; // o que tapa o fundo do ecrã (o painel, ou o cartão que subiu)
     const B = ['casa', 'cozinha', 'mercado'].includes(zone.kind) ? { l: 0, r: W, t: head, b: H }
       : { l: 8, r: W - 8, t: (bar ? bar.getBoundingClientRect().bottom : head) + 4, b: H - low + 6 };
+    const Z = zone.framing ? zone.framing(B) : zoneSpot();
     const cam = zone.cam = zoneCam(Z, B);
+    if (zone.framing) isleNear($('isleWorld'), cam);
     const extra = zone.place ? zone.place(cam, B) : null; // o balão da nuvem vai com a câmara
-    const moves = [[stage, cam.css], [worldS.nv, zoneNv(Z.nuvem)], ...(Array.isArray(extra) ? extra : [])];
+    // Durante a passagem para a sala, ficar à porta da ilha pequena.
+    const arrival = exploring() && ISLE.ISLANDS[zone.spot] ? [...ISLE.DOORS[zone.spot], .86] : Z.nuvem;
+    window.PNOlhar?.escala?.(worldS.art,WL0.S*ISLE.NUVEM[2]*cam.k*arrival[2]);
+    const moves = [[stage, cam.css], [worldS.nv, zoneNv(arrival)], ...(Array.isArray(extra) ? extra : [])];
     if (quick || (soft && !ms)) moves.forEach(([n, tf]) => { n.style.transition = 'none'; n.style.transform = tf; });
     else if (soft) moves.forEach(([n, tf]) => { n.style.transition = `transform ${ms}ms ${ZONE_EASE}`; n.style.transform = tf; });
     else zoneTrip(moves, ms, done);
@@ -3617,8 +9354,19 @@
   // Entrar numa zona. Devolve false quando não dá (outro dia, a decorar, sem o mundo): quem chama faz o de sempre.
   // A câmara do mundo (ZM, no .wzoom) passa para o palco sem se notar; a viagem anima o palco; ao voltar, faz o caminho inverso.
   const zoneOpen = (kind, opts = {}) => {
+    if (worldS?.art.dataset.moment) worldS.art.endMotion?.();
     if (zone || decoMode || tab !== 'today' || day !== todayIso() || !worldS || !WL0 || !$('isleWorld') || !worldS.nv.isConnected) return false;
-    wpopClose(); closeSheet();
+    const load = worldS.delivery, destination = opts.orchard ? 'pomar' : kind;
+    if (load && !load.current()) {
+      finishDelivery(); walkStop(); toast(t().dining.changed);
+      if (load.hand.to === destination) return false;
+    }
+    const hand = worldS.delivery?.hand, pending = !!hand?.bloom && hand.to === kind;
+    const arriving = hand?.basket && hand.to === destination;
+    const resume = arriving && kind === 'cozinha' && !hand.basket.length ? hand.recipe : null;
+    const produce = arriving && !resume ? hand : null;
+    const dish = finishDelivery(destination);
+    walkStop(); wpopClose(); closeSheet();
     const visits = +zoneVisits()[kind] || 0, ms = CALM ? 0 : visits < 3 ? 700 : 300;
     zoneCount(kind);
     const stage = document.querySelector('#isleWorld .wstage'), zw = stage.firstChild;
@@ -3626,28 +9374,42 @@
     const base = `translate(${ZM.x.toFixed(1)}px,${ZM.y.toFixed(1)}px) scale(${ZM.z.toFixed(4)})`;
     zw.style.transform = ''; stage.style.transition = 'none'; stage.style.transform = base; void stage.offsetWidth;
     const say = stage.querySelector('.wsay'); if (say) say.remove();
-    zone = { kind, spot: kind === 'horta' && opts.farm ? 'pomar' : kind, base, ms, gentle: visits < 3, first: !visits, meal: MEALS.includes(opts.meal) ? opts.meal : mealNow(), basket: new Set(), ui: [], moving: null, saved: false, nvZ: worldS.nv.style.zIndex };
+    zone = { kind, dish, produce, resume, spot: opts.farm ? 'quinta' : destination, seek: opts.seek, base, ms, gentle: visits < 3, first: !visits, meal: MEALS.includes(opts.meal) ? opts.meal : mealNow(), basket: new Set(), ui: [], moving: null, saved: pending, nvZ: worldS.nv.style.zIndex };
     document.body.classList.add('zoning'); document.body.dataset.zone = kind; document.body.dataset.zoneTrip = String(ms);
     $('isleWorld').classList.add('zoning'); zoneInert(true);
     worldS.nv.getAnimations().forEach(a => a.cancel());
     if (kind === 'monte') worldS.nv.style.zIndex = 300;
-    if (ISLE.ISLANDS[kind]) isleLoad(kind); // a ilha pequena aparece na viagem
+    if (ISLE.ISLANDS[destination]) isleLoad(destination); // a ilha pequena aparece na viagem
     const ui = kind === 'horta' ? hortaUI() : kind === 'monte' ? monteUI() : kind === 'conversa' ? conversaUI(opts)
       : kind === 'cozinha' ? cozinhaUI() : kind === 'mercado' ? mercadoUI() : kind === 'arvore' ? arvoreUI() : casaUI();
     Object.assign(zone, { ui: ui.nodes, place: ui.place, bye: ui.bye });
     // A zona aparece na segunda metade da viagem (na casinha, o interior cobre o mundo como quem entra pela porta).
     ui.nodes.forEach(n => { n.classList.add('zui'); n.style.transitionDuration = (ms ? Math.round(ms * .5) : 160) + 'ms'; n.style.transitionDelay = Math.round(ms * .5) + 'ms'; document.body.append(n); });
+    for (const n of ui.nodes) {
+      const panel = n.matches('.zonetray,.montepanel') ? n : n.querySelector('.casadesk > :first-child');
+      if (!panel) continue;
+      const more = panel.querySelector('.zall,.roomall');
+      const open = more ? () => more.click() : ui.raise;
+      const owner = zone;
+      foldPanel(panel, () => zoneLayout(true), open && (() => {
+        if (zone === owner && owner.ready && !owner.leaving && !owner.book?.page) open();
+      }));
+    }
+    insideRoom(zone);
     void document.body.offsetWidth;
     ui.nodes.forEach(n => n.classList.add('on'));
-    if (!CALM && kind !== 'monte') nvGesture(worldS.art, 'hop');
-    zoneLayout(false, ms, () => { if (zone && !zone.leaving) { zoneHide(true); const f = document.querySelector('.zui .zback'); if (f) f.focus({ preventScroll: true }); ui.after(opts); } });
+    if (!CALM && kind !== 'monte' && !pending) nvGesture(worldS.art, 'hop');
+    // Não perder a primeira palavra durante a aproximação da câmara.
+    const startNow = kind === 'conversa' && opts.listen && localSpeech && SR?.waitsForAudio;
+    if (startNow) ui.after(opts);
+    zoneLayout(false, ms, () => { if (zone && !zone.leaving) { zoneHide(true); zone.ready = true; zone.inside?.ready(); const f = document.querySelector(zone.inside?.active ? '.serveStart, .inside:not(.isDining) .insidePad' : '.zui .zback'); if (f) f.focus({ preventScroll: true }); if (!startNow) ui.after(opts); } });
     return true;
   };
   // Voltar ao mundo, com a mesma viagem curta. Depois de guardar alguma coisa, redesenha (a nuvem do mundo salta de alegria).
   const zoneLeave = then => {
     const z = zone; if (!z || z.leaving) return;
     if (z.moving) zoneSkip();
-    wpopClose();
+    z.inside?.stop(); wpopClose();
     const stage = document.querySelector('#isleWorld .wstage'), ms = z.ms;
     z.ui.forEach(n => { n.style.transitionProperty = 'opacity'; n.style.transitionDelay = '0ms'; n.style.transitionDuration = (ms ? Math.round(ms * .5) : 160) + 'ms'; n.classList.remove('on'); });
     z.leaving = true; zoneHide(false);
@@ -3659,6 +9421,8 @@
   // Sair logo, sem viagem (o mundo vai ser redesenhado, ou mudou-se de separador). A câmara volta para o .wzoom (ZM).
   const zoneDrop = () => {
     const z = zone; if (!z) return;
+    if ($('sheetBody').querySelector('.tasteBook, .tasteEdit, .harvestList')) { closeSheet(); $('sheetBody').replaceChildren(); }
+    z.inside?.dispose();
     zone = null; clearTimeout(z.tripT); clearTimeout(z.quietT);
     if (z.bye) z.bye();
     z.ui.forEach(n => n.remove());
@@ -3671,6 +9435,2314 @@
   };
   const zoneBar = (title, sub) => el('div', { class: 'zonebar' }, el('button', { class: 'zback', onclick: () => zoneLeave() }, '‹ ', t().zoneBack),
     el('div', { class: 'zbtitle' }, el('h2', {}, title), sub ? el('p', { class: 'muted' }, sub) : null));
+  // Uma descoberta por alimento, mesmo quando vários pertencem ao mesmo canteiro.
+  // A data decide a primeira prova. Em empates vale a ordem do diário, como em ISLE.grow.
+  // Só se ordenam os alimentos distintos. Os registos e as conquistas ficam intactos.
+  const tasteTrail = () => {
+    const seen = new Map();
+    state.log.forEach((e, index) => {
+      const id = e.food, food = F.byId.get(id);
+      if (!food) return;
+      let item = seen.get(id);
+      if (!item) {
+        item = { id, food, group: ISLE.group(id, food.cat), first: e, last: e, index, count: 0, reaction: false };
+        seen.set(id, item);
+      }
+      if (e.date < item.first.date) { item.first = e; item.index = index; }
+      if (e.date >= item.last.date) item.last = e;
+      if (e.reaction) item.reaction = true;
+      item.count++;
+    });
+    const items = [...seen.values()].sort((a, b) => a.first.date.localeCompare(b.first.date) || a.index - b.index);
+    items.forEach((item, i) => { item.number = i + 1; });
+    return items.reverse();
+  };
+
+  // Só o livro local e a fase conhecida. Uma reação registada retira essa opção
+  // das sugestões sem modificar o perfil, os registos ou as receitas do livro.
+  const recipeFits = () => {
+    if (healthPaused()) return { paused: true, allowed: () => false, fits: () => false, tried: new Set(), excluded: new Set() };
+    const age = ageMonths();
+    const tried = new Set(), reactions = new Set(), excluded = new Set(state.baby.avoid);
+    for (const e of state.log) {
+      tried.add(e.food);
+      if (!e.reaction) continue;
+      reactions.add(e.food);
+      const group = F.byId.get(e.food)?.allergen;
+      if (group) excluded.add(group);
+    }
+    const allowed = f => f && f.id !== 'tuna' && !dietOut(f) && !excluded.has(f.allergen) && !reactions.has(f.id);
+    const fits = id => {
+      const f = F.byId.get(id);
+      return stageKnown(age) && allowed(f) && (!f.min12 || age >= 12);
+    };
+    return { allowed, fits, excluded, tried };
+  };
+  // As natas de soja são uma alternativa da receita, sem ficha própria. Nunca
+  // se convertem em tofu, queijo ou noutra prova no diário.
+  const variants = r => r.id === 35 ? ['peach', 'strawberry'] : r.id === 44 ? ['freshcheese', 'soycream'] : [];
+  const marketFoodName = id => id === 'soycream' ? t().market.soycream : fname(F.byId.get(id));
+  const recipeOptions = (r, policy = recipeFits()) =>
+    policy.paused || !stageKnown() || ageMonths() < r.min ? [] : variants(r).filter(id => id === 'soycream' ? !policy.excluded.has('soy') : policy.fits(id));
+  const recipeChoice = (r, ids, choice) => {
+    const options = recipeOptions(r);
+    if (choice) return options.includes(choice) ? choice : null;
+    const selected = options.filter(k => ids.includes(k));
+    return selected.length === 1 ? selected[0] : options.length === 1 ? options[0] : null;
+  };
+  // Ficha do ingrediente e posição na lista de quantidades, iguais nos quatro idiomas.
+  const optionalLines = { 0: ['cinnamon', 3], 11: ['cinnamon', 2], 20: ['cumin', 3], 22: ['parsley', 3], 35: ['oats', 2] };
+  const marketOptional = (r, id) => optionalLines[r.id]?.[0] === id;
+  // Sem taça (ids === null) é o livro. Com taça são as quantidades e os passos
+  // desta preparação, sempre com a mesma numeração para retoma e voz.
+  const recipeText = (r, ids = null, choice) => {
+    const base = rx(r), ing = base.ing.slice(), passos = base.passos.slice(), L = t().market;
+    if (healthPaused() && incompatible(r)) return { ...base, ing: [], passos: [] };
+    const { fits, excluded } = recipeFits(), selected = recipeChoice(r, ids || [], choice);
+    const optional = optionalLines[r.id];
+    if (optional && (!fits(optional[0]) || (ids && !ids.includes(optional[0])))) {
+      ing.splice(optional[1], 1);
+      if (L.without[r.id]) passos[passos.length - 1] = L.without[r.id];
+    }
+    if (milkChoice(r.id) && (excluded.has('milk') || state.baby.diet === 'vegan')) {
+      ing[1] = L.water(r.id === 41 ? 120 : 150);
+    }
+    if (r.id === 35 && selected) ing[1] = ing[1].split(/ (?:ou|or|o) /)[selected === 'peach' ? 0 : 1];
+    if (r.id === 22 && ids?.includes('parsley') && fits('parsley')) ing[3] = L.parsley;
+    if (r.id === 44) {
+      if (selected) ing[3] = selected === 'soycream' ? L.soyQty : L.cheeseQty;
+      if (selected !== 'freshcheese') passos[2] = selected === 'soycream' ? L.soyStep : L.sauceStep;
+    }
+    return { ...base, ing, passos };
+  };
+  const recipeMatches = ids => {
+    if (!ids.length || !hasRecipes()) return [];
+    const supply = new Set(ids), age = ageMonths();
+    if (age == null || age < R.stages[0]) return [];
+    const policy = recipeFits(), { fits, tried, excluded } = policy;
+    const matches = [];
+    for (const r of eligible()) {
+      const used = r.foods.filter(k => supply.has(k) && fits(k)).length;
+      if (!used || !r.foods.every(k => marketOptional(r, k) || variants(r).includes(k) || fits(k))) continue;
+      if (variants(r).length && !recipeOptions(r, policy).length) continue;
+      // As papas com leite ou água usam só água quando o leite está excluído.
+      if (uncertainIngredient(r, excluded)) continue;
+      // Aproveitar o cesto. Em caso de empate, preferir os sabores conhecidos e a lista mais curta.
+      const fresh = r.foods.filter(id => !tried.has(id)).length;
+      matches.push({ r, fresh, used });
+    }
+    return matches.sort((a, b) => b.used - a.used || a.fresh - b.fresh || a.r.foods.length - b.r.foods.length).map(x => x.r);
+  };
+  const tasteRecipes = item => item && !item.reaction && countFor(item.id) ? recipeMatches([item.id]) : [];
+  const tasteRecipe = item => tasteRecipes(item)[0];
+
+  // As descobertas vivem no diário. Apenas a escolha para a próxima viagem fica na cena.
+  // Cada ilha tem seis ruas de canteiros. O primeiro lugar guarda o livro das provas.
+  const beds = [
+    [null, 'peas', 'tomato', 'pepper', 'cucumber', 'greenbeans'],
+    ['potato', 'carrot', 'broccoli', 'leek', 'onion', 'garlic'],
+    ['sweetpotato', 'pumpkin', 'cauliflower', 'turnip', 'beetroot', 'cabbage'],
+    ['spinach', 'courgette', 'corn', 'fennel', 'asparagus', 'aubergine'],
+    ['mushroom', 'lentils', 'chickpeas', 'beans', 'blackbeans']
+  ];
+  const orchardBeds = [
+    [null, 'apple', 'pear', 'orange', 'peach', 'plum'],
+    ['cherry', 'apricot', 'fig', 'tangerine', 'persimmon'],
+    ['strawberry', 'raspberry', 'blueberry', 'blackberry', 'grapes'],
+    ['watermelon', 'melon', 'kiwi'],
+    ['banana', 'avocado', 'mango', 'papaya', 'pineapple', 'coconut']
+  ];
+  const orchardIds = new Set(orchardBeds.flat().filter(Boolean));
+  // A prova simples parte das colheitas, sem inventar receitas nem levar os
+  // ingredientes extra do Mercadinho. Aplicar os mesmos filtros da Cozinha.
+  const gardenIds = new Set([...beds.flat().filter(Boolean), ...orchardIds]);
+  const simpleFoods = ids => {
+    const age = ageMonths();
+    if (age == null || age < (R?.stages[0] ?? 6)) return [];
+    const { fits } = recipeFits();
+    return [...new Set(ids)].filter(id => gardenIds.has(id) && fits(id));
+  };
+
+  // Peças de feltro já presentes na ilha.
+  const cropShapes = {
+    carrot: 'cenoura', pumpkin: 'abobora', sweetpotato: 'batata-doce', peas: 'ervilhas',
+    broccoli: 'brocolos', spinach: 'espinafres', tomato: 'tomate', courgette: 'courgette', corn: 'arroz',
+    apple: 'maca', pear: 'pera', orange: 'laranja', avocado: 'abacate', banana: 'banana',
+    peach: 'pessego', watermelon: 'melancia', strawberry: 'morango'
+  };
+  // Folhas transparentes de 1024 px. Cada entrada indica a folha e a janela x, y, largura, altura.
+  const cropWindows = {
+    potato: [0, 37, 48, 272, 264],
+    cauliflower: [0, 356, 20, 314, 293],
+    pepper: [0, 713, 18, 274, 297],
+    cucumber: [0, 36, 390, 276, 265],
+    greenbeans: [0, 366, 371, 287, 284],
+    leek: [0, 722, 344, 268, 314],
+    onion: [0, 36, 692, 277, 307],
+    garlic: [0, 359, 714, 300, 284],
+    turnip: [0, 718, 697, 285, 301],
+    beetroot: [1, 18, 20, 320, 332],
+    cabbage: [1, 360, 53, 306, 298],
+    fennel: [1, 695, 13, 301, 339],
+    asparagus: [1, 73, 359, 232, 320],
+    aubergine: [1, 397, 358, 233, 322],
+    mushroom: [1, 692, 432, 301, 246],
+    lentils: [1, 21, 741, 308, 232],
+    chickpeas: [1, 378, 740, 257, 237],
+    beans: [1, 698, 724, 300, 249],
+    blackbeans: [2, 38, 38, 266, 287],
+    melon: [2, 369, 20, 300, 305],
+    raspberry: [2, 722, 15, 250, 311],
+    blueberry: [2, 30, 355, 276, 310],
+    blackberry: [2, 365, 358, 285, 309],
+    mango: [2, 708, 342, 300, 327],
+    papaya: [2, 21, 686, 291, 320],
+    pineapple: [2, 357, 685, 304, 322],
+    grapes: [2, 704, 685, 290, 322],
+    plum: [3, 35, 14, 291, 315],
+    apricot: [3, 364, 17, 283, 312],
+    cherry: [3, 705, 16, 285, 313],
+    fig: [3, 21, 352, 304, 318],
+    kiwi: [3, 379, 359, 270, 311],
+    tangerine: [3, 705, 351, 294, 319],
+    persimmon: [3, 21, 689, 305, 318],
+    coconut: [3, 381, 681, 279, 326]
+  };
+  const plantArt = food => {
+    const shape = cropShapes[food.id];
+    if (shape) return isleImg(ISLE.ART[shape]);
+    if (!cropWindows[food.id]) return tasteArt({ food }, 'gardenPortrait');
+    const [page, x, y, w, h] = cropWindows[food.id], side = Math.max(w, h);
+    const frame = el('span', { class: 'cropWindow', style: 'width:' + pc(w / side) + ';height:' + pc(h / side) });
+    const sprite = el('span', { class: 'cropSprite' }, frame);
+    frame.append(el('img', { alt: '', decoding: 'async', draggable: false,
+      src: 'img/ilha/zonas/colheita-' + page + '.webp',
+      style: 'width:' + pc(1024 / w) + ';height:' + pc(1024 / h) + ';left:' + pc(-x / w) + ';top:' + pc(-y / h),
+      onerror: () => sprite.replaceWith(tasteArt({ food }, 'gardenPortrait')) }));
+    return sprite;
+  };
+  // Na mesa ficam apenas os alimentos. Os canteiros, a terra e as árvores ficam na ilha.
+  const roundPatch = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+  const feltLayer = (d, color = '#709245') => '<path d="' + d + '" fill="' + color + '"/>';
+  const greenTop = feltLayer('M49 32Q28 35 17 20L40 22Q27 7 31 3L49 19Q54 6 69 2L58 21L83 17Q76 35 54 32L49 46Z');
+  const berries = [[27,38],[51,38],[74,38],[37,58],[63,58],[50,78]].map(([x,y]) => roundPatch(x, y, 15)).join('');
+  const seeds = feltLayer('M29 40h6v8h-6ZM48 47h6v8h-6ZM65 40h6v8h-6ZM38 62h6v8h-6ZM55 64h6v8h-6Z', '#fce3a2');
+  const bulbs = 'M50 12C47 35 13 32 13 61C12 102 89 101 88 61C88 32 54 35 50 12Z';
+  const tops = feltLayer('M46 35Q21 27 21 5Q39 7 46 21V2H56V22Q63 7 82 5Q77 29 55 35Z');
+  const florets = roundPatch(29,46,22) + roundPatch(69,45,22) + roundPatch(48,31,24) + roundPatch(49,52,22);
+  const stalk = feltLayer('M38 94L41 69L21 48L42 57L48 42L58 56L78 45L61 70L66 94Z', '#8ca253');
+  const roundTrio = roundPatch(32,32,20) + roundPatch(75,50,18) + roundPatch(37,76,19);
+  const beanTrio = 'M55 21C79 2 103 27 80 46C52 66 25 40 55 21ZM17 45C29 32 46 50 40 61C31 71 50 84 26 88C4 91 5 54 17 45ZM60 68C93 43 106 88 72 92C54 95 43 84 60 68Z';
+  const tableFruit = {
+    orange: ['#f68d1d', roundPatch(50,57,38)],
+    tangerine: ['#f58314', 'M50 25C113 18 105 93 50 87C-5 93 -14 18 50 25Z'],
+    cherry: ['#be253b', roundPatch(27,65,21) + roundPatch(73,72,21), feltLayer('M24 50Q28 13 57 4Q81 5 91 16L60 13Q75 30 75 56H69Q67 27 53 14Q35 21 29 50Z')],
+    apricot: ['#f9a137', roundPatch(50,58,36)],
+    fig: ['#854e84', bulbs],
+    persimmon: ['#e26d20', 'M50 23C108 12 99 86 50 94C1 86 -8 12 50 23Z', greenTop],
+    strawberry: ['#cf2833', 'M50 24C114 13 81 80 50 96C19 80 -14 13 50 24Z', greenTop + seeds],
+    raspberry: ['#ce2844', berries, greenTop],
+    blueberry: ['#354e86', roundTrio, ''],
+    blackberry: ['#4b3254', berries, greenTop],
+    grapes: ['#773a77', berries],
+    watermelon: ['#658743', roundPatch(50,53,43), feltLayer('M47 11Q12 50 47 95Q25 51 47 11ZM57 11Q91 50 57 95Q76 53 57 11Z', '#36582e')],
+    melon: ['#e1cf8b', roundPatch(50,55,40)],
+    kiwi: ['#997040', roundPatch(50,52,42), feltLayer(roundPatch(50,52,34), '#8fb63e') + feltLayer(roundPatch(50,52,12), '#fff4bd')],
+    papaya: ['#ed8c25', bulbs, feltLayer('M50 35C7 80 93 80 50 35Z', '#653825')],
+    pineapple: ['#e3961b', 'M48 22C92 16 93 99 49 97C5 99 8 21 48 22Z', greenTop + seeds],
+    peas: ['#7baa3b', roundTrio, ''],
+    tomato: ['#dd4428', 'M50 26C110 9 105 95 51 93C-5 96 -9 12 50 26Z', greenTop],
+    pepper: ['#c72f21', 'M50 20C-5 2 9 60 17 86Q30 100 44 88Q56 99 70 89Q88 96 91 39Q92 10 50 20Z', greenTop],
+    cucumber: ['#568441', 'M11 68Q30 50 62 12C83 -5 102 20 86 40Q41 96 21 93Q5 91 11 68Z', ''],
+    greenbeans: ['#719d38', 'M8 65Q48 53 76 9Q88 5 83 21Q60 64 16 79Q4 77 8 65ZM27 86Q71 62 91 29Q99 26 97 39Q75 83 36 95Z', ''],
+    potato: ['#d29d57', 'M30 19C61 -1 95 21 93 44C89 80 61 78 39 91C3 103 -8 37 30 19Z', ''],
+    carrot: ['#ef8126', 'M11 87Q19 50 49 20Q92 10 84 51Q53 84 17 96Z', feltLayer('M61 27L58 3L74 17L85 1L83 21L98 19L79 38Z')],
+    broccoli: ['#497a32', florets, stalk],
+    cauliflower: ['#f3d9ac', florets, stalk],
+    leek: ['#efe5c3', 'M21 71L60 20L80 41L37 91Q9 99 21 71Z', feltLayer('M44 41L55 7L65 14L74 2L78 23L95 20L66 55Z')],
+    onion: ['#ce8532', bulbs, ''],
+    garlic: ['#efe3c6', bulbs, feltLayer('M47 31Q25 63 44 89Q35 63 47 31ZM54 32Q76 66 57 89Q66 64 54 32Z', '#c19e7f')],
+    sweetpotato: ['#ac5540', 'M8 89C22 67 11 51 35 33C54 17 81 27 90 9C83 26 97 56 65 73Q49 87 8 89Z', ''],
+    pumpkin: ['#e98825', roundPatch(34,57,30) + roundPatch(67,57,30) + roundPatch(50,56,37)],
+    turnip: ['#f2dfae', 'M50 24C116 21 88 78 51 97C46 82 -28 30 50 24Z', feltLayer('M12 48Q20 9 71 26Q86 31 88 49Q49 37 12 48Z', '#ad4169') + tops],
+    beetroot: ['#9d2650', roundPatch(50,59,35), tops],
+    cabbage: ['#98af58', roundPatch(50,54,41), feltLayer('M10 44Q46 51 56 88Q53 57 89 43Q91 92 50 95Q17 94 10 44Z', '#60853e')],
+    spinach: ['#45713c', 'M49 85Q16 90 6 49Q24 48 35 57Q13 24 48 4Q81 23 62 61Q78 38 94 38Q84 81 49 85Z', feltLayer('M49 96L46 36L55 96Z')],
+    courgette: ['#527139', 'M12 60Q50 36 65 10L88 29Q46 110 16 90Q1 77 12 60Z', feltLayer('M53 16L68 16L83 1L92 10L81 24L86 38Z')],
+    corn: ['#f5c633', 'M21 78Q18 19 70 9Q107 10 76 56Q61 80 21 78Z', seeds + feltLayer('M26 94Q7 67 15 33Q24 65 35 62Q54 72 91 49Q72 83 26 94Z')],
+    fennel: ['#edefba', bulbs, tops],
+    asparagus: ['#699442', 'M3 78L35 18L50 9L46 26L14 86ZM27 87L59 20L74 6L70 27L38 94ZM50 89L80 32L95 23L91 40L61 96Z', ''],
+    aubergine: ['#58346b', 'M46 19L78 36Q72 91 31 94C-2 86 5 58 26 48Q40 43 46 19Z', feltLayer('M36 17Q64 18 78 2L88 9L75 24L81 50L60 37L43 44L51 31Z')],
+    mushroom: ['#b98856', 'M5 57Q12 9 49 8Q87 8 95 57Q57 81 5 57Z', feltLayer('M39 54L62 54L70 90Q48 98 30 90Z', '#e5c7a6')],
+    lentils: ['#c75b25', berries, ''],
+    chickpeas: ['#e4be71', roundTrio, ''],
+    beans: ['#a65c38', beanTrio, ''],
+    blackbeans: ['#412a39', beanTrio, ''],
+    apple: ['#bf4431', 'M49 28C16 9 2 47 17 74Q28 99 49 90Q70 100 83 75C99 40 77 13 49 28Z'],
+    pear: ['#b2b449', 'M48 18Q63 16 67 36C69 48 87 56 83 75C79 101 21 104 16 75C13 58 31 45 32 35Q35 18 48 18Z'],
+    peach: ['#ee8960', 'M50 25C27 7 3 35 13 63Q18 84 50 96Q83 81 88 58C94 35 75 10 50 25Z'],
+    avocado: ['#759039', 'M50 15C72 12 67 37 81 57C104 106 1 112 18 57C30 35 26 15 50 15Z'],
+    plum: ['#894577', 'M52 22C92 14 95 92 52 95C7 99 8 20 52 22Z'],
+    mango: ['#efad3c', 'M50 25C95 17 98 88 40 94Q13 95 8 71C30 64 6 39 50 25Z'],
+    coconut: ['#92654a', 'M52 16C100 17 102 94 51 94C1 94 1 17 52 16Z'],
+    banana: ['#edc452', 'M74 12L84 10L87 29C102 89 26 104 9 68Q5 61 19 64C55 70 82 48 74 12Z']
+  };
+  let tablePiece = 0;
+  const marketFood = id => id === 'soycream' ? { id } : F.byId.get(id);
+  const tableArt = food => {
+    if (food.id === 'soycream') {
+      const jug = el('span', { class: 'cookFruit' });
+      jug.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="#847355" stroke-width="2.5">' +
+        '<path d="M66 31C98 19 105 64 70 71" stroke-width="11"/><path d="M66 31C98 19 105 64 70 71" stroke="#fdf2d5" stroke-width="6"/>' +
+        '<path d="M6 17H69Q65 37 78 59Q91 95 49 95T20 53Q35 28 6 17Z" fill="#eee2be"/>' +
+        '<path d="M23 70Q44 91 74 71M21 25H66" stroke-dasharray="4 3"/><g fill="#9ea663"><path d="M47 64Q23 63 32 43Q47 47 47 64Z"/>' +
+        '<path d="M47 64Q46 41 63 39Q68 59 47 64Z"/></g></g></svg>';
+      return jug;
+    }
+    if (food.id === 'oliveoil') {
+      const oil = el('span', { class: 'cookFruit' });
+      const g = 'oilBottle' + (++tablePiece);
+      oil.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="' + g + '">' +
+        '<stop stop-color="#657235"/><stop offset=".34" stop-color="#a8ad55"/><stop offset=".84" stop-color="#77823d"/><stop offset="1" stop-color="#505d2f"/></linearGradient></defs>' +
+        '<g transform="rotate(8 50 50)"><rect x="39" y="3" width="22" height="15" rx="4" fill="#b68049" stroke="#805938" stroke-width="2"/>' +
+        '<path d="M37 14h26v13c0 10 16 11 16 27v31q0 10-10 10H31q-10 0-10-10V54c0-16 16-17 16-27Z" fill="url(#' + g + ')" stroke="#596234" stroke-width="2"/>' +
+        '<path d="M37 19h26M33 40q-6 7-6 15v25q0 9 10 9h23" fill="none" stroke="#e5dfac" stroke-width="2.3" stroke-dasharray="3 3"/>' +
+        '<rect x="31" y="46" width="40" height="35" rx="9" fill="#fff3cd"/><path d="M44 74L58 53M51 64q-18-1-12-11 12-1 12 11" fill="#81904b" stroke="#65773b" stroke-width="2"/>' +
+        '<ellipse cx="57" cy="68" rx="6" ry="8" fill="#535631"/></g></svg>';
+      return oil;
+    }
+    const fruit = tableFruit[food.id];
+    if (!fruit) return plantArt(food);
+    const [color, shape, detail] = fruit, shade = 'cookShade' + (++tablePiece);
+    const piece = el('span', { class: 'cookFruit' });
+    // Apenas formas e cores do desenho local, sem texto do perfil.
+    const leaf = food.id === 'banana' || food.id === 'coconut' || food.id === 'avocado' ? '' :
+      '<path d="M50 29Q54 15 45 6" stroke="#7d5032" stroke-width="6" stroke-linecap="round" fill="none"/>' +
+      '<path d="M51 19Q53 0 80 4Q76 22 51 19Z" fill="#709245"/>';
+    piece.innerHTML = '<svg viewBox="0 0 100 100"><radialGradient id="' + shade + '" cx="34%" cy="28%" r="74%">' +
+      '<stop stop-color="#fff5c8" stop-opacity=".42"/><stop offset=".45" stop-color="#ffffce" stop-opacity="0"/>' +
+      '<stop offset="1" stop-color="#48210f" stop-opacity=".42"/></radialGradient>' +
+      '<path d="' + shape + '" fill="' + color + '"/><path d="' + shape + '" fill="url(#' + shade + ')"/>' + (detail ?? leaf) +
+      '<path d="' + shape + '" transform="translate(5 6) scale(.9)" fill="none" stroke="#ffedc8" stroke-opacity=".5" stroke-dasharray="4 4" stroke-width="1.8"/></svg>';
+    return piece;
+  };
+  // Na mão da Nuvem veem-se até três peças. A lista completa fica no cesto.
+  const harvestBasket = input => {
+    const foods = Array.isArray(input) ? input.map(marketFood) : [input];
+    return el('span', { class: 'harvestBasket', 'data-food': foods.at(-1)?.id, 'data-count': foods.length, 'aria-hidden': 'true' },
+      isleImg('cesto', { loading: 'eager' }),
+      foods.slice(-3).map(food => el('span', { class: 'harvestFruit', 'data-food': food.id }, tableArt(food))),
+      isleImg('cesto', { class: 'gardenRim', loading: 'eager' }));
+  };
+  const plot = (col, row, w = 102, h = 114) => {
+    const [W, H] = ISLE.GARDEN_WALK.size, x = 80 + col * 144, y = 160 + row * 166;
+    const dx = [72, 0, -72][col % 3], dy = dx ? -10 : 83;
+    return { box: [(x - w / 2) / W, (y - h / 2) / H, (x + w / 2) / W, (y + h / 2) / H],
+      feet: [(x + dx) / W, (y + dy) / H] };
+  };
+  // Folhagem na orla do Pomar. A luz e as copas ficam atrás dos alimentos e da Nuvem.
+  const orchardEdge = () => {
+    const sprigs = [
+      ['arvore-oliveira', -7, 94.2, 20], ['arvore-pessego', 6, 96.6, 15],
+      ['arvore-oliveira', 20, 98.6, 10], ['arvore-abacate', 40, 97.4, 16],
+      ['arvore-oliveira', 52, 98.6, 12], ['arvore-oliveira', 78, 96.9, 20],
+      ['arvore-pessego', 91, 94.7, 19]
+    ];
+    const side = (turn, y, w, reach) => isleImg('arvore-oliveira', { class: 'orchardBough',
+      style: (turn > 0 ? 'left:' : 'right:') + (reach - w / 2) + '%;top:' + y + '%;width:' + w + '%;rotate:' + turn + 'deg;transform-origin:50% 0' });
+    return el('div', { class: 'orchardEdge', 'aria-hidden': 'true' },
+      side(90, 27, 21, 3.4), side(90, 37, 13, 1.6), side(90, 61, 17, 2.5), side(90, 85, 23, 3.7),
+      side(-90, 16, 24, 3), side(-90, 32, 16, 2.2), side(-90, 53, 26, 3.8), side(-90, 79, 16, 2.6),
+      sprigs.map(([name, x, y, w]) => isleImg(name, { class: 'orchardBough',
+        style: 'left:' + x + '%;bottom:' + y + '%;width:' + w + '%' })));
+  };
+  const fruitTrees = new Set([...orchardBeds[0], ...orchardBeds[1], 'banana', 'avocado', 'mango', 'papaya', 'coconut'].filter(Boolean));
+  const cropPaint = (node, food, n) => {
+    const grown = String(n > 0), fresh = node.dataset.grown === 'false' && n;
+    node.setAttribute('aria-label', fname(food) + ' · ' + (n ? t().triedTimes(n) : t().notTried));
+    if (orchardIds.has(food.id)) node.dataset.ripe = String(n > 1);
+    if (node.dataset.grown === grown) return;
+    node.dataset.grown = grown;
+    const art = el('span', { class: 'gardenArt', 'aria-hidden': 'true' });
+    if (!n && !orchardIds.has(food.id)) art.append(el('img', { src: 'img/ilha/zonas/semente-2.webp', alt: '', draggable: false }));
+    else {
+      art.append(plantArt(food));
+      if (n && orchardIds.has(food.id)) art.append(isleImg('flores', { class: 'orchardBloom' }));
+    }
+    node.replaceChildren(art, el('span', { class: 'insideSign' }, fname(food)));
+    if (fresh && !CALM) art.animate([{ transform: 'scale(.68)' }, { transform: 'scale(1.09)' }, { transform: 'none' }],
+      { duration: 520, easing: 'ease-out' });
+  };
+  const gardenObjects = (add, classic, orchard, openBasket) => {
+    (orchard ? orchardBeds : beds).forEach((row, r) => row.forEach((id, c) => {
+      const food = F.byId.get(id);
+      if (!food) return;
+      const { box, feet } = plot(c, r);
+      add(cropShapes[id] || id, fname(food), box, feet, () => hortaGroup(ISLE.group(id, food.cat), food), n => {
+        n.classList.add('insideCrop'); n.dataset.food = id;
+        if (orchard && fruitTrees.has(id)) {
+          n.classList.add('orchardTree');
+          if (r === 0) n.classList.add('orchardBack');
+        }
+      });
+    }));
+    const object = (col, row, id, label, art, use) => {
+      const { box, feet } = plot(col, row);
+      add(id, label, box, feet, use, n => {
+        n.classList.add('insideCrop', orchard ? 'orchardBasket' : 'gardenFarm');
+        n.append(el('span', { class: 'gardenArt' }, isleImg(art)), el('span', { class: 'insideSign' }, label));
+      });
+    };
+    if (orchard) return object(3, 3, 'cesto', t().garden.basket, 'cesto', openBasket);
+    object(0, 5, 'frango', groupShort('frango'), ISLE.ART.frango, () => hortaGroup('frango'));
+    object(1, 5, 'ovo', groupShort('ovo'), ISLE.ART.ovo, () => hortaGroup('ovo'));
+    object(2, 5, 'cerca', t().inside.fence, 'cesto', () => classic('.hortafarm'));
+  };
+  const tastePlace = z => z.kind === 'horta' ? 'horta' : z.spot;
+  const tastePlaces = {
+    horta:   { ...plot(0, 0, 80, 80), next: 'cozinha' },
+    cozinha: { box: [.365, .491, .427, .641], feet: [.457, .879], next: 'casa' },
+    casa:    { box: [.384, .297, .476, .501], feet: [.434, .92], next: 'arvore' },
+    arvore:  { box: [.383, .372, .571, .518], feet: [.392, .935], next: 'horta' }
+  };
+  const tasteDestination = (z, item) => z.spot === 'arvore' && orchardIds.has(item.id) ? 'pomar' : tastePlaces[tastePlace(z)].next;
+  const tasteCurrent = list => {
+    const pick = worldS?.taste;
+    if (pick && pick.latest === list[0]?.first.id) return list.find(x => x.id === pick.food) || list[0];
+    return list[0];
+  };
+  // Miniatura própria do alimento, mesmo quando partilha o canteiro com outros.
+  const tasteArt = (item, cls) => {
+    const art = foodArt(item.food, cls);
+    const photo = art.querySelector('img');
+    if (photo) photo.onerror = () => art.replaceChildren(el('span', { class: 'initial' }, fname(item.food).charAt(0)));
+    return art;
+  };
+  const tastePaint = (node, spot, list, produce) => {
+    const item = produce ? { id: produce.food, food: F.byId.get(produce.food) } : tasteCurrent(list);
+    const n = produce ? produce.basket.length : list.length;
+    node.dataset.food = item.id; node.dataset.count = n;
+    const info = produce ? produce.basket.map(k => fname(F.byId.get(k))) : [fname(item.food), t().isleTried(n)];
+    node.setAttribute('aria-label', [t().tastes.title[spot], ...info].join(' · '));
+    const badge = el('b', { class: 'tasteTag', 'aria-hidden': 'true' }, String(n));
+    if (node.classList.contains('tasteShortcut')) {
+      node.replaceChildren(tasteArt(item, 'tasteMini'), badge); return;
+    }
+    node.classList.add('tasteSpot');
+    const art = el('span', { class: 'tasteToken', 'aria-hidden': 'true' });
+    if (produce) {
+      art.append(harvestBasket(produce.basket));
+    } else if (spot === 'cozinha' && worldS.taste?.delivered && worldS.taste.food === item.id) {
+      art.append(harvestBasket(item.food));
+    } else if (spot === 'cozinha') {
+      art.append(isleImg('cesto', { loading: 'eager' }),
+        ...[item, ...list.filter(x => x !== item).slice(0, 2)].map(x => tasteArt(x, 'tasteBite')),
+        isleImg('cesto', { class: 'tasteRim', loading: 'eager' }));
+    } else {
+      art.append(tasteArt(item, 'tasteBite'));
+      if (spot === 'casa') art.append(el('span', { class: 'hand' }, fmtDate(item.first.date, { day: 'numeric', month: 'short' })));
+    }
+    node.replaceChildren(art, badge);
+  };
+  // As flores pertencem ao diário. A ordem da primeira prova fixa a cor e o lugar na copa.
+  const bloomFlower = (x, i) => el('i', { class: 'bloomFlower', 'data-food': x.id,
+    style: '--bud:' + i + ';--petal:' + ['#ffb766', '#fff0bd', '#ff928c'][x.number % 3] });
+  const tasteFlowers = (list, cls = 'tasteFlowers') => el('span', { class: cls + ' bloomCanopy', 'aria-hidden': 'true' }, list.map((x, i) => {
+    const j = (x.number * 43) % 100, r = Math.sqrt((j + .5) / 100), a = j * 2.39996;
+    const flower = bloomFlower(x, i);
+    flower.style.left = pc(.49 + .31 * r * Math.cos(a));
+    flower.style.top = pc(.247 + .09 * r * Math.sin(a));
+    return flower;
+  }));
+  const bloomSprig = (buds, cls) => el('span', { class: cls + ' bloomSprig', 'aria-hidden': 'true' },
+    buds.map((x, i) => {
+      const petal = bloomFlower(x, i);
+      petal.style.setProperty('--tilt', (i - (buds.length - 1) / 2) * Math.min(42, 138 / buds.length) + 'deg');
+      return petal;
+    }));
+  const bloomWords = (buds, care, arrival) => {
+    const L = t().bloom;
+    return [el('strong', {}, care ? L.tried(buds.length) : arrival ? L.joy : L.open(buds.length)),
+      el('span', {}, buds.map(x => fname(x.food)).join(' · '))];
+  };
+  // O registo continua a ser a única fonte. A viagem leva só as referências das
+  // primeiras provas, nunca as notas, e consome o destaque uma única vez.
+  const welcomeBlooms = (gift, field, nv, art, layout) => {
+    if (!gift.current()) return;
+    const buds = tasteTrail().filter(x => gift.ids.get(x.id) === x.first.id).reverse();
+    if (!buds.length || buds.length !== gift.ids.size) return;
+    const care = gift.care;
+    const note = el('div', { class: 'bloomWelcome' + (care ? ' care' : ''), role: 'status' });
+    field.append(note);
+    note.append(...bloomWords(buds, care, true));
+    layout();
+    art.dataset.mood = care ? 'care' : 'happy';
+    const flowers = [...field.querySelectorAll('.tasteFlowers i')].filter(n => gift.ids.has(n.dataset.food)).reverse();
+    const hand = nv.getBoundingClientRect(), flights = [], stage = nv.parentElement;
+    const scale = stage.getBoundingClientRect().height / stage.offsetHeight || 1;
+    flowers.forEach((flower, i) => {
+      flower.classList.add('fresh');
+      if (care || CALM || !flower.animate) return;
+      const r = flower.getBoundingClientRect();
+      const dx = (hand.left + hand.width * .66 - r.left - r.width / 2) / scale;
+      const dy = (hand.top + hand.height * .64 - r.top - r.height / 2) / scale;
+      const delay = 180 + i * 320;
+      flower.style.animationDelay = (delay + 970) + 'ms';
+      flights.push(flower.animate([
+        { transform: 'translate(' + zpx(dx) + ',' + zpx(dy) + ') scale(.4)', opacity: 0 },
+        { transform: 'translate(' + zpx(dx + 24) + ',' + zpx(dy - 34) + ') scale(1.7) rotate(-18deg)', opacity: 1, offset: .19 },
+        { transform: 'translate(' + zpx(dx * .46 - 54) + ',' + zpx(dy * .54) + ') scale(2.2) rotate(25deg)', offset: .56 },
+        { transform: 'scale(1.2) rotate(-8deg)', offset: .88 },
+        { transform: 'scale(2.5)' }, { transform: 'scale(2)' }
+      ], { duration: 1320, delay, easing: 'ease-in-out', fill: 'backwards' }));
+    });
+    if (!care && !CALM) nvGesture(art, 'hop');
+    return () => {
+      flights.forEach(a => a.cancel());
+      flowers.forEach(n => { n.classList.remove('fresh'); n.style.animationDelay = ''; });
+      note.remove();
+    };
+  };
+  const tasteTravel = (z, item, carry = false) => {
+    const next = tasteDestination(z, item), owner = state.baby, list = tasteTrail();
+    if (zone !== z || z.leaving || worldS?.owner !== owner || !list.some(x => x.id === item.id)) return;
+    const hand = { food: item.id, latest: list[0].first.id, to: next };
+    carryTo(z, hand, carry && harvestBasket(item.food));
+  };
+  const carryTo = (z, hand, cargo, beforeLeave) => {
+    if (zone !== z || z.leaving) return;
+    const owner = state.baby, next = hand.to, lang = state.lang, date = todayIso(), sameFamily = nvScope();
+    const current = () => sameFamily() && owner === worldS?.owner && lang === state.lang &&
+      day === date && todayIso() === date && tab === 'today' &&
+      (!hand.basket || (hand.current() && (!hand.recipe || canCollect(hand.recipe)))) &&
+      (!hand.dish || (hand.dish.current() && hand.dish.allowed())) && (!hand.bloom || hand.bloom.current());
+    if (!current()) { toast(t().dining.changed); return; }
+    if (cargo && worldS.delivery?.current() && !confirm(t().replaceTrip)) return;
+    if (hand.dish) kitchenForget();
+    else if (hand.basket) kitchenRemember({ ...hand, market: next === 'mercado', garden: next === 'horta' || next === 'pomar' });
+    else if (cargo && hand.food && next === 'cozinha') kitchenRemember({ basket: [hand.food], origin: z.spot });
+    beforeLeave?.();
+    if (z.book?.page) roomClose(z, true);
+    closeSheet();
+    zoneLeave(() => {
+      if (owner !== state.baby) return;
+      // Um certificado novo pode abrir uma folha e parar a marcha. Retomá-lo à saída da sala.
+      if (z.saved) render({ deferMarcos: !!hand.bloom });
+      if (!current()) return;
+      if (worldS?.owner !== owner || sheetShown() || zone) return;
+      if (!exploring()) {
+        if (z.spot === 'pomar') worldS.walk = ISLE.DOORS.pomar.slice();
+        explore(true);
+      }
+      if (cargo) {
+        if (worldS.delivery) finishDelivery();
+        worldS.delivery = { cargo, hand, current };
+        worldS.nv.append(cargo);
+      } else if (!hand.crossing) worldS.taste = hand;
+      if (!walkTo(ISLE.DOORS[next], next, hand.seek)) enterPlace(next, hand.seek);
+    });
+  };
+  const dishFoods = (r, ids, choice) => {
+    const selected = recipeChoice(r, ids, choice), { fits } = recipeFits();
+    return r.foods.filter(k => fits(k) && (!marketOptional(r, k) || ids.includes(k)) &&
+      (!variants(r).includes(k) || k === selected));
+  };
+  const marketMissing = (r, ids, choice) => {
+    const policy = recipeFits(), options = recipeOptions(r, policy);
+    const extra = r.foods.filter(k => !variants(r).includes(k) && !ids.includes(k) && policy.fits(k));
+    if (!options.some(k => (!choice || choice === k) && (ids.includes(k) || (k === 'soycream' && choice === k)))) {
+      extra.push(...options.filter(k => !choice || choice === k));
+    }
+    return extra;
+  };
+  const marketNames = (r, ids) => {
+    const both = variants(r).length && variants(r).every(k => ids.includes(k));
+    const labels = ids.map(k => both && variants(r).includes(k) ? (r.id === 44 ? t().market.sauce : t().market.either) :
+      marketFoodName(k) + (marketOptional(r, k) ? ' (' + t().market.optional.toLowerCase() + ')' : ''));
+    return [...new Set(labels)].join(' · ');
+  };
+  const canCollect = r => recipeMatches(r.foods).includes(r);
+  const recipeFoodLabels = r => {
+    if (!optionalLines[r.id] && !variants(r).length) return r.foods.map(marketFoodName).join(', ');
+    const policy = recipeFits();
+    const regular = r.foods.filter(k => !variants(r).includes(k) && (!marketOptional(r, k) || policy.fits(k)));
+    return marketNames(r, [...regular, ...recipeOptions(r, policy)]);
+  };
+
+  // Um rascunho por perfil, só até à mudança do dia neste aparelho. A chave
+  // fica fora de state, dos ficheiros de cópia e da memória da conversa.
+  let kitchenTimer;
+  const kitchenExpiry = () => {
+    if (kitchenTimer) return;
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    kitchenTimer = setTimeout(() => {
+      kitchenTimer = null;
+      kitchenRefresh();
+    }, Math.max(1000, +midnight - Date.now()));
+  };
+  const kitchenRows = () => {
+    if (localProblem || lsGet(KEY) !== (localRaw || '')) return null;
+    const rows = lsList(KITCHEN_KEY), date = todayIso();
+    const keep = rows.filter(row => row?.date === date && row.slot === state.mediaSlot &&
+      state.babies.some(b => b.id === row.baby));
+    if (keep.length !== rows.length || (!rows.length && lsGet(KITCHEN_KEY))) lsSet(KITCHEN_KEY, keep.length ? keep : null);
+    if (keep.length) kitchenExpiry();
+    return keep;
+  };
+  const kitchenBadge = visible => {
+    const btn = document.querySelector('.kitchenResume');
+    if (!btn || btn.hidden !== visible) return;
+    btn.hidden = !visible;
+    const box = $('isleWorld');
+    if (box && WL0 && !zone && !exploring()) signFit(box);
+  };
+  const kitchenForget = () => {
+    const rows = kitchenRows();
+    if (!rows) return;
+    const keep = rows.filter(row => row.baby !== state.current);
+    if (keep.length !== rows.length) lsSet(KITCHEN_KEY, keep.length ? keep : null);
+    kitchenBadge(false);
+  };
+  const kitchenRecall = () => {
+    const row = kitchenRows()?.find(x => x.baby === state.current);
+    if (!row) return null;
+    const { basket, bowl, choice, page, picked, stage, origin } = row;
+    const recipe = Number.isInteger(row.recipe) && hasRecipes() ? R.list[row.recipe] : null;
+    const ids = (a, ok) => Array.isArray(a) && a.length <= 100 && a.length === new Set(a).size && a.every(ok);
+    const cooking = stage === 'recipe', market = stage === 'market';
+    const fits = recipeFits().fits;
+    if (!['garden', 'book', 'market', 'recipe'].includes(stage) || !['horta', 'pomar'].includes(origin) ||
+        !ids(basket, k => F.byId.has(k)) || (!market && !basket.length) ||
+        !ids(bowl, k => k === 'soycream' ? recipe?.id === 44 && choice === k :
+          basket.includes(k) && recipe?.foods.includes(k) && fits(k)) ||
+        ((market || cooking || row.recipe !== null) && (!recipe || !canCollect(recipe) ||
+          (!market && !recipeMatches(basket).includes(recipe)))) ||
+        typeof choice !== 'string' || (choice && (!recipe || !recipeOptions(recipe).includes(choice))) ||
+        !Number.isInteger(page) || page < 0 || page > (cooking ? rx(recipe).passos.length + 2 : market ? 1 : 0) ||
+        (page > 1 && variants(recipe).length && !recipeChoice(recipe, basket, choice)) ||
+        !ids(picked, k => market && marketMissing(recipe, basket, choice).includes(k)) ||
+        (market && picked.filter(k => variants(recipe).includes(k)).length > 1)) {
+      kitchenForget(); return null;
+    }
+    return { basket, recipe, page, bowl, choice, picked, stage, origin, voice: row.voice === true, market, fromTable: row.fromTable === true };
+  };
+  const kitchenRemember = ({ basket, recipe, page = 0, bowl, choice, voice, market, picked, origin, garden }) => {
+    const rows = kitchenRows();
+    if (!rows || day !== todayIso() || !Array.isArray(basket)) return;
+    if (!basket.length && !market) { kitchenForget(); return; }
+    const stage = market ? 'market' : garden ? 'garden' : recipe && (voice || bowl) ? 'recipe' : 'book';
+    // Lista fechada. Nunca serializar a viagem, a receita, texto ou áudio.
+    const row = { date: todayIso(), baby: state.current, slot: state.mediaSlot, stage,
+      origin: origin === 'pomar' ? 'pomar' : 'horta', voice: voice === true, fromTable: !!bowl,
+      recipe: Number.isInteger(recipe?.id) ? recipe.id : null, page: Number.isInteger(page) ? page : 0,
+      basket: basket.filter(k => F.byId.has(k)), bowl: [...(bowl || [])].filter(k =>
+        F.byId.has(k) || (k === 'soycream' && recipe?.id === 44 && choice === k)),
+      choice: recipe && variants(recipe).includes(choice) ? choice : '',
+      picked: market && recipe ? [...(picked || [])].filter(k => F.byId.has(k) || variants(recipe).includes(k)) : [] };
+    const next = JSON.stringify([...rows.filter(x => x.baby !== state.current), row]);
+    if (lsGet(KITCHEN_KEY) !== next) lsSet(KITCHEN_KEY, next);
+    if (lsGet(KITCHEN_KEY) !== next) { kitchenForget(); return; }
+    kitchenExpiry();
+    kitchenBadge(true);
+  };
+  const kitchenOffer = () => {
+    const draft = kitchenRecall();
+    if (!draft) { kitchenBadge(false); return; }
+    const L = t().kitchenDraft, { recipe, page, stage, basket, picked } = draft;
+    const sameFamily = nvScope(), date = todayIso(), lang = state.lang, raw = lsGet(KITCHEN_KEY);
+    const current = () => sameFamily() && date === todayIso() && day === date && tab === 'today' &&
+      lang === state.lang && state.baby === worldS?.owner && !localProblem;
+    const valid = () => root.isConnected && sheet.open && !sheetOut && current() && raw === lsGet(KITCHEN_KEY);
+    const to = draft.market ? 'mercado' : stage === 'garden' ? draft.origin : 'cozinha';
+    const enter = () => {
+      if (!current() || raw !== lsGet(KITCHEN_KEY) || sheet.open || zone || decoMode || !worldS.nv.isConnected) return;
+      if (!exploring()) explore(true);
+      if (!exploring() || worldS.delivery) return;
+      const hand = { ...draft, to, current, food: basket.at(-1), resumed: true };
+      if (draft.market) hand.page = 0;
+      if (stage !== 'recipe' && !(draft.market && draft.fromTable)) delete hand.bowl;
+      worldS.delivery = { hand, current, cargo: harvestBasket(basket) };
+      enterPlace(to);
+    };
+    const step = !page || draft.market ? doorName(to) : page === 1 ? t().ingredients : page > rx(recipe).passos.length + 1
+      ? t().cook.ready : t().stepOf(page - 1, rx(recipe).passos.length);
+    const foods = new Set([...basket, ...picked]);
+    if (draft.choice === 'soycream') foods.add(draft.choice);
+    const root = el('section', { class: 'kitchenOffer', 'data-date': date }, sheetHead('', L.title),
+      el('div', { class: 'basketTitle' }, recipe ? recipeArt(recipe, 'basketPhoto') : isleImg('cesto', { class: 'basketPhoto' }),
+        el('div', {}, el('h3', {}, recipe ? rx(recipe).t : t().harvest.basket), el('b', {}, step))),
+      foods.size > 0 && el('p', {}, [...foods].map(marketFoodName).join(' · ')),
+      el('p', { class: 'muted' }, L.note),
+      el('div', { class: 'btnrow' },
+        el('button', { class: 'primary kitchenContinue', onclick: () => {
+          if (!valid()) return;
+          closeSheet();
+          if (sheetOut) sheetOut.finished.then(enter, () => {}); else enter();
+        } }, L.resume),
+        el('button', { class: 'ghost kitchenDiscard', onclick: () => {
+          if (!valid()) return;
+          kitchenForget(); closeSheet();
+        } }, L.discard)));
+    openSheet(root);
+    sheet.addEventListener('close', () => root.remove(), { once: true });
+  };
+  const kitchenRefresh = (changed = false) => {
+    const offer = sheet.querySelector('.kitchenOffer'), draft = kitchenRecall();
+    if (offer && (changed || !draft || offer.dataset.date !== todayIso())) closeSheet();
+    kitchenBadge(!!draft);
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) kitchenRefresh(); });
+  addEventListener('pageshow', e => { if (e.persisted) kitchenRefresh(); });
+  addEventListener('storage', e => {
+    if (!e.key || [KITCHEN_KEY, KEY, ACC_KEY].includes(e.key)) kitchenRefresh(true);
+  });
+  const marketTrip = (z, recipe, ids, allowed, bowl, choice = z.produce?.recipe === recipe ? z.produce.choice : null) => {
+    if (!marketMissing(recipe, ids, choice).length || !canCollect(recipe)) return null;
+    const owner = state.baby, sameFamily = nvScope(), lang = state.lang, date = todayIso();
+    const current = () => sameFamily() && state.lang === lang && owner === worldS?.owner &&
+      date === todayIso() && day === date && tab === 'today';
+    return el('button', { type: 'button', class: 'ghost marketTrip', onclick: e => {
+      if (!e.currentTarget.isConnected || sheetOut || zone !== z || z.leaving || !current() ||
+          !allowed() || !canCollect(recipe)) return;
+      const hand = { to: 'mercado', recipe, choice, basket: ids.slice(), origin: z.produce?.origin, current, bowl: bowl && [...bowl] };
+      carryTo(z, hand, harvestBasket(hand.basket));
+    } }, isleImg('cesto', { loading: 'eager' }), bowl ? t().signs.mercado[0] : t().market.go);
+  };
+  const kitchenStock = (z, r) => z.produce ? z.produce.basket :
+    tasteTrail().filter(x => r.foods.includes(x.id)).map(x => x.id);
+
+  // A lista e as bancas são duas formas de apontar para o mesmo alimento.
+  // Nenhuma delas usa o catálogo da loja ou grava a seleção no diário.
+  const marketStalls = z => {
+    const hand = z.produce, { recipe, basket } = hand, L = t().market;
+    const missing = marketMissing(recipe, basket, hand.choice), picked = new Set(), slots = new Map();
+    for (const id of hand.picked || []) if (missing.includes(id)) picked.add(id);
+    const alternative = id => variants(recipe).includes(id);
+    const total = new Set(missing.map(k => alternative(k) ? 'variant' : k)).size;
+    const valid = () => zone === z && !z.leaving && !z.moving && !sheet.open && hand.current() && canCollect(recipe);
+    const complete = () => picked.size > 0 && missing.every(k => picked.has(k) || marketOptional(recipe, k) ||
+      (alternative(k) && [...picked].some(alternative)));
+    const depart = take => {
+      if (zone !== z || z.leaving || z.moving || sheet.open || (take && !complete())) return;
+      if (!hand.current() || !canCollect(recipe)) { zoneLeave(); toast(t().dining.changed); return; }
+      const ids = take ? [...basket, ...[...picked].filter(k => F.byId.has(k))] : basket;
+      const choice = (take && [...picked].find(alternative)) || hand.choice;
+      carryTo(z, { ...hand, choice, to: 'cozinha', food: ids.at(-1), basket: ids }, harvestBasket(ids));
+    };
+    const count = el('span', { class: 'marketCount', role: 'status' });
+    const back = el('button', { type: 'button', class: 'primary marketReturn', disabled: true, onclick: () => depart(true) }, L.back);
+    const list = el('div', { class: 'marketChoices', role: 'group', 'aria-label': L.missing });
+    const panel = el('section', { class: 'marketPanel', 'data-recipe': recipe.id, 'aria-label': rx(recipe).t },
+      el('div', { class: 'marketSummary' }, recipeArt(recipe, 'marketPhoto'), el('b', {}, rx(recipe).t), count),
+      list, back);
+    const showRecipe = () => {
+      if (!valid()) return;
+      z.inside.stop();
+      openSheet(el('section', { class: 'tasteBook' }, sheetHead('', rx(recipe).t),
+        el('ul', { class: 'ing' }, recipeText(recipe, null, [...picked].find(alternative) || hand.choice).ing.map(line => el('li', {}, line))),
+        el('p', { class: 'muted' }, L.hint)));
+    };
+    const paint = (nv, pickedId) => {
+      for (const [k, item] of slots) {
+        const on = picked.has(k);
+        const label = (on ? L.undo : L.take) + ' · ' + item.name;
+        item.btn.setAttribute('aria-pressed', String(on));
+        if (item.object) {
+          item.object.label = label;
+          item.object.node.setAttribute('aria-label', label);
+          item.object.node.setAttribute('aria-pressed', String(on));
+        }
+      }
+      count.textContent = L.packed + ' · ' + picked.size + '/' + total;
+      back.disabled = !complete();
+      if (!nv) return;
+      const cargo = harvestBasket([...basket, ...picked]);
+      nv.querySelector('.harvestBasket')?.remove();
+      nv.append(cargo);
+      if (!pickedId || !picked.has(pickedId) || CALM) return;
+      const from = slots.get(pickedId).object.node.querySelector('.cookSample').getBoundingClientRect();
+      const fruit = cargo.querySelector('.harvestFruit:last-of-type'), to = fruit.getBoundingClientRect();
+      const x = from.left - to.left + (from.width - to.width) / 2, y = from.top - to.top + (from.height - to.height) / 2;
+      fruit.animate([{ transform: 'translate(' + zpx(x) + ',' + zpx(y) + ') scale(1.45)' },
+        { transform: 'translate(' + zpx(x * .5) + ',' + zpx(y * .5 - 45) + ') scale(1.15)' },
+        { transform: 'none' }], { duration: 480, easing: 'ease-in-out' });
+      nvGesture(nv.firstChild, 'hop');
+    };
+    const toggle = (id, nv) => {
+      if (!valid()) { toast(t().dining.changed); return; }
+      if (picked.has(id)) picked.delete(id);
+      else {
+        if (alternative(id)) for (const k of picked) if (alternative(k)) picked.delete(k);
+        picked.add(id);
+      }
+      paint(nv, id);
+      kitchenRemember({ ...hand, market: true, picked });
+    };
+    for (const id of missing) {
+      const food = marketFood(id), name = marketFoodName(id);
+      const note = marketOptional(recipe, id) ? L.optional : alternative(id) && missing.filter(alternative).length > 1 ?
+        L.choose : '';
+      const btn = el('button', { type: 'button', class: 'marketPick', 'data-food': id, onclick: () => {
+        if (z.inside?.active) slots.get(id).object.node.click();
+        else toggle(id);
+      } }, el('span', { class: 'cookSample', 'aria-hidden': 'true' }, tableArt(food)),
+        el('span', {}, name, note && el('small', {}, note)), el('i', { 'aria-hidden': 'true' }, '✓'));
+      slots.set(id, { btn, name });
+      list.append(btn);
+    }
+    const mount = (add, nv) => {
+      const positions = ISLE.ROOMS.mercado.baskets;
+      const offset = Math.max(0, Math.floor((positions.length - missing.length) / 2));
+      missing.forEach((id, i) => {
+        const x = positions[i + offset] || .385, y = i < positions.length ? .592 : .432;
+        const item = slots.get(id);
+        const o = add('food-' + id, item.name, [x - .043, y - .146, x + .043, y + .064], [x, .94],
+          () => toggle(id, nv), n => {
+            n.classList.add('marketGood'); n.dataset.food = id;
+            n.append(el('span', { class: 'cookSample', 'aria-hidden': 'true' }, tableArt(marketFood(id))));
+          });
+        item.object = o;
+      });
+    };
+    paint();
+    return { panel, mount, paint, showRecipe, cancel: () => depart(false) };
+  };
+
+
+  const simpleTrip = (z, ids, safe, primary) => {
+    const foods = simpleFoods(ids);
+    if (!foods.length) return null;
+    const owner = state.baby, lang = state.lang, date = todayIso(), sameFamily = nvScope();
+    const dish = { simple: true, recipe: null, foods, date,
+      current: () => sameFamily() && state.lang === lang && worldS?.owner === owner &&
+        date === todayIso() && day === date && tab === 'today',
+      allowed: () => simpleFoods(foods).length === foods.length };
+    const go = el('button', { type: 'button', class: 'simpleStart ' + (primary ? 'primary' : 'ghost'), onclick: () => {
+      if (!safe() || sheetOut || !sheet.open) return;
+      carryTo(z, { to: 'casa', dish }, harvestBasket(foods));
+    } }, isleImg('cesto', { loading: 'eager' }), t().simpleTaste.go);
+    if (foods.length === ids.length) return go;
+    // Mostrar a seleção efetiva antes de partir quando há exclusões ou extras.
+    return el('div', { class: 'simpleSubset' },
+      el('p', {}, t().simpleTaste.only, ' · ', foods.map(id => fname(F.byId.get(id))).join(', ')), go);
+  };
+
+  // No cesto da primeira refeição há escolhas, não memórias. Não criar datas,
+  // reações nem entradas provisórias no diário para poder usar a mesa.
+  const basketBook = z => {
+    const hand = z.produce, L = t().pantry, ingredients = hand.basket;
+    const valid = () => z === zone && !z.leaving && !z.book?.page && hand.current();
+    if (!valid()) { toast(t().dining.changed); return; }
+    z.inside?.stop();
+    const recipes = recipeMatches(ingredients);
+    const root = el('section', { class: 'basketBook tasteBook' }, sheetHead('', t().tastes.title.cozinha));
+    const safe = () => valid() && root.isConnected && !sheetOut;
+    const names = ids => ids.map(k => fname(F.byId.get(k))).join(' · ');
+    const preview = el('div', { class: 'basketPreview basketChoice', role: 'status' });
+    const returnToGarden = el('button', { type: 'button', class: 'ghost basketReturn', onclick: () => {
+      if (!safe()) return;
+      carryTo(z, { ...hand, to: hand.origin || 'horta' }, harvestBasket(ingredients));
+    } }, icon('compass', 19), hand.origin === 'pomar' ? t().garden.returnFruit : L.back);
+    const picks = el('div', { class: 'basketOptions', role: 'group', 'aria-label': t().cook.swap });
+    const { fits } = recipeFits();
+    const uses = (r, selected) => ingredients.filter(id => r.foods.includes(id) && fits(id) &&
+      (!selected || !variants(r).includes(id) || id === selected));
+    const alternatives = el('details', { class: 'basketMore' },
+      el('summary', {}, t().cook.swap, ' · ', recipes.length), picks);
+    let choice = recipes.includes(hand.recipe) ? hand.recipe : recipes[0];
+    const start = el('button', { type: 'button', class: 'primary cookStart', onclick: () => {
+      if (!safe() || !recipeMatches(ingredients).includes(choice)) return;
+      const enter = () => {
+        if (valid() && !sheet.open) z.inside.cook(null, choice);
+      };
+      closeSheet();
+      if (sheetOut) sheetOut.finished.then(enter, () => {}); else enter();
+    } }, t().cook.start);
+    const select = r => {
+      choice = r;
+      if (hand.recipe !== r) hand.choice = null;
+      const used = uses(r, hand.choice), extra = marketMissing(r, ingredients, hand.choice);
+      if (hand.choice === 'soycream') used.push(hand.choice);
+      hand.recipe = r;
+      const aside = ingredients.filter(k => !used.includes(k));
+      preview.dataset.recipe = r.id;
+      picks.replaceChildren(...recipes.filter(other => other !== r).map(other =>
+        el('button', { type: 'button', class: 'basketChoice', 'data-recipe': other.id, onclick: () => {
+          if (!safe()) return;
+          select(other); alternatives.open = false;
+          kitchenRemember({ ...hand, market: false });
+          $('sheetBody').scrollTop = 0; start.focus({ preventScroll: true });
+        } }, recipeArt(other, 'thumb'), el('span', {}, el('b', {}, rx(other).t), el('small', {}, names(uses(other)))))));
+      preview.replaceChildren(
+        el('div', { class: 'basketTitle' }, recipeArt(r, 'basketPhoto'), el('h3', {}, rx(r).t)),
+        el('ul', { class: 'basketUsed', 'aria-label': L.used }, used.map(id =>
+          el('li', { 'data-food': id }, el('span', { class: 'cookSample', 'aria-hidden': 'true' }, tableArt(marketFood(id))), marketFoodName(id)))));
+      if (extra.length) {
+        preview.append(el('p', {}, el('b', {}, t().market.missing), ' · ', marketNames(r, extra)));
+        const trip = marketTrip(z, r, ingredients, safe);
+        if (trip) preview.append(trip);
+      }
+      if (aside.length) preview.append(el('p', { class: 'basketAside' }, el('b', {}, L.aside), ' · ', names(aside)));
+    };
+    root.append(el('p', { class: 'basketHint' }, L.hint));
+    const simple = simpleTrip(z, ingredients, safe, !choice);
+    if (choice) {
+      select(choice);
+      root.append(preview, start);
+      if (recipes.length > 1) root.append(alternatives);
+    } else {
+      root.append(el('div', { class: 'basketEmpty' }, harvestBasket(ingredients),
+        el('b', {}, names(ingredients)), el('p', {}, simple ? t().simpleTaste.hint : L.none)));
+    }
+    if (simple) root.append(simple);
+    root.append(returnToGarden);
+    openSheet(root);
+    sheet.addEventListener('close', () => { if (!sheet.open) root.remove(); }, { once: true });
+  };
+
+  const tasteBook = z => {
+    if (z.spot === 'cozinha' && z.produce) return basketBook(z);
+    const list = tasteTrail(), spot = tastePlace(z), owner = state.baby, L = t().tastes;
+    if (!list.length || z !== zone || z.leaving || owner !== worldS?.owner || z.book?.page) return;
+    z.inside?.stop();
+    const root = el('section', { class: 'tasteBook', 'data-place': spot });
+    const main = el('div', { class: 'tasteDetail', tabindex: '-1' });
+    const picks = el('div', { class: 'tastePicks', role: 'group', 'aria-label': L.choose });
+    const date = e => fmtDate(e.date, { day: 'numeric', month: 'long', year: 'numeric' });
+    const safe = () => owner === state.baby && z === zone && !z.leaving && root.isConnected;
+    const select = (x, focus) => {
+      if (focus && !safe()) return;
+      const e = x.first, name = fname(x.food);
+      main.dataset.food = x.id; main.dataset.date = e.date; main.dataset.count = x.count;
+      main.setAttribute('aria-label', name);
+      for (const b of picks.children) b.setAttribute('aria-pressed', String(b.dataset.food === x.id));
+      const data = el('div', { class: 'tasteHero' }, tasteArt(x, 'tastePortrait'),
+        el('div', {}, el('h3', {}, name), el('p', {}, L.first + ' · ' + date(e)),
+          el('p', {}, t().triedTimes(x.count)), x.count > 1 && el('p', {}, L.last + ' · ' + date(x.last))));
+      const details = [], suggestion = spot === 'cozinha' && tasteRecipe(x);
+      if (spot === 'horta') {
+        details.push(el('div', { class: 'tastePlot' }, isleImg(ISLE.ART[x.group], { loading: 'eager' }),
+          el('div', {}, el('b', {}, (orchardIds.has(x.id) ? t().garden.fromOrchard + ' · ' : '') + t().isleGroups[x.group]), el('p', {}, t().isleTried(list.filter(y => y.group === x.group).length)))));
+      } else if (spot === 'cozinha') {
+        const r = suggestion;
+        details.push(r ? el('button', { type: 'button', class: 'tasteRecipe', onclick: () => {
+          if (safe() && tasteRecipe(x) === r) openRecipe(r);
+        } }, recipeArt(r, 'thumb'), el('span', {}, el('small', {}, L.idea), el('b', {}, rx(r).t)), el('span', {}, '›'))
+          : el('p', { class: 'muted tasteNone' }, L.none));
+        if (r) details.push(el('button', { type: 'button', class: 'primary cookStart', onclick: () => {
+          if (!safe() || sheetOut || tasteRecipe(x) !== r) return;
+          const enter = () => {
+            if (safe() && !sheet.open) z.inside?.cook(x.id);
+          };
+          closeSheet();
+          if (sheetOut) sheetOut.finished.then(enter, () => {}); else enter();
+        } }, t().cook.start));
+        const trip = r && marketTrip(z, r, kitchenStock(z, r), safe);
+        if (trip) details.push(trip);
+      } else if (spot === 'casa') {
+        const line = [e.meal && t().meals[e.meal], likeLabel(e.like), e.reaction && t().suspectReaction].filter(Boolean).join(' · ');
+        details.push(el('div', { class: 'tasteMemory' },
+          el('div', {}, el('b', { class: 'hand' }, L.page), el('button', { type: 'button', class: 'ghost small',
+            onclick: () => {
+              if (!safe() || !state.log.includes(e)) return;
+              openLogForm(x.food, e.date, e.meal, e);
+              const area = $('sheetBody').querySelector('textarea');
+              area?.classList.add('tasteEdit');
+              sheet.addEventListener('close', () => {
+                if (area?.isConnected && !sheet.open) $('sheetBody').replaceChildren();
+              }, { once: true });
+            } }, icon('edit', 16), t().edit)),
+          line && el('p', {}, line), e.note && el('p', { class: 'tasteNote' }, e.note)));
+      } else {
+        const m = CFG.milestones.find(n => n > list.length);
+        details.push(el('div', { class: 'tasteRank', 'data-number': x.number }, isleImg('flores'),
+          el('div', {}, el('b', {}, L.flower(x.number)), el('p', {}, L.blossom),
+            el('p', {}, m ? t().arvoreSoon(m, m - list.length) : t().allDone))));
+      }
+      const pending = z.basket?.size || document.querySelector('.casaarea')?.value.trim() || [...(z.book?.drafts.values() || [])].some(v => v.trim());
+      const simple = spot === 'cozinha' && !pending && simpleTrip(z, [x.id], safe, !suggestion);
+      if (simple) details.push(simple);
+      main.replaceChildren(data, ...details, pending ? el('p', { class: 'muted' }, L.draft) :
+        el('button', { type: 'button', class: (suggestion || simple ? 'ghost' : 'primary') + ' tasteGo', onclick: () => { if (safe()) tasteTravel(z, x); } },
+          icon('compass', 20), tasteDestination(z, x) === 'pomar' ? t().garden.toOrchard : L.go[tasteDestination(z, x)], el('span', { 'aria-hidden': 'true' }, '›')));
+      if (focus) {
+        $('sheetBody').scrollTop = 0; main.focus({ preventScroll: true });
+      }
+    };
+    for (const x of list) picks.append(el('button', { type: 'button', class: 'tastePick', 'data-food': x.id,
+      onclick: () => select(x, true) }, tasteArt(x, 'tasteThumb'), el('span', {}, fname(x.food))));
+    select(tasteCurrent(list), false);
+    root.append(sheetHead('', L.title[spot]), main, el('h3', { class: 'tasteTotal' }, L.all, el('span', {}, list.length)), picks);
+    openSheet(root);
+    // Não deixar o texto da memória numa folha fechada.
+    sheet.addEventListener('close', () => { if (!sheet.open) root.remove(); }, { once: true });
+  };
+
+  // A mesa usa a colheita que chegou ou, sem ela, as provas do bebé. As peças, a taça
+  // e a página atual só existem enquanto a família brinca nesta sala.
+  const cookAtTable = (id, { root, field, stage, nv, art, floor, exit }, selected) => {
+    const owner = state.baby, room = zone, L = t().cook, kitchen = t().signs.cozinha[0];
+    const sameFamily = nvScope(), date = todayIso(), lang = state.lang;
+    const hand = room.produce;
+    const foods = hand ? hand.basket.map(k => ({ id: k, food: F.byId.get(k) })) : tasteTrail();
+    const options = list => hand ? (hand.current() ? recipeMatches(hand.basket) : []) : tasteRecipes(list.find(x => x.id === id));
+    const choices = options(foods);
+    if (!choices.length || (selected && !choices.includes(selected))) return;
+    let recipe = selected || choices[0], page = 0, items, pieces, variant;
+    const added = new Set();
+    const valid = (candidate = recipe) => {
+      if (!panel.isConnected) return false;
+      const now = hand ? foods : tasteTrail();
+      if (zone === room && !room.leaving && !sheet.open && sameFamily() && date === todayIso() && owner === worldS?.owner &&
+          foods.length === now.length && foods.every((x, i) => x.id === now[i].id) &&
+          options(now).includes(candidate)) return true;
+      exit(); return false;
+    };
+    const btn = (cls, onclick, ...kids) => el('button', { type: 'button', class: cls, onclick }, ...kids);
+    const carry = () => {
+      if (page !== rx(recipe).passos.length + 2 || !valid()) return;
+      // Na colheita, a taça define os opcionais. A prova livre do álbum mantém
+      // as opções do livro para a família confirmar à mesa, sem pré-seleção.
+      if (variants(recipe).length && !recipeOptions(recipe).includes(variant)) return;
+      const dish = { recipe, date, choice: variant, foods: dishFoods(recipe, hand ? [...added] : recipe.foods, variant),
+        current: () => sameFamily() && lang === state.lang &&
+        date === todayIso() && worldS?.owner === owner && day === date && tab === 'today',
+        allowed: () => options(tasteTrail()).includes(recipe) && (!variant || recipeOptions(recipe).includes(variant)) };
+      if (!dish.current()) return;
+      const plate = recipeArt(recipe, 'carriedDish');
+      carryTo(room, { to: 'casa', dish }, plate, exit);
+    };
+    const back = btn('cookExit', exit, el('span', { 'aria-hidden': 'true' }, '‹'), kitchen);
+    const basket = btn('cookBasket', () => move(items.find(x => !added.has(x.id))),
+      isleImg('cesto', { loading: 'eager' }), isleImg('cesto', { class: 'gardenRim', loading: 'eager' }));
+    const spoon = el('span', { class: 'cookSpoon' });
+    const blend = el('span', { class: 'cookMix', 'aria-hidden': 'true' });
+    const bowl = btn('cookBowl', () => {
+      if (page === 0) move(items.find(x => added.has(x.id)));
+      else if (valid()) {
+        // Também há uma mudança visível com a redução de movimento.
+        blend.classList.toggle('turned');
+        stirButton.textContent = '✓ ' + L.mix;
+        stir();
+      }
+    }, spoon, blend);
+    const scene = el('div', { class: 'cookScene' }, basket, bowl);
+    const stirButton = btn('cookStir', () => bowl.click(), L.mix);
+    stirButton.setAttribute('aria-live', 'polite');
+    const heading = el('h2', { tabindex: '-1' });
+    const change = el('select', { 'aria-label': L.swap, onchange: () => {
+      if (page !== 0 || !valid(choices[change.selectedIndex])) return;
+      recipe = choices[change.selectedIndex];
+      if (hand) { hand.recipe = recipe; hand.choice = null; }
+      setup(); show(true);
+    } }, choices.map(r => el('option', {}, rx(r).t)));
+    change.selectedIndex = choices.indexOf(recipe);
+    const swap = el('label', { class: 'cookSwap' }, L.swap, ' ▾', change);
+    const top = el('div', { class: 'cookHead' }, heading, swap);
+    const count = el('b', { class: 'cookCount', role: 'status' });
+    const cards = el('div', { class: 'cookCards' });
+    const content = el('div', { class: 'cookContent', tabindex: '-1' });
+    const prev = btn('cookPrev', () => turn(-1), t().back);
+    const next = btn('cookNext', () => turn(1));
+    const panel = el('section', { class: 'cookPanel tablePanel', 'aria-label': L.start },
+      el('div', { class: 'cookScroll' }, top, content), el('div', { class: 'cookNav' }, prev, next));
+
+    // Retomar a câmara da sala no fim, sem alterar a posição do passeio.
+    const layout = () => {
+      const vw = field.clientWidth, vh = field.clientHeight, ratio = floor.size[0] / floor.size[1];
+      const w = Math.max(vw, vh * ratio, Math.min(vh * ratio * 1.57, vw * 3.65)), h = w / ratio;
+      const x = Math.max(vw - w, Math.min(0, vw / 2 - .361 * w));
+      const y = Math.max(vh - h, Math.min(0, vh / 2 - .668 * h));
+      Object.assign(stage.style, { width: zpx(w), height: zpx(h), transform: 'translate3d(' + zpx(x) + ',' + zpx(y) + ',0)' });
+      nv.style.width = zpx(h * .226);
+      nv.style.transform = 'translate3d(' + zpx(w * .41) + ',' + zpx(h * .914) + ',0) translate(-50%,-100%)';
+    };
+    const stir = () => {
+      if (CALM || !spoon.animate) return;
+      spoon.getAnimations?.().forEach(a => a.cancel());
+      blend.getAnimations?.().forEach(a => a.cancel());
+      nvGesture(art, 'wiggle');
+      blend.animate([{ transform: 'translateX(-6%)' }, { transform: 'translateX(6%)' }, { transform: 'translateX(-6%)' }],
+        { duration: 680, iterations: 2, easing: 'ease-in-out' });
+      spoon.animate([{ rotate: '-22deg' }, { rotate: '27deg' }, { rotate: '-22deg' }],
+        { duration: 680, iterations: 2, easing: 'ease-in-out' });
+    };
+    const arrange = () => {
+      for (const [vessel, inside] of [[basket, false], [bowl, true]]) {
+        const group = pieces.filter(p => added.has(p.dataset.food) === inside);
+        group.forEach((p, i) => {
+          const n = group.length, spread = Math.min(1, (n - 1) * .52);
+          const dx = n < 2 ? 0 : (i / (n - 1) - .5) * spread;
+          p.style.left = pc(.5 + dx * .65);
+          p.style.bottom = pc((inside ? .27 : .29) + (i % 2) * .065);
+          p.style.width = pc((inside ? .54 : .76) / Math.sqrt(Math.max(1, n * .63)));
+          if (p.parentNode !== vessel) vessel.append(p);
+        });
+      }
+      for (const b of cards.children) b.setAttribute('aria-pressed', String(added.has(b.dataset.food)));
+      const ready = added.size === items.length, first = items.find(x => !added.has(x.id));
+      count.textContent = (ready ? L.inBowl : L.take) + ' · ' + added.size + '/' + items.length;
+      basket.disabled = page !== 0 || ready;
+      basket.setAttribute('aria-label', first ? L.take + ' · ' + marketFoodName(first.id) : t().tastes.title.cozinha);
+      bowl.disabled = page === 0 ? !added.size : page === 1;
+      bowl.setAttribute('aria-label', page === 0 ? L.undo : L.mix);
+      next.disabled = !ready || (variants(recipe).length > 0 && !variant);
+      art.dataset.mood = ready ? 'happy' : 'idle';
+      kitchenRemember({ basket: hand?.basket || foods.filter(x => recipe.foods.includes(x.id)).map(x => x.id),
+        recipe, bowl: added, page, choice: variant, origin: hand?.origin });
+    };
+    const move = item => {
+      if (!item || page !== 0 || !valid()) return;
+      const piece = pieces[items.indexOf(item)];
+      piece.getAnimations?.().forEach(a => a.cancel());
+      const from = piece.getBoundingClientRect();
+      if (added.has(item.id)) added.delete(item.id); else added.add(item.id);
+      arrange();
+      if (CALM || !piece.animate) return;
+      nvGesture(art, 'hop');
+      const to = piece.getBoundingClientRect(), dx = from.x - to.x + (from.width - to.width) / 2;
+      const dy = from.y - to.y + (from.height - to.height) / 2;
+      const arc = Array.from({ length: 15 }, (_, i) => {
+        const f = 1 - i / 14;
+        return { zIndex: 5, transform: 'translate(' + zpx(dx * f) + ',' + zpx(dy * f - 4 * f * (1 - f) * Math.abs(dx) * .62) +
+          ') scale(' + (1 + f * (from.width / to.width - 1)) + ')' };
+      });
+      piece.animate(arc, { duration: 560, easing: 'ease-in-out' });
+    };
+    const setup = (picked = hand?.recipe === recipe ? hand.choice : null) => {
+      for (const p of pieces || []) p.remove();
+      added.clear();
+      panel.dataset.recipe = recipe.id;
+      heading.textContent = rx(recipe).t;
+      const { fits } = recipeFits();
+      variant = recipeChoice(recipe, foods.map(x => x.id), picked);
+      items = foods.filter(x => recipe.foods.includes(x.id) && fits(x.id) &&
+        (!variants(recipe).includes(x.id) || variant === x.id)).sort((a, b) => Number(b.id === id) - Number(a.id === id));
+      if (variant === 'soycream') items.push({ id: variant, food: marketFood(variant) });
+      // Pequenos pedaços com as cores dos sabores retirados do cesto.
+      blend.replaceChildren(...Array.from({ length: 10 }, (_, i) => {
+        const color = TINT[items[i % items.length]?.id] || '#ecd2a2';
+        return el('i', { style: 'background:' + color + ';left:' + (i * 19 % 84) + '%;bottom:' + (i % 3 * 16) + '%;rotate:' + (i * 41) + 'deg' });
+      }));
+      pieces = items.map(x => el('span', { class: 'cookPiece', 'data-food': x.id, 'aria-hidden': 'true' }, tableArt(x.food)));
+      cards.replaceChildren(...items.map(x => {
+        const card = btn('cookFood', () => move(x),
+          el('span', { class: 'cookSample', 'aria-hidden': 'true' }, tableArt(x.food)),
+          el('span', {}, marketFoodName(x.id)), el('i', { 'aria-hidden': 'true' }, '✓'));
+        card.dataset.food = x.id;
+        return card;
+      }));
+    };
+    // Os ingredientes sem ficha não criam provas no diário. As alternativas
+    // são mutuamente exclusivas, mesmo que haja duas frutas no cesto.
+    const choiceButtons = () => {
+      const options = recipeOptions(recipe);
+      if (options.length < 2) return null;
+      return el('div', { class: 'chips cookVariants', role: 'group', 'aria-label': t().market.choose },
+        options.map(k => el('button', { type: 'button', class: 'chip', 'data-choice': k,
+          'aria-pressed': String(k === variant), onclick: () => {
+            if (page !== 0 || !valid() || k === variant || !recipeOptions(recipe).includes(k)) return;
+            const keep = [...added];
+            if (hand) hand.choice = k;
+            setup(k);
+            for (const key of keep) if (items.some(x => x.id === key)) added.add(key);
+            show(true);
+            panel.querySelector('[data-choice="' + k + '"]')?.focus({ preventScroll: true });
+          } }, marketFoodName(k))));
+    };
+    const show = (swapping = false) => {
+      const r = recipeText(recipe, hand ? [...added] : null, variant), n = r.passos.length, done = page > n + 1;
+      const title = text => el('h3', {}, text);
+      swap.hidden = page !== 0 || choices.length < 2;
+      prev.hidden = page === 0;
+      next.textContent = done ? kitchen : page === 0 ? t().ingredients :
+        page === 1 ? L.begin : page === n + 1 ? L.finish : t().next;
+      panel.querySelector('.cookScroll').scrollTop = 0;
+      panel.querySelector('.marketTrip')?.remove();
+      scene.querySelector('.cookDish')?.remove();
+      scene.classList.toggle('served', done);
+      blend.hidden = page < 2 || done;
+      for (const piece of pieces) piece.hidden = page >= 2;
+      arrange();
+      if (page === 0) {
+        const ids = hand ? hand.basket : foods.map(x => x.id).filter(k => recipe.foods.includes(k));
+        const selected = hand?.choice || variant;
+        const extras = marketMissing(recipe, ids, selected);
+        const aside = hand && foods.filter(x => !items.includes(x)).map(x => fname(x.food));
+        content.replaceChildren(...[choiceButtons()].filter(Boolean), count, cards, el('p', { class: 'cookHint' },
+          extras.length ? L.extra + ' · ' + marketNames(recipe, extras) : L.hint));
+        const trip = extras.length && marketTrip(room, recipe, ids, () => page === 0 && valid(), added, selected);
+        if (trip) next.before(trip);
+        if (aside?.length) content.append(el('p', { class: 'cookHint' }, t().pantry.aside + ' · ' + aside.join(', ')));
+      } else if (page === 1) {
+        content.replaceChildren(title(t().ingredients), el('ul', { class: 'cookList' }, r.ing.map(s => el('li', {}, s))));
+      } else if (!done) {
+        blend.classList.remove('turned'); stirButton.textContent = L.mix;
+        content.replaceChildren(title(t().stepOf(page - 1, n)),
+          el('div', { class: 'cookProgress', 'aria-hidden': 'true' },
+            r.passos.map((_, i) => el('i', { class: i < page - 1 ? 'filled' : '' }))),
+          el('p', { class: 'cookStep', 'data-step': page - 1 }, r.passos[page - 2]),
+          stirButton);
+        stir();
+      } else {
+        bowl.disabled = true;
+        scene.append(recipeArt(recipe, 'cookDish'));
+        content.replaceChildren(el('div', { class: 'cookDone' }, recipeArt(recipe, 'cookResult'),
+          el('div', {}, title(L.ready), el('p', {}, L.note)), btn('cookCarry', carry, t().dining.travel)));
+        nvGesture(art, 'hop');
+      }
+      if (!swapping) (page === 0 ? heading : content).focus({ preventScroll: true });
+    };
+    const turn = delta => {
+      if (!valid()) return;
+      if (delta > 0 && next.disabled) return;
+      if (delta > 0 && page > rx(recipe).passos.length + 1) { kitchenForget(); return exit(); }
+      page += delta; show();
+    };
+    root.classList.add('isCooking');
+    stage.append(scene); root.append(back, panel);
+    foldPanel(panel, layout);
+    setup();
+    if (hand?.bowl) {
+      for (const k of hand.bowl) if (items.some(x => x.id === k)) added.add(k);
+      page = hand.page || 0;
+      if (page) for (const item of items) added.add(item.id);
+      delete hand.bowl; delete hand.page;
+    }
+    show();
+    return { layout, valid, remove: () => {
+      scene.remove(); panel.remove(); back.remove();
+      art.dataset.mood = 'idle'; root.classList.remove('isCooking');
+    } };
+  };
+
+  // Um boneco de pano da Casinha, independente do perfil e das suas fotografias.
+  // O rosto só acompanha a escolha explícita da família.
+  const diningBaby = () => {
+    const doll = el('div', { class: 'serveBaby', 'aria-hidden': 'true' });
+    doll.innerHTML = `<svg viewBox="0 0 220 222">
+      <defs>
+        <radialGradient id="pnCheek" cx=".4" cy=".35" r=".66">
+          <stop stop-color="#ffe4bd"/><stop offset=".68" stop-color="#f2bc91"/><stop offset=".94" stop-color="#ce895f"/><stop offset="1" stop-color="#af714d"/>
+        </radialGradient>
+        <radialGradient id="pnBlush"><stop stop-color="#e67365" stop-opacity=".85"/><stop offset="1" stop-color="#e67365" stop-opacity="0"/></radialGradient>
+        <linearGradient id="pnYarn" x2="0.35" y2="1">
+          <stop stop-color="#b77949"/><stop offset=".5" stop-color="#815132"/><stop offset="1" stop-color="#603823"/>
+        </linearGradient>
+        <radialGradient id="pnWool" cx=".48" cy=".23" r=".77"><stop stop-color="#e5b969"/><stop offset=".8" stop-color="#bb7a39"/><stop offset="1" stop-color="#8f5829"/></radialGradient>
+        <pattern id="pnLoops" width="7" height="9" patternUnits="userSpaceOnUse"><path d="M0 0Q0 5 3.5 8Q7 5 7 0" fill="none" stroke="#fff1d3" stroke-width="1.6" opacity=".34"/></pattern>
+        <filter id="pnFibre" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency=".67" numOctaves="3" stitchTiles="stitch" result="wool"/>
+          <feColorMatrix in="wool" type="saturate" values="0"/>
+          <feComposite in2="SourceGraphic" operator="in"/>
+          <feComponentTransfer><feFuncA type="linear" slope=".44"/></feComponentTransfer>
+          <feBlend in2="SourceGraphic" mode="overlay"/>
+        </filter>
+      </defs>
+      <g filter="url(#pnFibre)">
+        <path d="M40 204Q15 99 110 102Q205 98 180 204Z" fill="#a16b40" stroke="#c58f59" stroke-width="7"/>
+        <path d="M29 211Q32 162 106 155Q180 152 193 211Z" fill="url(#pnWool)"/>
+        <path d="M29 211Q32 162 106 155Q180 152 193 211Z" fill="url(#pnLoops)"/>
+        <path d="M70 168L69 186Q73 225 118 218Q159 217 154 170" fill="#c6d9d4" stroke="#f8efd9" stroke-width="5"/>
+        <path d="M76 183Q79 214 115 211Q149 210 148 179" fill="none" stroke="#6c8f89" stroke-width="2" stroke-dasharray="3 4"/>
+        <path d="M95 202a6 6 0 0 1 4-11a10 10 0 0 1 19-1a7 7 0 1 1 3 12Z" fill="#fff8e6"/>
+        <g class="serveFace">
+          <g fill="url(#pnCheek)"><ellipse cx="32" cy="124" rx="18" ry="22"/><ellipse cx="188" cy="124" rx="18" ry="22"/>
+            <path d="M29 108C29 51 65 26 110 26C155 26 191 51 191 108Q203 182 110 183Q17 182 29 108Z"/></g>
+          <path d="M28 105Q17 73 43 57Q42 35 68 35Q72 16 101 23Q130 12 142 30Q169 27 177 53Q199 60 191 104Q179 74 168 65Q148 74 130 60Q102 80 82 61Q60 76 51 67Q39 76 28 105Z" fill="url(#pnYarn)"/>
+          <path d="M84 55C98 95 137 69 124 47C115 32 91 45 97 55M78 42Q66 29 85 23M114 31Q91 5 127 11Q145 16 135 26" stroke="url(#pnYarn)" stroke-width="13" stroke-linecap="round" fill="none"/>
+          <path d="M64 54Q46 42 39 74M104 72Q133 69 120 47M110 19Q110 9 128 12M148 42Q164 41 165 56" stroke="#daa475" stroke-width="3" stroke-linecap="round" fill="none" opacity=".5"/>
+          <ellipse cx="59" cy="140" rx="26" ry="18" fill="url(#pnBlush)"/><ellipse cx="161" cy="140" rx="26" ry="18" fill="url(#pnBlush)"/>
+          <path d="M62 100q8-7 16-3M142 97q9-4 16 3" fill="none" stroke="#965a3b" stroke-width="3.5" stroke-linecap="round"/>
+          <g class="serveEyes" fill="#372318">
+            <ellipse cx="73" cy="121" rx="9" ry="11"/><ellipse cx="147" cy="121" rx="9" ry="11"/>
+            <g fill="#fff7e6"><circle cx="70" cy="117" r="3.1"/><circle cx="144" cy="117" r="3.1"/></g>
+          </g>
+          <g stroke="#643626" fill="none" stroke-linecap="round" stroke-width="4">
+            <path class="serveHappy" d="M62 124q11-16 22 0M136 124q11-16 22 0"/>
+            <path class="serveSmile" d="M100 149q10 9 20 0"/>
+            <path class="serveHappy" d="M94 145Q111 151 126 145C125 168 98 168 94 145Z" fill="#884339"/>
+            <path class="serveHmm" d="M102 152q8-3 16-2"/>
+            <path class="serveNo" d="M100 155q9-10 20-2"/>
+          </g>
+          <path d="M105 134q5 5 10 0" fill="none" stroke="#c78662" stroke-width="3" stroke-linecap="round"/>
+        </g>
+        <g fill="url(#pnCheek)"><ellipse cx="44" cy="206" rx="20" ry="14"/><ellipse cx="176" cy="206" rx="20" ry="14"/></g>
+      </g>
+    </svg>`;
+    return doll;
+  };
+
+  // Na Casinha, servir é uma brincadeira. Só a confirmação final escreve no
+  // diário do bebé que recebeu o prato. O rascunho vive apenas nesta mesa.
+  const serveAtTable = (dish, { root, field, stage, nv, art, floor, exit }) => {
+    const { recipe, date } = dish, room = zone, L = t().dining, home = t().signs.casa[0];
+    const draft = new Map(), name = id => fname(F.byId.get(id));
+    const dishName = dish.simple ? t().simpleTaste.title : rx(recipe).t;
+    const variant = dish.choice && marketFoodName(dish.choice);
+    const dishArt = cls => {
+      if (!dish.simple) return recipeArt(recipe, cls);
+      const art = cls === 'serveThumb' ? harvestBasket([...draft.keys()]) :
+        dish.foods.slice(-3).map(id => el('span', { class: 'harvestFruit', 'data-food': id }, tableArt(F.byId.get(id))));
+      return el('span', { class: cls + ' simpleTray', 'aria-hidden': 'true' }, art);
+    };
+    const label = id => {
+      const allergen = F.byId.get(id).allergen;
+      return allergen ? name(id) + ' · ' + t().allergenName[allergen] : name(id);
+    };
+    let meal = mealNow(), step = 0, undo, busy = false;
+    const valid = () => {
+      if (!panel.isConnected) return false;
+      if (zone === room && !room.leaving && dish.current()) return true;
+      exit(); toast(L.changed); return false;
+    };
+    const btn = (cls, act, ...kids) => el('button', { type: 'button', class: cls, onclick: e => {
+      if (e.currentTarget.isConnected && !busy && valid()) act();
+    } }, ...kids);
+    const back = btn('cookExit serveExit', exit, el('span', { 'aria-hidden': 'true' }, '‹'), home);
+    const baby = diningBaby();
+    const plate = btn('serveDish', () => turn(1), dishArt('servePortion'));
+    plate.setAttribute('aria-label', L.serve);
+    const table = el('div', { class: 'serveTable' }, baby, plate);
+    const scroll = el('div', { class: 'cookScroll serveScroll', tabIndex: -1 });
+    const nav = el('div', { class: 'cookNav' });
+    const panel = el('section', { class: 'servePanel tablePanel', 'data-recipe': recipe?.id, 'data-simple': dish.simple, 'aria-label': L.title }, scroll, nav);
+    const layout = () => {
+      const vw = field.clientWidth, vh = field.clientHeight, ratio = floor.size[0] / floor.size[1];
+      const w = Math.max(vw, vh * ratio, Math.min(vh * ratio * 1.57, vw * 3.08)), h = w / ratio;
+      const x = Math.max(vw - w, Math.min(0, vw / 2 - .292 * w));
+      const y = Math.max(vh - h, Math.min(0, vh / 2 - .63 * h));
+      Object.assign(stage.style, { width: zpx(w), height: zpx(h), transform: 'translate3d(' + zpx(x) + ',' + zpx(y) + ',0)' });
+      nv.style.width = zpx(h * .22);
+      nv.style.transform = 'translate3d(' + zpx(w * .378) + ',' + zpx(h * .87) + ',0) translate(-50%,-100%)';
+    };
+    const mood = row => {
+      baby.dataset.mood = row?.reaction ? 'calm' : row?.like == null ? 'idle' : String(row.like);
+      art.dataset.mood = row?.reaction ? 'care' : row?.like === 1 ? 'happy' : 'idle';
+    };
+    const turn = delta => {
+      if (step === 1 && delta > 0 && !draft.size) return;
+      const from = step === 0 && delta > 0 ? plate.getBoundingClientRect() : null;
+      step += delta;
+      draw();
+      if (from && !CALM && plate.animate) {
+        const to = plate.getBoundingClientRect(), dx = from.x - to.x, dy = from.y - to.y;
+        plate.animate([{ transform: 'translate(' + zpx(dx) + ',' + zpx(dy) + ')' },
+          { transform: 'translate(' + zpx(dx * .47) + ',' + zpx(-to.height * .76) + ') rotate(-6deg)' },
+          { transform: 'translate(0,0)' }], { duration: 720, easing: 'ease-in-out' });
+        nvGesture(art, 'hop');
+      }
+    };
+    const existing = (id, slot = meal) => state.log.some(e => e.date === date && e.meal === slot && e.food === id);
+    const changeMeal = e => {
+      const select = e.currentTarget;
+      const conflicts = [...draft.keys()].filter(id => existing(id, select.value));
+      if (conflicts.length && !confirm(L.conflict + ' ' + conflicts.map(name).join(', '))) {
+        select.value = meal; return;
+      }
+      conflicts.forEach(id => draft.delete(id));
+      meal = select.value;
+    };
+    const choose = next => {
+      const controls = el('div', { class: 'serveChoices', role: 'group', 'aria-label': L.tried });
+      for (const id of dish.foods) {
+        const already = existing(id), selectable = btn('serveFood', () => {
+          if (draft.has(id)) draft.delete(id);
+          else draft.set(id, { like: null, reaction: false, note: '' });
+          selectable.setAttribute('aria-pressed', String(draft.has(id)));
+          next.disabled = !draft.size;
+        }, el('span', { class: 'cookSample', 'aria-hidden': 'true' }, tableArt(F.byId.get(id))),
+        el('span', {}, name(id), already && el('small', {}, L.already)), el('i', { 'aria-hidden': 'true' }, '✓'));
+        selectable.dataset.food = id;
+        selectable.disabled = already;
+        selectable.setAttribute('aria-pressed', String(draft.has(id)));
+        controls.append(selectable);
+      }
+      next.disabled = !draft.size;
+      return controls;
+    };
+    const response = id => {
+      const row = draft.get(id);
+      const likes = el('div', { class: 'serveLikes', role: 'group', 'aria-label': t().howWasIt });
+      const paint = () => {
+        for (const b of likes.children) b.setAttribute('aria-pressed', String(row.like === Number(b.dataset.like)));
+        mood(row);
+      };
+      for (const v of [1, 0, -1]) {
+        const b = btn('serveLike', () => { row.like = row.like === v ? null : v; paint(); }, likeLabel(v));
+        b.dataset.like = v; likes.append(b);
+      }
+      paint();
+      const warning = el('p', { class: 'serveWarning', role: 'alert', hidden: !row.reaction }, t().algEmergency);
+      const concern = el('input', { class: 'serveConcern', type: 'checkbox', checked: row.reaction, onchange: () => {
+        row.reaction = concern.checked; warning.hidden = !row.reaction; mood(row);
+        if (row.reaction) warning.scrollIntoView({ block: 'nearest' });
+      } });
+      return el('div', { class: 'serveResponse', 'data-food': id },
+        el('div', { class: 'servePrompt' }, el('span', { class: 'cookSample', 'aria-hidden': 'true' }, tableArt(F.byId.get(id))),
+          el('b', {}, label(id))), likes,
+        el('label', { class: 'serveFlag' }, concern, t().suspectReaction), warning,
+        el('label', { class: 'serveComment' }, t().note, el('textarea', { class: 'serveNote', rows: 2,
+          maxLength: 300, value: row.note, oninput: e => { row.note = e.currentTarget.value; } })));
+    };
+    // O registo e a anulação usam uma só gravação cada. Se falhar, voltamos
+    // a pôr em memória a lista anterior, sem confirmar nem duplicar entradas.
+    const write = log => {
+      const previous = state.log;
+      state.log = log;
+      if (save({ verify: true })) {
+        // A resposta da Nuvem acontece já à mesa. Não repetir o salto ao redesenhar a ilha.
+        worldLog = log.length; worldKinds = triedCount();
+        return true;
+      }
+      state.log = previous;
+      // A repetição genérica gravaria a lista reposta. Aqui, repetir tem de
+      // reconfirmar a refeição (ou a anulação) com todas as validações.
+      if (localProblem === 'saveFail') {
+        const warning = $('local-warning');
+        warning.querySelector('button')?.remove();
+        scroll.prepend(warning); scroll.scrollTop = 0;
+      }
+      return false;
+    };
+    const commit = () => {
+      if (undo || step !== draft.size + 2 || !draft.size) return;
+      if (!dish.allowed()) { toast(L.changed); return; }
+      const entries = mealEntries(date, meal, [...draft.keys()], recipe?.id);
+      if (entries.length !== draft.size) {
+        for (const id of draft.keys()) if (existing(id)) draft.delete(id);
+        step = 1; draw(); return;
+      }
+      for (const entry of entries) {
+        const row = draft.get(entry.food);
+        Object.assign(entry, { like: row.like, reaction: row.reaction, checked: row.reaction, note: row.note.trim() });
+      }
+      if (!checkMealData(entries)) return;
+      const previous = state.log;
+      busy = true;
+      if (write(previous.concat(entries))) {
+        const known = new Set(previous.map(e => e.food));
+        const buds = tasteTrail().filter(x => !known.has(x.id) && entries.includes(x.first)).reverse();
+        undo = { previous, saved: JSON.stringify(state.log), buds };
+        room.saved = true;
+        draw(); room.inside.refresh();
+        if (!entries.some(e => e.reaction)) nvGesture(art, buds.length ? 'wiggle' : 'hop');
+      }
+      busy = false;
+    };
+    const reverse = () => {
+      if (!undo || JSON.stringify(state.log) !== undo.saved) { toast(L.changed); return; }
+      busy = true;
+      if (write(undo.previous)) {
+        undo = null;
+        draw(); room.inside.refresh();
+      }
+      busy = false;
+    };
+    const draw = () => {
+      const current = [...draft.keys()][step - 2], reviewing = step > 1 && !current;
+      const title = undo ? L.saved : reviewing ? L.review : current ? t().howWasIt : step ? L.tried : dishName;
+      const who = [state.baby.name, t().today, step && t().meals[meal]].filter(Boolean).join(' · ');
+      const announcement = [who, title, current && name(current)];
+      const head = el('div', { class: 'serveHead' }, el('small', {}, who), el('h2', {}, title));
+      const detail = dish.simple && !step
+        ? (dish.foods.length > 6 ? t().harvest.total(dish.foods.length) : dish.foods.map(name).join(' · '))
+        : variant;
+      if (detail && !current) {
+        head.append(el('p', { class: 'serveDetail' }, detail));
+        announcement.push(detail);
+      }
+      plate.disabled = step > 0;
+      table.classList.toggle('atTable', step > 0);
+      art.querySelector('.tableBloom')?.remove();
+      scroll.replaceChildren(head);
+      nav.replaceChildren();
+      mood(null);
+      if (step === 0) {
+        const select = el('select', { class: 'serveMeal', onchange: changeMeal },
+          MEALS.map(key => el('option', { value: key, selected: key === meal }, t().meals[key])));
+        scroll.append(el('label', { class: 'serveWhen' }, t().mealLabel, select), el('p', { class: 'serveHint' }, dish.simple ? t().simpleTaste.atTable : L.hint));
+        nav.append(btn('serveStart', () => turn(1), L.serve));
+      } else if (undo) {
+        const caution = [...draft.values()].some(e => e.reaction);
+        if (caution) art.dataset.mood = 'care';
+        scroll.append(el('div', { class: 'serveSaved', role: 'status' },
+          dishArt('serveThumb'), el('div', {}, el('b', {}, dishName),
+            el('p', {}, [...draft.keys()].map(name).join(', ')))));
+        if (undo.buds.length) {
+          const buds = undo.buds;
+          const visit = () => {
+            if (!undo || JSON.stringify(state.log) !== undo.saved) { toast(L.changed); return; }
+            const bloom = { current: dish.current, care: caution, ids: new Map(buds.map(x => [x.id, x.first.id])) };
+            const hand = { to: 'arvore', food: buds[buds.length - 1].id, latest: tasteTrail()[0].first.id, bloom };
+            carryTo(room, hand, bloomSprig(buds, 'carriedBloom'), exit);
+          };
+          const crown = el('span', { class: 'bloomCrown', 'aria-hidden': 'true' },
+            el('span', { class: 'bloomBranch' }, buds.map(bloomFlower)));
+          const words = bloomWords(buds, caution);
+          announcement.push(...words.map(n => n.textContent));
+          const invite = btn('serveBloom bloomGo' + (caution ? ' care' : ''), visit, crown,
+            el('span', { class: 'bloomLine' }, words,
+              el('b', {}, t().bloom.go, el('span', { 'aria-hidden': 'true' }, ' ›'))));
+          scroll.append(invite);
+          art.dataset.mood = caution ? 'care' : 'happy';
+          art.querySelector('.nvgest').append(bloomSprig(buds, 'tableBloom'));
+        }
+        nav.append(btn('serveUndo', reverse, L.undo), btn('serveFinish', exit, L.stay));
+      } else {
+        nav.append(btn('servePrev', () => turn(-1), t().back));
+        if (reviewing) {
+          scroll.append(el('div', { class: 'serveReview' }, el('b', {}, dishName),
+            [...draft].map(([id, row]) => el('div', { class: 'serveLine' },
+              el('span', {}, el('strong', {}, name(id)), row.like !== null && ' · ' + likeLabel(row.like)),
+              row.reaction && el('strong', { class: 'serveAlert' }, t().reactionFlag), row.note.trim() && el('p', {}, row.note.trim())))));
+          nav.append(btn('serveSave', commit, L.save));
+        } else {
+          const next = btn('serveNext', () => turn(1), step === draft.size + 1 && current ? L.review : t().next);
+          scroll.append(current ? response(current) : choose(next));
+          nav.append(next);
+        }
+      }
+      scroll.scrollTop = 0;
+      scroll.setAttribute('aria-label', announcement.filter(Boolean).join(' · '));
+      scroll.focus({ preventScroll: true });
+    };
+    root.classList.add('isDining');
+    stage.append(table); root.append(back, panel);
+    foldPanel(panel, layout);
+    draw();
+    return { layout, valid, discard: () => !!undo || !draft.size || !dish.current() || confirm(L.discard),
+      remove: () => {
+        draft.clear(); undo = null;
+        art.querySelector('.tableBloom')?.remove();
+        table.remove(); panel.remove(); back.remove();
+        if (localProblem === 'saveFail') localNotice();
+        art.dataset.mood = 'idle'; root.classList.remove('isDining');
+      } };
+  };
+
+  // Os objetos ficam presos ao desenho. O alvo de toque e o lugar dos pés são independentes.
+  // As ações usam as páginas reais da sala e os mesmos passos de confirmação do diário.
+  const insideObjects = (z, api) => {
+    const L = t().inside, items = [], { note, classic, effect } = api;
+    const add = (id, label, box, feet, use, paint) => {
+      const o = { id, label, box, feet, use, paint };
+      items.push(o); return o;
+    };
+    const read = (page, o) => roomRead(page, o.node);
+    if (z.spot === 'cozinha') {
+      const recipes = (o, segment = 'list') => {
+        if (!TABS.some(x => x[0] === 'recipes')) return note(t().recipesEmpty);
+        if (segment !== 'list' && weekLocked() && !hasMyWeek()) return openWeekSample(segment);
+        rseg = segment; read('recipes', o);
+      };
+      add('fogao', L.stove, [.083, .48, .195, .668], [.205, .917], () => {
+    const free = hasRecipes() && suggestedRecipes();
+        if (!free?.length) return note(t().recipesEmpty);
+        openRecipe(free[Math.floor(parse(todayIso()).getTime() / 864e5) % free.length]);
+      });
+      add('receitas', t().tabRecipes, [.265, .581, .43, .71], [.355, .914], o => recipes(o));
+      add('cadeira', t().cozinhaLead, [.441, .545, .514, .727], [.515, .89], () => classic('.roomcard'));
+      add('frascos', L.jars, [.494, .268, .655, .415], [.589, .83], o => {
+        recipes(o);
+        z.book?.page?.body.querySelector('input.search')?.focus({ preventScroll: true });
+      });
+      add('armario', t().segShop, [.675, .32, .825, .588], [.748, .851], o => recipes(o, 'shop'));
+    }
+    if (z.spot === 'casa') {
+      add('janela', L.sun, [.19, .248, .356, .55], [.311, .922], o => {
+        effect(o, worldS.night ? 'stars' : 'light'); note(worldS.night ? L.stars : L.light);
+      });
+      add('mesa', L.table, [.164, .588, .36, .708], [.366, .854], () => classic('.casaarea'));
+      add('estante', t().casaPages, [.642, .43, .82, .591], [.64, .825], o => {
+        jbook = 'baby'; jday = todayIso(); jq = null; read('journal', o);
+      });
+      add('berco', L.cradle, CASA.cradle, [.728, .905], o => { effect(o, 'cradle'); note(L.rocked); });
+    }
+    if (z.stalls) { z.stalls.mount(add, api.nv); return items; }
+    if (z.spot === 'mercado') {
+      const rm = ISLE.ROOMS.mercado, rows = [...document.querySelectorAll('.room[data-room=mercado] .mrow')];
+      const colours = ['#b84235', '#d99938', '#8ca34e', '#e48136', '#a0474b', '#a1ac53'];
+      rm.baskets.forEach((cx, i) => {
+        const row = rows[i], label = row ? row.textContent.replace(/›$/, '').trim() : L.put;
+        const id = 'cesto' + i;
+        add(id, label, [cx - .043, .493, cx + .043, .69], [cx, .94], o => {
+          if (row) return classic(row);
+          const filled = o.node.classList.toggle('filled');
+          o.node.setAttribute('aria-pressed', String(filled));
+          o.label = filled ? L.take : L.put;
+          o.node.setAttribute('aria-label', L.basket + ' ' + (i + 1) + ' · ' + o.label);
+          note(filled ? L.filled : L.empty);
+        }, n => {
+          if (row) {
+            const im = document.querySelectorAll('.room[data-room=mercado] .mgood img')[i];
+            if (im) n.append(el('img', { class: 'insideGoods', src: im.src, alt: '', draggable: false }));
+          } else {
+            n.setAttribute('aria-label', L.basket + ' ' + (i + 1) + ' · ' + label);
+            n.setAttribute('aria-pressed', 'false');
+            n.append(el('i', { class: 'insideFruit', style: '--fruit:' + colours[i], 'aria-hidden': 'true' }));
+          }
+        });
+      });
+    }
+    if (z.kind === 'horta') gardenObjects(add, classic, z.spot === 'pomar', api.openBasket);
+    if (z.spot === 'arvore') {
+      const rm = ISLE.ROOMS.arvore;
+      for (const m of CFG.milestones.filter(m => rm.hang[m])) {
+        const [x, y] = rm.hang[m], px = x < .5 ? .208 : .766;
+        add('marco' + m, t().arvoreAt(m), [x - .058, y, x + .058, y + .105],
+          [px + (x - .5) * .19, .939], () => {
+            const count = triedCount();
+            if (count >= m) openMarco(m); else note(t().arvoreSoon(m, m - count));
+          }, n => {
+            const count = triedCount(), next = CFG.milestones.find(k => k > count);
+            n.classList.add('arvball', count >= m ? 'got' : m === next ? 'next' : 'later');
+            n.dataset.m = m;
+            n.append(el('i', { class: 'arvcord' }), el('span', { class: 'arvorb' }, el('b', {}, String(m))));
+          });
+      }
+      add('baloico', L.swing, [.244, .704, .377, .814], [.302, .929], o => { effect(o, 'swing'); note(L.seated); });
+      add('progresso', t().arvoreProgress, [.41, .655, .579, .844], [.526, .944], o => read('progress', o));
+    }
+    if (z.spot === 'monte') {
+      add('pedra', t().stoneTitle, [.713, .49, .823, .62], [.658, .433], () => {
+        classic();
+        const open = document.querySelector('.stoneopen');
+        if (open && !open.hidden) open.click(); else document.querySelector('.stonearea')?.focus();
+      });
+      add('peixe', L.fish, [.469, .632, .66, .775], [.535, .441], o => { effect(o, 'fish'); note(L.splash); });
+      add('flores', nuvemOn() ? t().nvBreath : L.rest, [.18, .261, .364, .418], [.268, .447], () => {
+        if (!nuvemOn()) return note(L.quiet);
+        classic(); document.querySelector('.montebreath')?.click();
+      });
+      add('cimo', L.rest, [.689, .15, .83, .311], [.766, .241], o => { effect(o, 'rest'); note(L.quiet); });
+    }
+    return items;
+  };
+
+  // O passeio fica montado na própria zona. As fichas e o caderno continuam a pertencer à sala.
+  // Nenhuma posição interior entra no estado persistente, nem atravessa uma mudança de bebé.
+  const insideRoom = z => {
+    const orchard = z.spot === 'pomar';
+    const terrain = z.kind === 'horta' && ISLE.GARDEN_WALK;
+    const floor = terrain ? { size: terrain.size, src: 'img/ilha/zonas/caminhos.webp',
+      start: [224 / terrain.size[0], 243 / terrain.size[1]] } : ISLE.FLOORS[z.spot];
+    const onFloor = p => terrain ? terrain.point(p) : ISLE.floorPoint(floor, p);
+    if (!floor) return;
+    const bar = document.querySelector('.zui .zonebar, .zonebar.zui');
+    if (!bar) return;
+    const title = bar.querySelector('h2'), initial = title.textContent;
+    const parent = bar.parentNode, anchor = document.createComment('barra da sala');
+    parent.insertBefore(anchor, bar);
+    const L = t().inside;
+    const start = el('button', { type: 'button', class: 'insideStart', disabled: true, onclick: () => begin() }, icon('compass', 19), t().walkStart);
+    bar.append(start);
+    let active = false, disposed = false, pos = floor.start.slice(), view, size, selected, route, frame, last, distance = 0;
+    let pointer, vector, noteTimer, effectTimer, effectArt, anim, objects, tableSession;
+    const keys = new Set(), abort = new AbortController();
+    const listen = (on, type, fn) => on.addEventListener(type, fn, { signal: abort.signal });
+    const usable = () => active && !tableSession && zone === z && !z.leaving && !z.moving && !document.hidden && !sheet.open && !z.book?.page;
+    const art = nuvemArt('felt'); art.dataset.mood = z.spot === 'monte' ? 'calm' : 'idle';
+    const nv = el('div', { class: 'insideNv', 'aria-hidden': 'true' }, art);
+    const img = el('img', { class: 'insideBackdrop', src: terrain ? null : floor.src, alt: '', decoding: 'async', draggable: false });
+    const stage = el('div', { class: 'insideStage' }, img);
+    const field = el('div', { class: 'insideFloor' }, stage);
+    img.onerror = () => { if (active && !disposed) classic(); start.hidden = true; };
+    const knob = el('i', { 'aria-hidden': 'true' });
+    const pad = el('div', { class: 'insidePad walkPad', tabIndex: 0, role: 'group', 'aria-label': t().walkKeys },
+      ...['‹', '›', '⌃', '⌄'].map(c => el('span', { 'aria-hidden': 'true' }, c)), knob);
+    const action = el('button', { class: 'insideAction walkDoor', 'aria-live': 'polite', onclick: () => route ? stop() : go(selected, true) });
+    const next = el('button', { class: 'insideNext', title: L.next, 'aria-label': L.next, onclick: () => {
+      const current = route?.object || selected;
+      go(objects[(objects.indexOf(current) + 1) % objects.length], false);
+    } }, icon('compass', 24), el('span', { 'aria-hidden': 'true' }, '›'));
+    const controls = el('div', { class: 'insideControls walkBar' }, pad, action, next);
+    const status = el('div', { class: 'insideNote', role: 'status', hidden: true });
+    const done = z.stalls ? el('button', { type: 'button', class: 'insideDone marketRecipe', onclick: z.stalls.showRecipe }, t().market.list) :
+      el('button', { class: 'insideDone', onclick: () => classic() }, L.shortcuts);
+    const root = el('section', { class: 'inside zui', 'data-place': z.spot, 'aria-label': bar.querySelector('h2').textContent }, field, controls, status);
+    // O nome da zona abre as placas. Escolher uma leva a Nuvem ao alimento,
+    // sem selecionar uma refeição ou perder o que já está no cesto.
+    const directory = () => {
+      if (!usable()) return;
+      stop();
+      const names = t().garden, owner = state.baby;
+      const here = el('div', { class: 'gardenIndex' }, sheetHead('', names.find));
+      const seek = id => {
+        if (owner !== state.baby || !here.isConnected || z !== zone || z.leaving) return;
+        const walk = () => {
+          if (!usable() || owner !== state.baby) return;
+          const o = objects.find(o => o.node.matches('.insideCrop') && o.node.dataset.food === id);
+          if (!o) return cross(id);
+          pad.focus({ preventScroll: true }); go(o, false);
+        };
+        closeSheet();
+        if (sheet.open) sheet.addEventListener('close', walk, { once: true }); else walk();
+      };
+      const harvest = objects.find(o => o.id === 'sabores');
+      if (harvest) here.append(el('button', { type: 'button', class: 'ghost gardenHarvest',
+        onclick: () => { if (owner === state.baby && here.isConnected && zone === z) tasteBook(z); } }, harvest.label));
+      const section = (name, rows) => {
+        const choices = rows.flat().filter(Boolean).map(id => F.byId.get(id))
+          .sort((a, b) => fname(a).localeCompare(fname(b), state.lang));
+        here.append(el('h3', {}, name), el('div', { class: 'gardenChoices' }, choices.map(food =>
+          el('button', { type: 'button', class: 'gardenFind', 'data-food': food.id, onclick: () => seek(food.id) }, fname(food)))));
+      };
+      const fruits = () => {
+        here.append(el('h2', {}, names.title));
+        section(names.trees, orchardBeds.slice(0, 2));
+        section(names.berries, orchardBeds.slice(2, 4));
+        section(names.tropical, orchardBeds.slice(4));
+      };
+      if (orchard) fruits();
+      section(names.beds, beds);
+      if (!orchard) fruits();
+
+      openSheet(here);
+      sheet.addEventListener('close', () => { if (!sheet.open) here.remove(); }, { once: true });
+    };
+    const listButton = terrain && el('button', { type: 'button', class: 'gardenList', 'aria-haspopup': 'dialog', onclick: directory });
+    // A travessia só transporta o cesto de brincar. O rascunho do diário fica na sala.
+    const cross = seek => {
+      if (!usable() || (load && !basketReady())) return;
+      if (z.basket.size) { toast(t().tastes.draft); return; }
+      stop();
+      const hand = { to: orchard ? 'horta' : 'pomar', crossing: true, seek };
+      if (load) Object.assign(hand, { food: load.ids.at(-1), basket: load.ids.slice(), recipe: load.recipe, current: load.current });
+      carryTo(z, hand, load && harvestBasket(load.ids));
+    };
+    const jump = terrain && el('button', { type: 'button', class: 'gardenJump', onclick: () => cross() });
+    const nameArea = () => {
+      const names = t().garden, key = orchard ? 'pomar' : 'horta';
+      if (root.dataset.garden === key) return;
+      root.dataset.garden = key;
+      const name = orchard ? names.orchard : names.beds;
+      listButton.textContent = name + ' ⌄';
+      listButton.setAttribute('aria-label', (orchard ? names.title : name) + ' · ' + names.find);
+      jump.textContent = orchard ? '↑ ' + names.beds : names.orchard + ' ↓';
+      jump.setAttribute('aria-label', orchard ? names.toBeds : names.toOrchard);
+      root.setAttribute('aria-label', orchard ? names.title : name);
+    };
+
+    const note = text => {
+      clearTimeout(noteTimer); status.textContent = text; status.hidden = false;
+      noteTimer = setTimeout(() => { status.hidden = true; }, 3400);
+    };
+    let endBloom;
+    const closeEffect = () => {
+      clearTimeout(effectTimer);
+      if (endBloom) { endBloom(); endBloom = null; layout(); }
+      if (anim) anim.cancel();
+      anim = null; effectArt?.remove(); effectArt = null;
+      art.dataset.mood = z.spot === 'monte' ? 'calm' : 'idle';
+    };
+    const placeWater = () => {
+      const rect = effectArt.parentNode.getBoundingClientRect(), area = field.getBoundingClientRect();
+      effectArt.classList.toggle('low', rect.top - area.top < rect.height * .6);
+      // Nos ecrãs deitados, pousar o regador mais baixo e afastar a legenda da planta.
+      status.dataset.side = rect.top - area.top < rect.height * .45 + 58
+        ? (rect.left + rect.width / 2 < area.left + area.width / 2 ? 'right' : 'left') : '';
+    };
+    // A água toca só no canteiro escolhido. A placa e a zona de toque ficam imóveis.
+    const waterPlot = o => {
+      const plot = o.node, plant = plot.querySelector('.gardenArt');
+      const grown = plot.dataset.grown === 'true';
+      const fruit = F.byId.get(plot.dataset.food).cat === 'fruit';
+      const fromLeft = pos[0] < center(o)[0];
+      effectArt = el('span', { class: 'harvestRain' + (fromLeft ? ' reverse' : ''), 'aria-hidden': 'true' },
+        isleImg('regador', { class: 'harvestCan', loading: 'eager' }),
+        el('i'), el('i'), el('i'), el('span', { class: 'waterSplash' }), el('span', { class: 'waterStars' }));
+      plot.append(effectArt); placeWater();
+      if (CALM) return;
+      // A primeira gota chega aos 610 ms. O rebento flete mais do que uma planta com frutos.
+      const lean = (fromLeft ? 1 : -1) * (!grown ? 10 : fruit ? 6 : 4);
+      const lift = !grown ? 8 : fruit ? 5 : 10;
+      anim = plant.animate([
+        [0, 0, 0], [.12, 1, 0], [.31, -.72, lift], [.5, .42, 0],
+        [.65, -.26, lift * .35], [.82, .13, 0], [1, 0, 0]
+      ].map(([offset, angle, rise]) => ({
+        offset, transform: 'translateY(-' + rise + '%) rotate(' + (lean * angle) + 'deg)', easing: 'ease-in-out'
+      })), { delay: 610, duration: 1180 });
+    };
+    // Os efeitos são locais. Parar, sair ou trocar de zona cancela também os efeitos pendentes.
+    const effect = (o, kind) => {
+      closeEffect();
+      art.dataset.mood = kind === 'rest' ? 'calm' : 'happy';
+      const [x0, y0, x1, y1] = o.box;
+      if (kind === 'water') {
+        waterPlot(o);
+      } else if (kind === 'fish' || kind === 'stars' || kind === 'light') {
+        const fish = kind === 'fish';
+        effectArt = fish ? el('img', { class: 'insideFish', src: 'img/ilha/peixe-salto.webp', alt: '' })
+          : el('span', { class: 'insideGlow ' + kind, 'aria-hidden': 'true' }, kind === 'stars' ? '✦  ✧  ✦' : '');
+        o.node.append(effectArt);
+        if (!CALM && fish) {
+          const arc = Array.from({ length: 15 }, (_, i) => {
+            const f = i / 14;
+            return { transform: 'translate(' + ((f - .5) * 145) + '%, ' + (-330 * f * (1 - f)) + '%) rotate(' + (f * 96 - 48) + 'deg)' };
+          });
+          anim = effectArt.animate(arc, { duration: 920, iterations: 2, direction: 'alternate' });
+        }
+      } else if (kind === 'cradle' && !CALM) {
+        effectArt = el('span', { class: 'insideCrib', 'aria-hidden': 'true' }, el('span', { class: 'casacrib',
+          style: 'left:' + pc(-x0 / (x1 - x0)) + ';top:' + pc(-y0 / (y1 - y0)) + ';width:' + pc(1 / (x1 - x0)) + ';height:' + pc(1 / (y1 - y0)) }));
+        o.node.append(effectArt);
+        anim = effectArt.animate([0, 3, -2.5, 1, 0].map(a => ({ transform: 'rotate(' + a + 'deg)' })), { duration: 1600, easing: 'ease-in-out' });
+      } else if (kind === 'swing' && !CALM) {
+        const dy = (ISLE.ROOMS.arvore.swing[1] - pos[1]) * size.h;
+        anim = art.animate([0, .95, 1, .95, 1, 0].map((p, i) => ({
+          transform: 'translateY(' + (dy * p) + 'px) rotate(' + ([0, -5, 4, -3, 2, 0][i]) + 'deg)'
+        })), { duration: 2100, easing: 'ease-in-out' });
+      }
+      effectTimer = setTimeout(closeEffect, 2200);
+    };
+    const center = o => [(o.box[0] + o.box[2]) / 2, (o.box[1] + o.box[3]) / 2];
+    const dist = (p, q) => Math.hypot((p[0] - q[0]) * size.w, (p[1] - q[1]) * size.h);
+    const pick = preferred => {
+      if (!objects) return;
+      const focus = preferred || objects.reduce((a, b) => dist(pos, a.feet) <= dist(pos, b.feet) ? a : b);
+      if (focus !== selected) {
+        selected?.node.classList.remove('near');
+        selected = focus;
+        selected.node.classList.add('near');
+      }
+      const text = route ? t().walkStop : selected.label;
+      if (action.textContent !== text) action.textContent = text;
+    };
+    const pan = (p, force = false) => {
+      const axis = (length, width, n, previous) => {
+        if (width <= length) return (length - width) / 2;
+        const at = n * width;
+        // Com redução de movimento o enquadramento muda de uma vez, ao chegar à margem.
+        if (CALM && !force && previous != null && at + previous > length * .18 && at + previous < length * .82) return previous;
+        return Math.max(length - width, Math.min(0, length / 2 - at));
+      };
+      // Dentro de cada metade ficam à vista três canteiros. A câmara
+      // atravessa o caminho central com a Nuvem, sem trocar de sala.
+      const framing = terrain ? Math.max(.25, Math.min(.75, .5 + (p[0] - .5) * 1.53)) : p[0];
+      let x = axis(view.w, size.w, terrain && force ? (p[0] <= .5 ? .25 : .75) : framing, size.x);
+      if (terrain && size.w > view.w) {
+        const margin = Math.min(view.w / 3, size.radius + 3);
+        x = Math.min(view.w - p[0] * size.w - margin, Math.max(x, margin - p[0] * size.w));
+        x = Math.min(0, Math.max(view.w - size.w, x));
+      }
+      if (floor.vertical) x = Math.min(x, view.w - pos[0] * size.w - size.radius);
+      let y = axis(view.h, size.h, p[1], size.y);
+      if (z.spot === 'monte') y = Math.max(y, size.head + size.radius * 1.8 - size.h * .16);
+      // Num ecrã deitado, mostrar a copa e as mãos da Nuvem durante a descoberta.
+      if (z.spot === 'arvore' && view.h - size.head < size.h * .86 && field.querySelector('.bloomWelcome')) {
+        const fit = Math.max(.25, (view.h - size.head) / (size.h * .86));
+        y = (view.h + size.head - size.h) / 2 - size.h * .043 * fit;
+        stage.style.transform = 'translate3d(' + zpx(x) + ',' + zpx(y) + ',0) scale(' + fit + ')';
+        size.y = null; return;
+      }
+      if (z.spot === 'arvore' && view.h < 370 && stage.querySelector('.tasteSpot')) {
+        // Em paisagem, manter o medalhão abaixo do título sem cortar os pés da Nuvem.
+        y = Math.min(view.h - size.h * pos[1] - 3, Math.max(y, size.head - .4 * size.h));
+      }
+      if (x !== size.x || y !== size.y) {
+        size.x = x; size.y = y;
+        stage.style.transform = 'translate3d(' + zpx(x) + ',' + zpx(y) + ',0)';
+      }
+    };
+    const draw = (walking = false, focus) => {
+      if (!active || !size || tableSession) return;
+      const scale = terrain || floor.vertical ? 1 : Math.max(.87, Math.min(1.05, 1 + (pos[1] - floor.start[1]) * .84));
+      const lift = walking && !CALM ? 5 * Math.abs(Math.sin(distance / 19)) : 0;
+      nv.style.transform = 'translate3d(' + zpx(pos[0] * size.w) + ',' + zpx(pos[1] * size.h - lift) + ',0) translate(-50%,' + (terrain ? '-50%' : '-100%') + ') scale(' + scale.toFixed(3) + ')';
+      if (terrain) nameArea();
+      // Num ecrã deitado, enquadrar também a placa que fica acima do caminho.
+      const look = terrain && focus && !walking && dist(pos, focus.feet) < 1;
+      const aim = look ? [pos[0], (center(focus)[1] + pos[1]) / 2] : pos;
+      pan(aim, !!look); pick(focus);
+    };
+    const layout = () => {
+      if (!active) return;
+      if (tableSession) return tableSession.layout();
+      const bottom = controls.offsetHeight + 6;
+      const strip = z.stalls?.panel || load?.bar;
+      if (strip) strip.style.bottom = zpx(bottom - 6);
+      root.style.setProperty('--floor-edge', zpx(bottom + (strip?.offsetHeight || 0)));
+      if (terrain) field.style.top = zpx(bar.getBoundingClientRect().bottom + 2);
+      view = { w: field.clientWidth, h: field.clientHeight };
+      const aspect = floor.size[0] / floor.size[1], tall = aspect < 1;
+      const w = terrain ? Math.min(1150, Math.max(680, Math.min(view.w * (view.w >= 500 ? 1.5 : 2), view.h * 2.2))) : tall ? Math.max(floor.vertical ? 354 : 268, Math.min(view.h * aspect, view.w * 1.03)) :
+        z.spot === 'monte' ? Math.min(view.w * 1.30, view.h * aspect) :
+        z.spot === 'quinta' ? Math.max(view.w, Math.min(view.h * aspect * .68, 1400)) :
+        Math.min(view.h * aspect, 1920);
+      field.classList.toggle('letterbox', w < view.w - 8 && z.spot !== 'monte');
+      field.style.setProperty('--interior-art', 'url("' + floor.src + '")');
+      size = { w, h: w / aspect, head: bar.getBoundingClientRect().bottom + 6 };
+      const h = size.h;
+      Object.assign(stage.style, { width: zpx(w), height: zpx(h) });
+      const width = terrain ? w * 66 / 880 : Math.min(152, Math.max(Math.min(58, w * .17), floor.height * h * 663 / 629));
+      size.radius = width * .54 + 4; nv.style.width = zpx(width);
+      if (z.spot === 'monte') {
+        const [l, t, r, b] = ISLE.ZONES.monte.frame;
+        Object.assign(img.style, { width: pc(1 / (r - l)), height: pc(1 / (b - t)), left: pc(-l / (r - l)), top: pc(-t / (b - t)) });
+      }
+      draw(false, selected);
+      if (terrain && effectArt) placeWater();
+    };
+    const rest = () => {
+      cancelAnimationFrame(frame); frame = 0; last = 0;
+      route = vector = null;
+      knob.style.transform = '';
+    };
+    const stop = () => {
+      if (terrain && effectArt) { closeEffect(); status.hidden = true; }
+      rest(); keys.clear();
+      if (pointer && pointer.node.hasPointerCapture?.(pointer.id)) pointer.node.releasePointerCapture(pointer.id);
+      pointer = null;
+      draw(false, selected);
+    };
+    const use = o => {
+      if (!usable()) return;
+      if (!CALM) o.node.animate([{ opacity: .6 }, { opacity: 1 }], { duration: 360 });
+      o.use(o);
+      if (active) pick(o);
+    };
+    const step = now => {
+      frame = 0;
+      if (!usable() || (!route && !vector)) return stop();
+      const elapsed = Math.max(0, Math.min(60, now - (last || now - 16))); last = now;
+      const before = pos;
+      if (route) {
+        const target = route.turns?.[0] || route.to;
+        const d = dist(pos, target), speed = Math.max(285, Math.min(620, size.w * .57));
+        const f = !d || CALM ? 1 : Math.min(1, elapsed * speed / (1000 * d));
+        pos = onFloor(pos.map((v, i) => v + (target[i] - v) * f));
+        if (f === 1 && route.turns?.length) route.turns.shift();
+        else if (f === 1) {
+          const { object, activate, to } = route;
+          rest(); pos = to;
+          if (terrain && !object) pan(pos, true);
+          draw(false, object);
+          if (object && activate) use(object);
+          return;
+        }
+      } else {
+        const amount = elapsed * Math.min(.38, Math.max(.172, size.w / 2100));
+        const delta = [vector[0] * amount / size.w, vector[1] * amount / size.h];
+        pos = terrain ? terrain.move(pos, delta) : onFloor([pos[0] + delta[0], pos[1] + delta[1]]);
+      }
+      distance += dist(before, pos);
+      draw(true, route?.object);
+      frame = requestAnimationFrame(step);
+    };
+    const run = () => { if (!frame) { last = 0; frame = requestAnimationFrame(step); } };
+    const go = (object, activate, point) => {
+      if (!usable()) return;
+      stop(); closeEffect(); status.hidden = true;
+      const to = onFloor(point || object.feet);
+      const turns = terrain && !CALM ? terrain.route(pos, to).slice(0, -1) : null;
+      route = { object, activate, to, turns };
+      pick(object);
+      if (CALM || dist(pos, to) < 3) step(performance.now());
+      else run();
+    };
+    const steer = (dx, dy) => {
+      const d = Math.hypot(dx, dy);
+      if (!d) { rest(); draw(false, selected); return; }
+      route = null; vector = [dx / d, dy / d];
+      knob.style.transform = 'translate(' + zpx(20 * vector[0]) + ',' + zpx(20 * vector[1]) + ')';
+      status.hidden = true; run();
+    };
+    const key = e => {
+      if (!active) return;
+      if (e.type === 'keyup') {
+        if (!keys.delete(e.key)) return;
+      } else {
+        if (!usable() || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input,textarea,select,[contenteditable=true]')) return;
+        if (e.key === 'Enter' && !e.target.closest?.('button,a')) {
+          if (!e.repeat) action.click();
+          e.preventDefault(); return;
+        }
+        if (!Object.hasOwn(directions, e.key)) return;
+        e.preventDefault();
+        if (e.repeat || keys.has(e.key)) return;
+        closeEffect(); keys.add(e.key);
+      }
+      let dx = 0, dy = 0;
+      for (const k of keys) { dx += directions[k][0]; dy += directions[k][1]; }
+      steer(dx, dy);
+    };
+    const turn = e => {
+      if (!pointer || e.pointerId !== pointer.id) return;
+      const x = e.clientX - pointer.x, y = e.clientY - pointer.y;
+      if (Math.hypot(x, y) <= 6) steer(0, 0); else steer(x, y);
+    };
+    const grip = e => {
+      if (pointer || e.button > 0 || !usable()) return;
+      e.stopPropagation(); stop(); closeEffect();
+      const node = e.currentTarget, r = node.getBoundingClientRect();
+      pointer = { id: e.pointerId, node, x: node === nv ? e.clientX : r.left + r.width / 2, y: node === nv ? e.clientY : r.top + r.height / 2 };
+      node.setPointerCapture(e.pointerId); turn(e);
+    };
+    for (const node of [pad, nv]) {
+      node.onpointerdown = grip;
+      node.onpointermove = turn;
+      node.onpointerup = node.onpointercancel = node.onlostpointercapture = e => {
+        if (pointer?.id === e.pointerId) stop();
+      };
+    }
+    // A câmara só muda depois do clique. Deslocá-la entre premir e largar perde o alvo.
+    field.onpointerdown = () => {
+      if (pointer) return;
+      keys.clear(); rest();
+    };
+    field.onclick = e => {
+      if (e.target.closest('button,.insideNv') || !usable() || pointer) return;
+      const r = stage.getBoundingClientRect();
+      go(null, false, [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+    };
+    const cover = () => {
+      if (!active) return;
+      z.ui.forEach(n => {
+        if (n === bar || n === root) return;
+        n.inert = true; n.classList.add('insideCovered');
+      });
+      $('isleWorld').inert = true;
+    };
+    // A escolha para brincar é temporária. Só z.basket contém alimentos para o registo da refeição.
+    let load;
+    const drop = (redraw = true) => {
+      if (!load) return;
+      resize?.unobserve(load.bar);
+      load.bar.remove(); load.art.remove(); load = null;
+      if (redraw) layout();
+    };
+    const syncHarvest = () => {
+      if (load) load.travel.disabled = !!z.basket.size;
+    };
+    const hasHarvest = id => !!load && (!id || load.ids.includes(id));
+    const basketReady = () => {
+      if (!usable() || !load) return false;
+      if (load.current()) return true;
+      drop(); pad.focus({ preventScroll: true }); toast(t().dining.changed);
+      return false;
+    };
+    const reviewBasket = () => {
+      if (!basketReady()) return;
+      stop();
+      const pack = load, H = t().harvest;
+      const list = el('div', { class: 'harvestList' }, sheetHead('', H.basket), el('p', { class: 'muted' }, H.hint),
+        pack.ids.map(id => {
+          const food = F.byId.get(id), name = fname(food);
+          const remove = () => {
+            if (!list.isConnected || !sheetShown() || zone !== z || z.leaving || load !== pack) return;
+            const take = () => {
+              if (load !== pack || !basketReady()) return;
+              restoreBasket(pack.ids.filter(key => key !== id));
+              (load?.review || pad).focus({ preventScroll: true });
+            };
+            closeSheet();
+            if (sheet.open) sheet.addEventListener('close', take, { once: true }); else take();
+          };
+          return el('div', { class: 'harvestLine' },
+            el('span', { class: 'cookSample', 'aria-hidden': 'true' }, tableArt(food)), el('b', {}, name),
+            el('button', { type: 'button', class: 'ghost small harvestRemove', 'aria-label': H.remove + ' · ' + name,
+              'data-food': id, onclick: remove }, H.remove));
+        }));
+      openSheet(list);
+      sheet.addEventListener('close', () => list.remove(), { once: true });
+    };
+    const restoreBasket = (ids, recipe = load?.recipe) => {
+      if (!terrain || !active || disposed || z.leaving || zone !== z || worldS?.owner !== state.baby) return;
+      // Também podem regressar peças do Mercadinho sem canteiro, como o azeite.
+      ids = [...new Set(ids)].filter(id => F.byId.has(id));
+      if (recipe && !recipeMatches(ids).includes(recipe)) recipe = null;
+      drop(!ids.length);
+      if (!ids.length) { kitchenForget(); return; }
+      kitchenRemember({ basket: ids, recipe, origin: orchard ? 'pomar' : 'horta', garden: true });
+      const H = t().harvest, id = ids[ids.length - 1], basket = harvestBasket(ids);
+      const sameFamily = nvScope(), lang = state.lang, date = todayIso();
+      const current = () => sameFamily() && state.lang === lang && worldS?.owner === state.baby &&
+        date === todayIso() && day === date && tab === 'today';
+      const review = el('button', { type: 'button', class: 'harvestReview', 'aria-label': H.basket + ' · ' + ids.length,
+        'aria-haspopup': 'dialog', onclick: reviewBasket }, isleImg('cesto', { loading: 'eager' }), el('b', {}, String(ids.length)));
+      const travel = el('button', { type: 'button', class: 'harvestTravel', onclick: () => {
+        if (z.basket.size || load?.art !== basket || !basketReady()) return;
+        const item = !recipe && ids.length === 1 && tasteTrail().find(x => x.id === id);
+        if (item) tasteTravel(z, item, true);
+        else carryTo(z, { to: 'cozinha', food: id, origin: orchard ? 'pomar' : 'horta', basket: ids.slice(), recipe, current }, harvestBasket(ids));
+      } }, el('small', {}, ids.length === 1 ? fname(F.byId.get(id)) : H.total(ids.length)), H.travel);
+      const cancel = el('button', { type: 'button', class: 'harvestCancel', onclick: () => {
+        if (load?.bar !== bar || !basketReady()) return;
+        kitchenForget(); drop(); pad.focus({ preventScroll: true });
+      } }, H.cancel);
+      const bar = el('div', { class: 'harvestBar' }, review, travel, cancel);
+      pullPanel(bar, null, bar, () => { if (usable() && load?.bar === bar) reviewBasket(); });
+      load = { ids, recipe, art: basket, bar, travel, review, current };
+      syncHarvest();
+      nv.append(basket); controls.before(bar); resize?.observe(bar); layout();
+    };
+    const harvest = (food, action) => {
+      if (!usable() || !terrain || z.basket.size) return;
+      const o = objects.find(o => o.node.matches('.insideCrop') && o.node.dataset.food === food.id);
+      if (!o) return;
+      stop(); closeEffect(); pad.focus({ preventScroll: true });
+      if (action === 'gardenWater') {
+        effect(o, 'water'); note(t().harvest.watered(fname(food)));
+        return;
+      }
+      if (load && !basketReady()) return;
+      status.hidden = true;
+      if (action === 'gardenDrop') {
+        if (load) restoreBasket(load.ids.filter(id => id !== food.id));
+        return;
+      }
+      const ids = action === 'gardenGather' && load ? load.ids : [];
+      restoreBasket([...ids, food.id], ids.length ? load.recipe : null);
+      if (!load) return;
+      load.travel.focus({ preventScroll: true });
+      if (!CALM) {
+        const fruit = load.art.querySelector('.harvestFruit:last-of-type');
+        const a = o.node.querySelector('.gardenArt').getBoundingClientRect(), b = fruit.getBoundingClientRect();
+        const dx = a.left - b.left + (a.width - b.width) / 2, dy = a.top - b.top + (a.height - b.height) / 2;
+        const arc = Array.from({ length: 17 }, (_, i) => {
+          const r = 1 - i / 16;
+          return { transform: 'translate(' + zpx(dx * r) + ',' + zpx(dy * r - 144 * r * (1 - r)) + ') scale(' + (1 + r * .8) + ')' };
+        });
+        fruit.animate(arc, { duration: 540, easing: 'ease-in-out' });
+      }
+    };
+    // Um intervalo no passeio não conta como tocar no objeto. A mesa, o cesto,
+    // a recolha de ingredientes e o Monte têm os seus próprios ritmos.
+    let finishLife;
+    const free = () => usable() && z.ready && !z.stalls && !z.basket.size && !load && !route && !pointer &&
+      !vector && !keys.size && !endBloom && !effectArt && status.hidden;
+    const moment = turn => {
+      const plant = selected?.node;
+      if (terrain && turn % 3 === 0 && plant?.matches('.insideCrop[data-food]')) return ['garden', plant];
+      const choices = terrain ? ['stretch', 'butterfly', 'scarf'] :
+        z.spot === 'arvore' ? ['butterfly', 'lean', 'bird'] :
+        z.spot === 'cozinha' ? ['sniff', 'scarf', 'lean'] :
+        z.spot === 'casa' ? ['settle', 'scarf', 'stretch'] : ['lean', 'wave', 'scarf'];
+      return [choices[turn % choices.length]];
+    };
+
+    const unmount = () => {
+      finishLife?.(); finishLife = null; art.endMotion?.();
+      tableSession?.remove(); tableSession = null;
+      stop(); closeEffect(); clearTimeout(noteTimer); drop();
+      active = false; title.textContent = initial;
+      if (z.stalls) parent.querySelector('.casadesk').append(z.stalls.panel);
+      status.hidden = true; done.remove(); start.hidden = false;
+      if (terrain) jump.remove();
+      if (anchor.parentNode) anchor.after(bar);
+      root.remove();
+      const i = z.ui.indexOf(root); if (i !== -1) z.ui.splice(i, 1);
+      z.ui.forEach(n => { if (n.classList.contains('insideCovered')) { n.classList.remove('insideCovered'); n.inert = false; } });
+      if ($('isleWorld')) $('isleWorld').inert = false;
+    };
+    const classic = target => {
+      if (!active || disposed) return;
+      unmount();
+      const item = typeof target === 'string' ? document.querySelector(target) : target;
+      const focus = item || start;
+      focus.focus({ preventScroll: true });
+      if (item) item.scrollIntoView({ block: 'center', behavior: 'instant' });
+    };
+    const mount = o => {
+      o.feet = onFloor(o.feet);
+      const [l, t0, r, b] = o.box;
+      o.node = el('button', { type: 'button', class: 'insideObject', 'data-object': o.id, 'aria-label': o.label,
+        style: 'left:' + pc(l) + ';top:' + pc(t0) + ';width:' + pc(r - l) + ';height:' + pc(b - t0),
+        onclick: () => go(o, true), onfocus: e => {
+          if (active && e.currentTarget.matches(':focus-visible') && !e.currentTarget.matches(':active') && !route && !z.book?.page) {
+            pan(center(o), true); pick(o);
+          }
+        } });
+      o.paint?.(o.node);
+      stage.append(o.node);
+    };
+    const place = tastePlace(z), garden = tastePlaces[place];
+    // O atalho conserva a mesma coleção quando não se está a passear.
+    const short = garden && el('button', { type: 'button', class: 'tasteShortcut', onclick: () => tasteBook(z) });
+    const refresh = highlight => {
+      if (!garden || disposed) return;
+      if (tableSession) tableSession.valid();
+      const produce = place === 'cozinha' && z.produce;
+      const list = tasteTrail(), chosen = produce || tasteCurrent(list);
+      if (chosen) {
+        tastePaint(short, place, list, produce);
+        if (!short.isConnected) start.before(short);
+      } else short.remove();
+      if (!objects) return;
+      let spot = objects.find(o => o.id === 'sabores');
+      if (chosen) {
+        if (!spot) {
+          spot = { id: 'sabores', label: t().tastes.title[place], box: garden.box, feet: garden.feet, use: () => tasteBook(z) };
+          objects.push(spot); mount(spot);
+        }
+        tastePaint(spot.node, place, list, produce);
+      } else if (spot) {
+        if (route?.object === spot) stop();
+        if (selected === spot) selected = null;
+        objects.splice(objects.indexOf(spot), 1); spot.node.remove();
+      }
+      if (z.spot === 'arvore') {
+        if (endBloom) closeEffect();
+        stage.querySelector('.tasteFlowers')?.remove();
+        if (chosen) stage.append(tasteFlowers(list));
+        const m = CFG.milestones.find(x => x > list.length);
+        for (const o of objects) if (o.node.dataset.m) {
+          const n = Number(o.node.dataset.m);
+          for (const k of ['got', 'next', 'later']) o.node.classList.toggle(k, k === (list.length >= n ? 'got' : n === m ? 'next' : 'later'));
+        }
+      }
+      if (terrain) {
+        stage.querySelector('.orchardWelcome')?.toggleAttribute('hidden', !!chosen);
+        drop();
+        const counts = new Map(list.map(x => [x.id, x.count]));
+        for (const { node } of objects) {
+          const id = node.dataset.food;
+          if (id && node.classList.contains('insideCrop')) cropPaint(node, F.byId.get(id), counts.get(id) || 0);
+        }
+      }
+      if (active && size) draw(false, highlight && spot ? spot : selected);
+    };
+    const make = () => {
+      if (terrain) {
+        if (orchard) stage.append(orchardEdge(), isleImg('arvore-pessego', { class: 'gardenDecor orchardWelcome' }));
+        const ornaments = orchard
+          ? [[5, 1, 'arvore-maca', 139], [5, 2, 'arvore-laranja', 146], [4, 3, 'flores'], [5, 3, 'passarinho'],
+            [0, 5, 'arvore-pera', 148], [1, 5, 'flores'], [2, 5, 'regador'], [3, 5, 'borboleta'], [4, 5, 'planta-banana', 128], [5, 5, 'arvore-pessego', 158],
+            [.25, .26, 'flores', 33], [2.28, .18, 'flores', 28], [4.67, .28, 'flores', 31],
+            [1.71, 1.24, 'flores', 30], [.75, 2.25, 'flores', 30], [3.32, 3.18, 'flores', 31], [5.27, 4.2, 'flores', 36],
+            [1.59, -.53, 'borboleta', 44], [.33, -.44, 'passarinho', 47]]
+          : [[5, 4, 'flores'], [3, 5, 'coelhinho'], [4, 5, 'borboleta'], [5, 5, 'regador']];
+        for (const [col, row, piece, span = 68] of ornaments) {
+          const [l, t, r, b] = plot(col, row, span, span).box;
+          const fly = orchard && (piece === 'passarinho' || piece === 'borboleta');
+          stage.append(isleImg(piece, { class: 'gardenDecor' + (fly ? ' orchardWing' : ''), style:
+            'left:' + pc(l) + ';top:' + pc(t) + ';width:' + pc(r - l) + ';height:' + pc(b - t) }));
+
+        }
+      }
+      objects = insideObjects(z, { note, classic, effect, nv, openBasket: () => load ? reviewBasket() : note(t().garden.empty) });
+      objects.forEach(mount);
+      z.stalls?.paint(nv);
+      refresh();
+      stage.append(nv);
+    };
+    const begin = () => {
+      if (disposed || active || z.leaving || z.book?.page || sheetShown()) return;
+      if (z.talk && (z.talk.busy() || z.talk.panel.classList.contains('up') || worldS.art.classList.contains('breath'))) {
+        toast(L.finish); return;
+      }
+      if (terrain && !img.hasAttribute('src')) {
+        img.src = floor.src;
+        const mirror = img.cloneNode();
+        mirror.classList.add('gardenMirror'); img.after(mirror);
+      }
+      else if (img.complete && !img.naturalWidth) return;
+      if (!objects) make();
+      wpopClose(); active = true;
+      if (terrain) {
+        title.replaceChildren(listButton);
+        bar.append(jump); nameArea();
+      }
+      start.hidden = true; bar.append(done); root.append(bar);
+      if (z.stalls) {
+        root.classList.add('isCollecting');
+        controls.before(z.stalls.panel);
+        resize?.observe(z.stalls.panel);
+      }
+      document.body.append(root); z.ui.push(root);
+      if (!bar.classList.contains('on') && z.ms && !z.ready) {
+        root.style.transitionDuration = Math.round(z.ms / 2) + 'ms';
+        root.style.transitionDelay = Math.round(z.ms / 2) + 'ms';
+      }
+      if (z.ready) { root.style.transitionDelay = '0ms'; root.classList.add('on'); }
+      cover(); layout();
+      pad.focus({ preventScroll: true });
+      if (z.spot !== 'monte') finishLife = nvLeisure(art, nv, free, moment, 6500);
+    };
+    // Atalho independente do objeto mais próximo. Arrastar nunca escolhe
+    // ingredientes, envia mensagens ou confirma o que ficou na mesa.
+    const bookObject = { cozinha: 'receitas', casa: 'estante', arvore: 'progresso', monte: 'pedra' }[z.spot];
+    pullPanel(controls, null, controls, () => {
+      if (!usable() || !z.ready) return;
+      if (terrain) return directory();
+      if (z.stalls) {
+        const lift = z.stalls.panel.querySelector('.liftPanel');
+        return lift ? lift.click() : z.stalls.showRecipe();
+      }
+      if (z.spot === 'mercado') {
+        classic('.roomcard');
+        parent.querySelector('.roomcard > .liftPanel')?.click();
+        return;
+      }
+      const item = objects.find(o => o.id === bookObject);
+      if (item) { stop(); item.use(item); }
+    });
+    const closeTable = () => {
+      if (z.stalls) { z.stalls.cancel(); return true; }
+      if (!tableSession) return false;
+      if (tableSession.discard && !tableSession.discard()) return true;
+      tableSession.remove(); tableSession = null;
+      layout(); pad.focus({ preventScroll: true });
+      return true;
+    };
+    const cook = (id, recipe) => {
+      if (disposed || z.spot !== 'cozinha' || z !== zone || z.leaving || worldS?.owner !== state.baby) return;
+      if (!active) begin();
+      if (!usable()) return;
+      stop(); closeEffect(); status.hidden = true;
+      tableSession = cookAtTable(id, { root, field, stage, nv, art, floor, exit: closeTable }, recipe);
+      layout();
+    };
+    listen(window, 'keydown', key); listen(window, 'keyup', key);
+    listen(window, 'blur', stop); listen(window, 'resize', layout);
+    listen(document, 'visibilitychange', () => { if (document.hidden) stop(); });
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(layout);
+    resize?.observe(controls); resize?.observe(bar);
+    z.inside = { cover, stop, refresh, harvest, syncHarvest, restoreBasket, hasHarvest, cook, closeTable, ready: () => {
+      start.disabled = false; layout();
+      if (active && z.dish && z.spot === 'casa') {
+        const dish = z.dish; z.dish = null;
+        if (!dish.current()) return;
+        stop(); closeEffect(); status.hidden = true;
+        pos = onFloor([.366, .854]);
+        tableSession = serveAtTable(dish, { root, field, stage, nv, art, floor, exit: closeTable });
+        layout();
+      } else if (z.resume) {
+        openRecipe(z.resume); z.resume = null;
+      } else if (active && z.produce?.current() && !z.stalls) {
+        const hand = z.produce;
+        const target = objects.find(o => terrain ? o.node.matches('.insideCrop') && o.node.dataset.food === hand.food : o.id === 'sabores');
+        if (target) { pos = target.feet.slice(); draw(false, target); }
+        if (terrain) { z.produce = null; restoreBasket(hand.basket, hand.recipe); }
+        else if (hand.bowl) cook(null, hand.recipe);
+        else if (hand.resumed) basketBook(z);
+      } else if (active && worldS.taste?.to === z.spot) {
+        worldS.taste.to = null;
+        const chosen = objects.find(o => o.id === 'sabores');
+        if (chosen) { pos = chosen.feet.slice(); draw(false, chosen); }
+        const { bloom } = worldS.taste;
+        delete worldS.taste.bloom;
+        if (chosen && bloom && z.spot === 'arvore') {
+          endBloom = welcomeBlooms(bloom, field, nv, art, layout);
+          if (endBloom) effectTimer = setTimeout(closeEffect, 5000 + bloom.ids.size * 320);
+        }
+      }
+      if (active && terrain && z.seek) {
+        const target = objects.find(o => o.node.matches('.insideCrop') && o.node.dataset.food === z.seek);
+        z.seek = null;
+        if (target) go(target, false);
+      }
+    }, get active() { return active; }, dispose: () => {
+      if (disposed) return;
+      disposed = true; abort.abort(); resize?.disconnect();
+      if (active) unmount();
+      anchor.remove(); start.remove();
+    } };
+    if (exploring() || orchard) begin(); else refresh();
+  };
+
   // ---- A horta ----
   const zoneMeals = after => el('div', { class: 'chips zmeals', role: 'group', 'aria-label': t().mealLabel }, MEALS.map(m =>
     el('button', { class: 'chip', type: 'button', 'data-m': m, 'aria-pressed': String(!!zone && zone.meal === m), onclick: () => {
@@ -3706,7 +11778,7 @@
     scroll.addEventListener('scroll', walk.go, { passive: true });
     return { nodes: [scroll, zoneBar(t().hortaTitle), tray], place: () => { hortaPlace(scroll, bed, img, tray); walk.go(true); },
       after: opts => {
-        // Pelo galinheiro ou pelo pomar: a horta abre lá em baixo, «No pomar e na quinta».
+        // O galinheiro mantém os atalhos dos outros alimentos.
         if (opts.farm) { const f = farm.offsetTop - (zone.bed ? zone.bed.head : 56) - 8; scroll.scrollTo({ top: f, behavior: CALM || opts.group ? 'auto' : 'smooth' }); }
         if (opts.group) hortaGroup(opts.group); else if (zone.hint !== t().hortaHint) { setMood(art, 'happy', 1600); nvGesture(art, 'wiggle'); } } };
   };
@@ -3802,24 +11874,166 @@
       el('button', { class: 'primary small', onclick: hortaSave }, t().hortaSave(ids.length, t().meals[zone.meal]))] : [el('span', { class: 'muted zbtxt' }, zone.hint || t().hortaHint)]));
   };
   // Os alimentos de um grupo (de foods.js), para escolher um ou vários, com a refeição e o guardar.
-  const hortaGroup = g => {
+  const hortaGroup = (g, single) => {
     if (!zone) return;
-    const foods = F.foods.filter(f => ISLE.group(f.id, f.cat) === g), on = worldS.order.includes(g), tried = foods.filter(f => countFor(f.id)).length;
+    const foods = single ? [single] : F.foods.filter(f => ISLE.group(f.id, f.cat) === g);
+    const on = worldS.order.includes(g), tried = foods.filter(f => countFor(f.id)).length;
     const saveBtn = el('button', { class: 'primary zsave', onclick: hortaSave });
-    const sync = () => { if (!zone) return; const n = zone.basket.size; saveBtn.disabled = !n; saveBtn.textContent = t().hortaSave(n, t().meals[zone.meal]); hortaBasket(); };
+    const z = zone, owner = state.baby, H = t().harvest;
+    const gardenAction = (action, label) => el('button', {
+      type: 'button', class: action, onclick: e => {
+        if (!e.currentTarget.isConnected || !sheetShown() || zone !== z || z.leaving ||
+            owner !== state.baby || worldS?.owner !== owner || z.basket.size) return;
+        const act = () => {
+          if (zone === z && owner === state.baby && worldS?.owner === owner) z.inside.harvest(single, action);
+        };
+        closeSheet();
+        if (sheet.open) sheet.addEventListener('close', act, { once: true }); else act();
+      }
+    }, isleImg(action === 'gardenWater' ? 'regador' : 'cesto', { loading: 'eager' }), label);
+    const more = single && z.inside?.hasHarvest(), held = more && z.inside.hasHarvest(single.id);
+    const play = single && z.inside?.active && el('div', { class: 'gardenActions' },
+      gardenAction('gardenWater', H.water),
+      held ? gardenAction('gardenDrop', H.take) :
+        tried && !more ? gardenAction('gardenPick', H.pick) : gardenAction('gardenGather', more ? H.add : H.put),
+      !!tried && !!more && !held && gardenAction('gardenPick', H.only(fname(single))));
+    const sync = () => {
+      if (zone !== z) return;
+      const n = z.basket.size;
+      if (play) for (const button of play.children) button.disabled = !!n;
+      z.inside?.syncHarvest();
+      saveBtn.disabled = !n; saveBtn.textContent = t().hortaSave(n, t().meals[z.meal]); hortaBasket();
+    };
     const list = el('div', { class: 'picklist', onclick: e => { if (e.target.closest && e.target.closest('.pickrow')) sync(); } }, foods.map(x => pickRow(x, zone.basket)));
     sync();
-    openSheet(sheetHead('', t().isleGroups[g]),
-      el('p', { class: 'muted' }, on ? t().isleTried(tried) : t().hortaSeedLong),
-      zoneMeals(sync), list,
+    openSheet(sheetHead('', single ? fname(single) : t().isleGroups[g]),
+      el('p', { class: 'muted' }, single ? (t().isleGroups[g] === fname(single) ? '' : t().isleGroups[g] + ' · ') +
+        (tried ? t().triedTimes(countFor(single.id)) : t().notTried)
+        : on ? t().isleTried(tried) : t().hortaSeedLong),
+      play, zoneMeals(sync), list,
       el('div', { class: 'pickbar zpickbar' }, el('button', { class: 'ghost', onclick: closeSheet }, t().hortaOther), saveBtn));
   };
   const hortaSave = () => {
     if (!zone || !zone.basket.size) return;
-    const meal = zone.meal, n = addFoods(todayIso(), meal, [...zone.basket]);
+    const before = triedCount(), meal = zone.meal, n = addFoods(todayIso(), meal, [[zone.basket]]);
+    if (n === null) return;
     zone.basket.clear(); zone.saved = true;
-    closeSheet(); toast(t().mealAdded(n, t().meals[meal]));
-    zoneLeave();
+    closeSheet();
+    toast(t().mealAdded(n, t().meals[meal]));
+    if (!zone.inside?.active) return zoneLeave();
+    // Ao passear, a colheita aparece sem voltar a montar a ilha.
+    const extra = triedCount() - before;
+    isleGrow(); hortaBasket(); zone.place();
+    for (const tile of document.querySelectorAll('.ztile.seed')) {
+      const g = tile.dataset.g;
+      if (worldS.order.includes(g)) {
+        tile.classList.remove('seed');
+        tile.setAttribute('aria-label', t().isleGroups[g]);
+      }
+    }
+    zone.inside.refresh(extra > 0); checkMarcos();
+    if (extra && !sheetShown() && !localProblem) toast(zone.spot === 'pomar' ? t().garden.born(extra) : t().tastes.born(extra));
+  };
+
+  // Na Cozinha, na Casinha e na Árvore, as páginas abrem por cima da própria sala.
+  // O Hoje e a câmara ficam montados. Os separadores continuam a abrir as vistas em página inteira.
+  const roomBook = (label, refresh) => {
+    const z = zone;
+    z.book = { label, refresh, baby: state.baby, lang: state.lang, drafts: new Map() };
+    return () => { roomClose(z, false); z.book.drafts.clear(); };
+  };
+  const roomReleaseMedia = root => {
+    root.querySelectorAll('audio.player, img.jphoto').forEach(node => {
+      if (node.tagName === 'AUDIO') node.pause();
+      if (node.src.startsWith('blob:')) URL.revokeObjectURL(node.src);
+    });
+  };
+  const roomClose = (z, focus) => {
+    const p = z.book.page;
+    if (!p) return;
+    p.stopPull();
+    sheet.removeEventListener('close', p.restore);
+    roomReleaseMedia(p.root);
+    p.root.remove();
+    document.body.classList.remove('inbook');
+    z.ui.forEach(node => { node.inert = false; });
+    if ($('isleWorld')) $('isleWorld').inert = false;
+    if (focus) {
+      document.title = p.title;
+      if (p.trigger.isConnected) p.trigger.focus({ preventScroll: true });
+    }
+    z.book.page = null;
+    z.inside?.cover();
+  };
+  const roomBack = () => {
+    const p = zone?.book?.page;
+    if (!p) return;
+    if (p.stack.length === 1) return roomClose(zone, true);
+    p.stack.pop();
+    roomDraw(p, true);
+  };
+  const roomDraw = (p, entering) => {
+    p.stopPull();
+    const route = p.stack[p.stack.length - 1], root = p.root;
+    const label = id => t()[EXTRA[id]?.[2] || (id === 'recipes' ? 'tabRecipes' : 'tabProgress')];
+    const title = label(route.id);
+    root.setAttribute('aria-label', title);
+    document.title = title + ' · ' + CFG.brand.name;
+    p.back.textContent = '‹ ' + (p.stack.length > 1 ? label(p.stack[p.stack.length - 2].id) : zone.book.label);
+    const view = EXTRA[route.id]?.[0] || (route.id === 'recipes' ? viewRecipes : viewProgress);
+    // O botão de regresso da página normal sai do mundo. Aqui há um único regresso à página ou sala anterior.
+    if (!entering) route.scroll = p.body.scrollTop;
+    const active = document.activeElement;
+    const controls = 'button,input,textarea,select,a[href]';
+    const index = [...p.body.querySelectorAll(controls)].indexOf(active);
+    roomReleaseMedia(p.body);
+    p.body.replaceChildren(...view().flat(Infinity).filter(Boolean));
+    p.body.querySelector(':scope > button.noprint:first-child, :scope > .report > button.noprint:first-child')?.remove();
+    if (route.id === 'progress') p.body.prepend(el('h1', {}, title));
+    p.body.scrollTop = route.scroll;
+    const target = !entering && index >= 0 ? p.body.querySelectorAll(controls)[index] : null;
+    if (!sheet.open && (entering || index >= 0)) (target && !target.disabled ? target : p.back).focus({ preventScroll: true });
+  };
+  const roomRead = (id, trigger) => {
+    const z = zone;
+    if (!z?.book || z.leaving || z.book.page) return;
+    z.inside?.stop();
+    wpopClose();
+    const back = el('button', { type: 'button', class: 'bookreturn noprint', onclick: roomBack });
+    const body = el('div', { class: 'roombody', tabindex: '0' });
+    const root = el('section', { class: 'roompages' }, back, body);
+    const page = z.book.page = { root, body, back, trigger, title: document.title, stack: [{ id, scroll: 0 }] };
+    page.stopPull = pullPanel(body, () => { if (zone?.book?.page === page) roomBack(); });
+    // Uma gravação pode ter recriado o botão que abriu o diálogo.
+    page.restore = () => { if (!sheet.open && document.activeElement === document.body) back.focus({ preventScroll: true }); };
+    sheet.addEventListener('close', page.restore);
+    z.ui.forEach(node => { node.inert = true; });
+    $('isleWorld').inert = true;
+    document.body.classList.add('inbook');
+    $('view').append(root);
+    roomDraw(page, true);
+  };
+  // Um registo, uma mudança de página ou um filtro não devem desmontar o interior.
+  // O redesenho normal continua a tratar a troca de bebé, de dia e de idioma.
+  const roomRedraw = () => {
+    const book = zone?.book;
+    if (!book || zone.leaving || book.baby !== state.baby || book.lang !== state.lang || day !== todayIso() || !state.onboarded) return false;
+    const page = book.page;
+    let entering = false;
+    if (tab !== 'today') {
+      const children = { progress: ['allergens', 'report', 'path'], journal: ['jbook'] };
+      if (!page || !children[page.stack[0].id]?.includes(tab)) return false;
+      page.stack[page.stack.length - 1].scroll = page.body.scrollTop;
+      page.stack.push({ id: tab, scroll: 0 });
+      tab = 'today';
+      entering = true;
+    }
+    zone.saved = true;
+    if (book.refresh) book.refresh();
+    zone.inside?.refresh();
+    if (page) roomDraw(page, entering);
+    checkMarcos();
+    return true;
   };
 
   // ---- A casinha ----
@@ -3849,18 +12063,18 @@
       oninput: () => { saveBtn.disabled = !area.value.trim(); writing(); } });
     const saveBtn = el('button', { class: 'primary small', disabled: true, onclick: () => {
       const text = area.value.trim(); if (!text || !zone) return;
-      journalAdd(book, today, question, text);
+      if (!journalAdd(book, today, question, text)) return;
       zone.saved = true; question = ''; if (qEl) qEl.remove();
       area.value = ''; saveBtn.disabled = true; drawMoments();
       scene.classList.remove('writing'); toast(t().jSaved);
       if (!CALM) nv.animate([{ transform: 'none' }, { transform: 'translateY(-10px)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.23,1,.32,1)' });
     } }, t().jSavePage);
-    const pages = () => { zoneDrop(); jbook = book; jday = today; tab = 'journal'; render(); window.scrollTo(0, 0); };
+    const pages = () => { jbook = book; jday = today; jq = null; roomRead('journal', shelf); };
     const room = el('img', { class: 'casaroomimg', src: 'img/ilha/zonas/casinha-grande.webp', alt: '', width: 2400, height: 1350, decoding: 'async', draggable: false });
     const nv = el('div', { class: 'casanv' }, el('span', { class: 'casabreathe' },
       el('img', { class: 'casanvimg', src: 'img/ilha/zonas/nuvem-escreve.webp', alt: '', width: 575, height: 640, decoding: 'async', draggable: false })));
     const shelf = el('button', { class: 'casashelf', type: 'button', 'aria-label': t().casaPages, onclick: () => { if (!panEat()) pages(); },
-      onfocus: () => panTo((CASA.shelf[0] + CASA.shelf[2]) / 2) });
+      onfocus: () => { if (!zone?.book?.page) panTo((CASA.shelf[0] + CASA.shelf[2]) / 2); } });
     const hint = zone.gentle ? el('span', { class: 'casahint', 'aria-hidden': 'true' }, t().casaShelf) : null;
     // O berço: por agora só baloiça um bocadinho (é parte do desenho; balança uma cópia recortada por cima, só transform).
     const cradle = el('button', { class: 'casacradle', type: 'button', 'aria-hidden': 'true', tabindex: -1, onclick: () => {
@@ -3933,7 +12147,11 @@
       desk.style.paddingTop = px(Math.max(vh - 18, head + 60));
     };
     drawMoments();
-    return { nodes: [scene], place, after: () => {
+    const refresh = () => {
+      drawMoments();
+      if (question && mine().some(e => e.title === question)) { question = ''; qEl?.remove(); }
+    };
+    return { nodes: [scene], place, raise: pages, bye: roomBook(t().casaTitle, refresh), after: () => {
       if (zone && zone.first && nuvemOn()) nv.append(el('p', { class: 'casasay', role: 'status' }, NV.PHRASES.zona.casa));
     } };
   };
@@ -4002,37 +12220,47 @@
     const RM = ISLE.ROOMS.cozinha, art = nuvemArt('felt'); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
     const nv = el('span', { class: 'roomnv', 'aria-hidden': 'true' }, art);
     const rm = wideRoom(RM, [nv]);
-    const st = hasRecipes() ? babyStage() || R.stages[0] : null;
-    const list = st === null ? [] : R.list.filter(r => r.min <= st).sort((a, b) => (b.min === st) - (a.min === st)).slice(0, 8);
+    const st = hasRecipes() ? babyStage() : null;
+    // A cozinha também dá acesso ao catálogo, sem presumir que o bebé já começou.
+    const browse = st === null || healthPaused();
+    const list = !hasRecipes() ? [] : browse ? R.list.slice(0, 8) :
+      suggestedRecipes().sort((a, b) => (b.min === st) - (a.min === st)).slice(0, 8);
     const desk = el('div', { class: 'casadesk' }, el('section', { class: 'card roomcard' },
-      el('p', { class: 'eyebrow' }, t().tabRecipes), el('h2', {}, t().cozinhaLead),
+      el('p', { class: 'eyebrow' }, browse ? t().cozinhaTitle : t().tabRecipes),
+      el('h2', {}, browse ? t().tabRecipes : t().cozinhaLead), healthNotice(), ageNotice(),
       list.length ? el('div', { class: 'rlist' }, list.map(recipeRow)) : el('p', { class: 'muted' }, t().recipesEmpty),
-      TABS.some(x => x[0] === 'recipes') ? el('button', { class: 'ghost roomall', onclick: () => { zoneDrop(); tab = 'recipes'; render(); window.scrollTo(0, 0); } }, t().cozinhaAll) : null));
+      TABS.some(x => x[0] === 'recipes') ? el('button', { class: 'ghost roomall', onclick: e => { rseg = 'list'; roomRead('recipes', e.currentTarget); } }, t().cozinhaAll) : null));
     const scene = el('section', { class: 'casa room', 'data-room': 'cozinha', 'aria-label': t().cozinhaTitle }, rm.view, zoneBar(t().cozinhaTitle), desk);
     const place = () => roomDesk(desk, rm.place(scene, (rw, rh) => {
       const h = rh * RM.nv[2], w = h * 663 / 629;
       Object.assign(nv.style, { left: zpx(rw * RM.nv[0] - w / 2), top: zpx(rh * RM.nv[1] - h), width: zpx(w), height: zpx(h) });
     }));
-    return { nodes: [scene], place, after: () => {} };
+    return { nodes: [scene], place, bye: roomBook(t().cozinhaTitle), after: () => {} };
   };
   // O mercadinho: as sugestões da loja para a fase do bebé (as mesmas do cartão «Para esta fase»: só artigos com foto, sem preços),
   // uma em cada cesto, a espreitar por cima da borda (a frente do cesto é um recorte da própria imagem, por cima da foto). Tocar abre o
   // artigo na loja. Com menos artigos do que cestos, os outros ficam vazios. Só nos idiomas da loja; nos outros, os cestos ficam vazios.
-  const mercadoItems = () => shopOn() && SHOP.phases ? (SHOP.phases[phaseKey()] || []).filter(h => SHOP.images && SHOP.images[h]).slice(0, ISLE.ROOMS.mercado.baskets.length) : [];
+  const mercadoItems = () => shopOn() && SHOP.phases ? (SHOP.phases[phaseKey()] || []).filter(h => shopImages.has(h)).slice(0, ISLE.ROOMS.mercado.baskets.length) : [];
   const mercadoUI = () => {
-    const RM = ISLE.ROOMS.mercado, items = mercadoItems(), name = h => (SHOP.names || {})[h] || h, photo = (h, w) => SHOP.imageBase + SHOP.images[h] + '&width=' + w;
+    const stalls = zone.produce && (zone.stalls = marketStalls(zone));
+    const RM = ISLE.ROOMS.mercado, items = stalls ? [] : mercadoItems(), name = h => (SHOP.names || {})[h] || h, photo = h => 'img/loja/' + h + '.webp';
     const cut = h => (RM.cut || []).includes(h);
-    const goods = items.map(h => el('a', { class: 'mgood' + (cut(h) ? ' cut' : ''), href: shopUrl(h, 'mercadinho'), target: '_blank', rel: 'noopener', 'aria-label': name(h) },
+    const goods = items.map(h => el('a', { class: 'mgood' + (cut(h) ? ' cut' : ''), href: shopUrl(h), target: '_blank', rel: 'noopener noreferrer', 'aria-label': name(h) },
       el('img', { src: cut(h) ? `img/loja/${h}.webp` : photo(h, 200), alt: '', width: cut(h) ? 320 : 200, height: cut(h) ? 320 : 200, decoding: 'async', draggable: false })));
     const fronts = items.map(() => el('span', { class: 'mfront', 'aria-hidden': 'true' }));
     const rm = wideRoom(RM, [...goods, ...fronts]);
     const desk = el('div', { class: 'casadesk' }, el('section', { class: 'card roomcard' },
       el('p', { class: 'eyebrow' }, t().shopTitle),
       items.length ? [el('h2', {}, t().phaseTitle[phaseKey()]),
-        el('div', { class: 'mlist' }, items.map(h => el('a', { class: 'mrow', href: shopUrl(h, 'mercadinho'), target: '_blank', rel: 'noopener' },
+        el('div', { class: 'mlist' }, items.map(h => el('a', { class: 'mrow', href: shopUrl(h), target: '_blank', rel: 'noopener noreferrer' },
           el('img', { src: photo(h, 120), alt: '', width: 120, height: 120, loading: 'lazy', decoding: 'async' }), el('span', {}, name(h)), el('span', { 'aria-hidden': 'true' }, '›')))),
         el('p', { class: 'fine' }, t().shopSugNote)] : el('p', { class: 'muted' }, t().mercadoNone)));
+    if (stalls) desk.replaceChildren(stalls.panel);
     const scene = el('section', { class: 'casa room', 'data-room': 'mercado', 'aria-label': t().mercadoTitle }, rm.view, zoneBar(t().mercadoTitle), desk);
+    if (stalls) {
+      const cancel = el('button', { type: 'button', class: 'zback marketCancel', 'aria-label': t().market.cancel, onclick: stalls.cancel }, '‹ ', t().signs.cozinha[0]);
+      scene.querySelector('.zback').replaceWith(cancel);
+    }
     const place = () => roomDesk(desk, rm.place(scene, (rw, rh) => {
       const bw = RM.bw * rw, d = bw * .8;
       items.forEach((_, i) => {
@@ -4042,27 +12270,27 @@
           backgroundSize: `${zpx(rw)} ${zpx(rh)}`, backgroundPosition: `${zpx(-(cx - bw / 2))} ${zpx(-rim)}` });
       });
     }));
-    return { nodes: [scene], place, after: () => {} };
+    return { nodes: [scene], place, raise: stalls?.showRecipe, after: () => {} };
   };
   // A árvore dos marcos: a árvore alta desliza na vertical (como a horta); os marcos ficam pendurados nos ramos, bolas de feltro desenhadas
   // em CSS: as já ganhas com cor e o número; a próxima com contorno; as outras mais apagadas. Tocar numa ganha abre o certificado de
   // sempre (partilhar, guardar, prémio); numa por ganhar, diz quanto falta. A nuvem de feltro senta-se no baloiço.
   const arvoreUI = () => {
-    const RM = ISLE.ROOMS.arvore, n = triedCount(), next = CFG.milestones.find(m => m > n);
+    const RM = ISLE.ROOMS.arvore;
     const art = nuvemArt('felt'); art.dataset.mood = nightNow() ? 'sleep' : 'idle';
     const nv = el('span', { class: 'arvnv', 'aria-hidden': 'true' }, art);
     const img = el('img', { class: 'arvimg', src: ISLE.isleFile(RM.img), alt: '', width: RM.size[0], height: RM.size[1], decoding: 'async', draggable: false });
     const balls = CFG.milestones.filter(m => RM.hang[m]).map((m, i) => {
-      const got = n >= m, cls = got ? 'got' : m === next ? 'next' : 'later';
-      const b = el('button', { class: 'arvball ' + cls, 'data-m': m, style: `--i:${i}`, 'aria-label': got ? t().certOpen(m) : t().arvoreSoon(m, m - n),
-        onclick: () => got ? openMarco(m) : wpopOpen(b.querySelector('.arvorb'), t().arvoreAt(m), [t().arvoreSoon(m, m - n)]) },
+      const b = el('button', { class: 'arvball', 'data-m': m, style: `--i:${i}`,
+        onclick: () => triedCount() >= m ? openMarco(m) : wpopOpen(b.querySelector('.arvorb'), t().arvoreAt(m), [t().arvoreSoon(m, m - triedCount())]) },
       el('i', { class: 'arvcord', 'aria-hidden': 'true' }), el('span', { class: 'arvorb', 'aria-hidden': 'true' }, el('b', {}, String(m))));
       return b;
     });
-    const tree = el('div', { class: 'arvtree' }, img, nv, balls);
+    const crown = el('span', { class: 'arvCrown' });
+    const tree = el('div', { class: 'arvtree' }, img, crown, nv, balls);
     const tray = el('section', { class: 'zonetray arvtray', 'aria-label': t().arvoreTitle },
-      el('p', { class: 'arvline' }, el('b', {}, t().isleTried(n)), el('span', { class: 'muted' }, next ? t().nextMilestone(next) : t().allDone)),
-      el('button', { class: 'ghost small zall', onclick: () => { zoneDrop(); tab = 'progress'; render(); window.scrollTo(0, 0); } }, t().arvoreProgress));
+      el('p', { class: 'arvline' }),
+      el('button', { class: 'ghost small zall', onclick: e => roomRead('progress', e.currentTarget) }, t().arvoreProgress));
     const scroll = el('section', { class: 'hortascroll arvscroll', 'aria-label': t().arvoreTitle }, el('div', { class: 'hortapage' }, tree));
     const place = () => {
       const W = scroll.clientWidth, head = parseFloat(document.body.style.getPropertyValue('--zt')) || 56, [IW, IH] = RM.size;
@@ -4070,6 +12298,7 @@
       scroll.style.paddingTop = zpx(head); scroll.style.paddingBottom = zpx(tray.offsetHeight + 8);
       Object.assign(tree.style, { height: zpx(Hd) });
       Object.assign(img.style, { left: zpx(L), width: zpx(Wd), height: zpx(Hd) });
+      Object.assign(crown.style, { left: zpx(L), width: zpx(Wd) });
       img.classList.toggle('narrow', Wd < W);
       const d = Math.max(48, Math.min(72, Wd * .13));
       balls.forEach(b => { const [x, y] = RM.hang[b.dataset.m], cord = RM.cord * Hd;
@@ -4077,7 +12306,18 @@
       const nh = Wd * .2, nw = nh * 663 / 629, [sx, sy] = RM.swing;
       Object.assign(nv.style, { left: zpx(L + sx * Wd - nw / 2), top: zpx(sy * Hd - nh * .86), width: zpx(nw), height: zpx(nh) });
     };
-    return { nodes: [scroll, zoneBar(t().arvoreTitle), tray], place, after: () => {
+    const refresh = () => {
+      const n = triedCount(), next = CFG.milestones.find(m => m > n);
+      crown.replaceChildren(tasteFlowers(tasteTrail(), 'arvFlowers'));
+      tray.querySelector('.arvline').replaceChildren(el('b', {}, t().isleTried(n)), el('span', { class: 'muted' }, next ? t().nextMilestone(next) : t().allDone));
+      for (const b of balls) {
+        const m = +b.dataset.m;
+        b.className = 'arvball ' + (n >= m ? 'got' : m === next ? 'next' : 'later');
+        b.setAttribute('aria-label', n >= m ? t().certOpen(m) : t().arvoreSoon(m, m - n));
+      }
+    };
+    refresh();
+    return { nodes: [scroll, zoneBar(t().arvoreTitle), tray], place, bye: roomBook(t().arvoreTitle, refresh), after: () => {
       // Abre com os marcos à vista: o meio dos ramos ao meio do espaço entre a barra e a bandeja.
       const b = balls[0]; if (!b) return;
       const ys = Object.values(RM.hang).map(p => p[1]), mid = (Math.min(...ys) + Math.max(...ys)) / 2 * tree.offsetHeight;
@@ -4091,7 +12331,7 @@
   // de sempre (nvTalk, com as frases de apoio, «Respirar um minuto com a nuvem» e, num pedido de ajuda, o SNS 24 e o 112), ali mesmo: a
   // câmara fica no monte, a nuvem lá em cima responde num balão e os botões ficam no painel do monte. E «Atirar uma pedra ao lago»: escreve-se uma preocupação e, em «Deixar ir», uma pedra voa até ao
   // lago e desfaz-se em ondas. O texto não se guarda em lado nenhum (nem no telemóvel); com palavras de crise, em vez da pedra aparecem
-  // os botões de ajuda. A conversa com a nuvem é só em português; nos outros idiomas fica a pedra.
+  // os botões de ajuda. Em castelhano, a conversa escrita abre numa folha separada.
   const HELP_RE = /\b(suicid\w*|kill myself|end my life|hurt myself|self[- ]harm|want to die|matarme|quitarme la vida|hacerme dano|quiero morir|me tuer|en finir|me faire du mal|veux mourir)\b/;
   const crisisText = s => {
     try { if (NV.parse(s, F.foods).mood === 'help') return true; } catch { /* sem análise: fica a lista de baixo */ }
@@ -4122,10 +12362,11 @@
     const stoneBox = el('div', { class: 'stonebox', hidden: true }, area, el('div', { class: 'stonerow' }, el('p', { class: 'fine' }, t().stoneFine), go));
     const stoneOpen = el('button', { class: 'ghost small stoneopen', 'aria-expanded': 'false', onclick: () => {
       stoneBox.hidden = false; stoneOpen.setAttribute('aria-expanded', 'true'); stoneOpen.hidden = true;
-      if (zone && !zone.leaving) zoneLayout(false, CALM ? 0 : 300, () => {});
+      if (zone && !zone.leaving) zoneLayout(false, CALM ? 0 : 300, null, true);
       area.focus({ preventScroll: true });
     } }, t().stoneTitle);
-    panel.append(el('p', { class: 'montelead' }, pt ? P.lead : t().monteLead), talk || '',
+    const written = nubeEsOn() && el('button', { type:'button', class:'primary small nubeEsStart', onclick:openNubeEs }, t().nubeEs.title);
+    panel.append(el('p', { class: 'montelead' }, pt ? P.lead : t().monteLead), talk || written || '',
       el('section', { class: 'montestone', 'aria-label': t().stoneTitle }, stoneOpen, stoneBox, out));
     const fx = new Set(), timers = new Set();
     const later = (fn, ms) => { const id = setTimeout(() => { timers.delete(id); fn(); }, ms); timers.add(id); };
@@ -4145,7 +12386,7 @@
     const jump = () => {
       if (!zone || zone.kind !== 'monte' || zone.leaving) return;
       later(jump, 2600 + Math.random() * 4200);
-      if (document.hidden || zone.moving || sheetShown() || document.querySelector('.nvstage[open]')) return;
+      if (document.hidden || zone.moving || zone.inside?.active || sheetShown() || document.querySelector('.nvstage[open]')) return;
       const F0 = ISLE.MONTE.fish, [x, y] = F0[Math.floor(Math.random() * F0.length)], dir = Math.random() < .5 ? -1 : 1, w = .02, W = box.offsetWidth;
       const f = keep(el('span', { class: 'montefish', 'aria-hidden': 'true', style: `left:${pc(x - w / 2)};top:${pc(y - w * 240 / 201)};width:${pc(w)}` },
         el('img', { src: 'img/ilha/peixe-salto.webp', alt: '', draggable: false, style: dir < 0 ? '' : 'transform:scaleX(-1)' })));
@@ -4159,7 +12400,7 @@
       const text = area.value.trim(); area.value = '';
       if (!text || !zone) return;
       area.blur();
-      if (crisisText(text)) { // os botões de ajuda ficam sempre à vista (o painel desliza até eles)
+      if (crisisText(text) || (state.lang === 'es' && NV?.castellano?.urgent(text))) { // os botões de ajuda ficam sempre à vista (o painel desliza até eles)
         out.replaceChildren(el('p', { class: 'stonehelp' }, pt ? NV.PHRASES.help : t().stoneHelp), nvHelpBtns());
         requestAnimationFrame(() => panel.scrollTo({ top: panel.scrollHeight, behavior: CALM ? 'auto' : 'smooth' })); return;
       }
@@ -4175,7 +12416,8 @@
     };
     area.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); throwStone(); } });
     const bye = () => { timers.forEach(clearTimeout); timers.clear(); fx.forEach(n => n.remove()); fx.clear(); if (ro) ro.disconnect(); if (T) T.end(); };
-    return { nodes: [dusk, zoneBar(t().monteTitle), say ? say.node : null, panel, card].filter(Boolean), place: (cam, B) => say ? say.place(cam, B, ISLE.ZONES.monte.nuvem) : null, bye,
+    return { nodes: [dusk, zoneBar(t().monteTitle), say ? say.node : null, panel, card].filter(Boolean),
+      raise: () => { if (!stoneOpen.hidden && !T?.busy()) stoneOpen.click(); }, place: (cam, B) => say ? say.place(cam, B, ISLE.ZONES.monte.nuvem) : null, bye,
       after: () => { if (!CALM) later(jump, 900); } };
   };
   // O balão da nuvem no mundo: preso à cabeça dela (anda com a câmara: vai nas viagens e quando o painel muda de altura), dentro do ecrã
@@ -4191,6 +12433,15 @@
       const W = document.documentElement.clientWidth, w = b.offsetWidth, left = Math.max(12 - at.x, Math.min(W - 12 - at.x - w, -w / 2));
       b.style.left = left.toFixed(1) + 'px';
       b.style.setProperty('--ax', Math.max(22, Math.min(w - 22, -left)).toFixed(1) + 'px');
+      // Na conversa a câmara já reservou lugar por cima da Nuvem. Só o texto
+      // desliza, para que os botões continuem disponíveis em ambas as vistas.
+      if (zone?.framing) {
+        const actions = b.lastChild.offsetHeight;
+        const space = Math.floor(at.y - at.top - 12) - (actions ? actions + 8 : 0) - 26;
+        b.classList.toggle('squeezed', space < 40);
+        b.style.setProperty('--bh', Math.max(40, space) + 'px');
+        return;
+      }
       b.style.removeProperty('--bh'); b.classList.remove('below', 'squeezed'); b.style.top = '';
       const acts = b.lastChild.offsetHeight ? b.lastChild.offsetHeight + 8 : 0, need = b.offsetHeight, min = acts + 26 + 44;
       const up = at.y - at.top - 12, down = at.low - at.foot - 14;
@@ -4199,9 +12450,14 @@
       if (where === 'down') { b.classList.add('below'); b.style.top = (at.foot - at.y + 14).toFixed(1) + 'px'; }
       b.style.setProperty('--bh', Math.max(40, Math.round((where === 'up' ? up : down) - acts - 26)) + 'px');
     };
-    const head = ([x, y, sc]) => [x, y - ISLE.NUVEM[2] * sc * 629 / 663 * .86];
+    const head = ([x, y, sc]) => [x, y - ISLE.NUVEM[2] * sc * 629 / 663 * (zone?.framing ? 1 : .86)];
     const place = (cam, B, spot) => {
-      const [x, y] = cam.at(...head(spot)), foot = cam.at(spot[0], spot[1])[1];
+      const [x, crown] = cam.at(...head(spot)), foot = cam.at(spot[0], spot[1])[1];
+      // No plano aberto, afastar o texto das pontes e das casas sem o encostar à barra.
+      const wide = zone?.framing && $('isleWorld').dataset.cvView === 'mundo';
+      const guidance = wide && $('isleWorld').dataset.cvRoom && T.bubble.querySelector('.cvguide');
+      const floor = B.t + Math.max(170, (zone?.readingHeight || 0) + 48, (guidance ? 157 : 108) + (zone?.actions || 0));
+      const y = wide ? Math.min(crown, Math.max(floor, crown - (foot - crown) * 2)) : crown;
       if (!anchor.style.transform && WL0) { // na primeira vez, parte de onde a nuvem estava (sem transição), para ir com a câmara
         const p = worldS.walk || ISLE.NUVEM, [sx, sy] = head([p[0], p[1], 1]);
         anchor.style.transition = 'none'; anchor.style.transform = `translate(${(ZM.x + ZM.z * WL0.S * sx).toFixed(1)}px,${(ZM.y + ZM.z * WL0.S * sy).toFixed(1)}px)`;
@@ -4219,28 +12475,381 @@
   // com a nuvem», o que ela ouviu, o nome (✎), a voz e, só em teste, o «IA». Os cartões de confirmar e do diário sobem por cima do painel.
   // Tocar nela é falar (ou interrompê-la). A primeira vez está a dormir: mantém-se o dedo nela para a acordar e ela apresenta-se no balão.
   // «‹ Ilha» ou Esc voltam ao mundo. É a mesma conversa do palco (nvTalk): as mesmas frases, gravações e o mesmo pn-nuvem-*.
+  // A visita por voz pertence à conversa, não abre uma segunda zona ou outro microfone.
+  // O cenário reaproveita o interior de cada ilha. Não há atalhos de escrita no diário.
+  const callVisit = box => {
+    const labels = { cozinha: 'Cozinha', casa: 'Casinha', arvore: 'Árvore dos marcos', horta: 'Horta',
+      quinta: 'Quinta', mercado: 'Mercadinho', pomar: 'Pomar', monte: 'Monte' };
+    const scene = el('div', { class: 'cvroom', 'aria-hidden': 'true' });
+    const caption = el('span', { class: 'cvwhere', role: 'status' });
+    const parcel = el('span', { class: 'cvparcel', 'aria-hidden': 'true' });
+    const valid = nvScope(), date = todayIso();
+    let load = worldS.delivery;
+    const available = () => valid() && todayIso() === date && (!load || load.current());
+    const hand = load?.current() ? load.hand : null;
+    let plate = hand?.dish, served = false, buds = [], page = 0;
+    let ids = [...(hand?.basket || plate?.foods || (hand?.food ? [hand.food] : []))];
+    let room = '', recipe = plate?.recipe || hand?.recipe, choice = plate?.choice || hand?.choice, scenery, flowers;
+    const ready = () => recipe && page === rx(recipe).passos.length + 2;
+    const describe = () => {
+      const cooked = ready() || plate;
+      caption.textContent = labels[room] + (contents().length && available() ? (cooked ? ' · Prato' : ' · Cesto ' + contents().length) : '');
+      parcel.replaceChildren();
+      if (!room || !available()) return;
+      if (cooked && recipe) parcel.append(recipeArt(recipe, 'cvplate'));
+      else if (contents().length) parcel.append(harvestBasket(plate?.foods || contents()));
+      else if (buds.length && room !== 'arvore') parcel.append(bloomSprig(buds.slice(0, 3), 'cvbuds'));
+    };
+    const leave = () => {
+      room = ''; scene.remove(); caption.remove(); delete box.dataset.cvRoom;
+    };
+    const enter = k => {
+      if (!labels[k]) return;
+      room = k;
+      const orchard = room === 'pomar', garden = orchard || room === 'horta';
+      const floor = ISLE.FLOORS[garden ? 'horta' : room];
+      const img = el('img', { alt: '', class: 'cvback', src: garden ? 'img/ilha/zonas/caminhos.webp' : floor.src });
+      scenery = el('div', { class: 'cvscene' }, img);
+      if (garden) {
+        scenery.classList.add('cvgarden');
+        scenery.dataset.garden = room;
+        scenery.append(img.cloneNode());
+        if (orchard) scenery.append(orchardEdge());
+        gardenObjects((id, _, b, feet, use, paint) => {
+          const tile = el('div', { class: 'cvplant', style: 'left:' + pc(b[0]) + ';top:' + pc(b[1]) +
+            ';width:' + pc(b[2] - b[0]) + ';height:' + pc(b[3] - b[1]) });
+          paint(tile);
+          if (tile.dataset.food) cropPaint(tile, F.byId.get(tile.dataset.food), countFor(tile.dataset.food));
+          scenery.append(tile);
+        }, () => {}, orchard, () => {});
+      }
+      scene.replaceChildren(scenery, parcel);
+      flowers = null;
+      if (room === 'arvore') {
+        flowers = tasteFlowers(tasteTrail(), 'cvflowers');
+        for (const f of flowers.children) if (buds.some(b => b.id === f.dataset.food)) f.classList.add('fresh');
+        scene.append(flowers);
+      }
+      box.prepend(scene); box.append(caption); box.dataset.cvRoom = room; describe();
+      if (flowers && buds.length) return (buds.length === 1 ? 'Uma flor nova' : 'Novas flores') + ' na árvore! ' + names(buds.map(b => b.id)) + '.';
+    };
+    const place = (cam, B, point, close) => {
+      if (!room) return;
+      const [x,y] = cam.at(...point);
+      const garden = room === 'horta' || room === 'pomar', hill = room === 'monte';
+      const floor = ISLE.FLOORS[garden ? 'horta' : room];
+      const [w,h] = hill ? [1,1] : garden ? ISLE.GARDEN_WALK.size : floor.size;
+      const [u,v] = hill ? ISLE.MONTE.top : garden ? [.5,.497] : floor.start;
+      const k = Math.max(x / (w*u), (Math.max(B.r, box.clientWidth) + 10 - x) / (w*(1-u)), y / (h*v), (B.b-y) / (h*(1-v))) * (close ? 1.18 : 1);
+      Object.assign(scenery.style, { width: w*k + 'px', height: h*k + 'px', left: x - u*w*k + 'px', top: y - v*h*k + 'px' });
+      caption.style.top = Math.round(B.t+3) + 'px';
+      caption.style.left = x + 'px';
+      const size = Math.min(87, (B.r - B.l) * .22, (B.b - B.t) * .22);
+      if (flowers) {
+        const width = Math.min(490, B.r - B.l, (B.b - B.t) * 1.24);
+        Object.assign(flowers.style, { left: x + 'px', top: y - (B.b - B.t) * .32 + width * .25 + 'px', width: width + 'px' });
+        flowers.hidden = close;
+      }
+      Object.assign(parcel.style, { left: x + size * .37 + 'px', top: y - size * .78 + 'px', width: size + 'px' });
+      parcel.hidden = close;
+    };
+    // A receita pode passar do toque para a conversa e voltar. A retoma
+    // conserva apenas identificadores e a posição, nunca falas nem provas.
+    const takeOver = () => {
+      if (load && (hand?.basket || hand?.dish || hand?.food) && !hand?.bloom) {
+        finishDelivery(); load = null;
+      }
+    };
+    const remember = () => {
+      takeOver();
+      const market = recipe && !ids.some(id => recipe.foods.includes(id));
+      const bowl = page > 1 ? dishFoods(recipe, ids, choice).filter(id => ids.includes(id)) : [];
+      if (page > 1 && choice === 'soycream') bowl.push(choice);
+      kitchenRemember({ basket: ids, recipe, page, choice, voice: true, origin: room, market, bowl });
+      describe();
+    };
+    const done = (flowers = []) => {
+      takeOver();
+      ids = []; recipe = choice = plate = null; served = false; page = 0; buds = flowers;
+      kitchenForget(); describe();
+      if (room === 'arvore') enter(room);
+    };
+    const dish = () => served && available() && plate && (plate.recipe
+      ? canCollect(plate.recipe) && plate.foods.every(recipeFits().fits) && (!choice || recipeOptions(plate.recipe).includes(choice))
+      : simpleFoods(plate.foods).length === plate.foods.length) ? plate : null;
+    const names = foods => foods.map(marketFoodName).join(', ');
+    const contents = () => choice === 'soycream' ? [...ids, choice] : ids;
+    const button = (label, text = label) => [label, text];
+    const cue = (text, ...actions) => ({ text, actions: actions.filter(Boolean) });
+    const simple = button('Prova simples'), start = button('Começar', 'Começa a receita');
+    const take = button('Levar à Casinha', 'Leva o prato à Casinha');
+    const fetch = button('Mercadinho', 'Vai buscar o que falta');
+    const step = () => {
+      const steps = recipeText(recipe, ids, choice).passos;
+      if (ready()) return cue('O prato está pronto. Diz «Leva o prato à Casinha».', take, button('Passo anterior'));
+      return cue('Passo ' + (page - 1) + ' de ' + steps.length + '. ' + steps[page - 2],
+        button('Próximo passo'), page > 2 && button('Passo anterior'));
+    };
+    const atTable = () => {
+      const list = names(plate.foods);
+      if (served) return cue('O que provou o bebé? ' + list + '. Diz «Provou tudo» ou indica os alimentos que provou.',
+        button('Provou tudo'), button('Nada', 'Não provou nada'));
+      const variant = choice === 'soycream' ? ' · ' + marketFoodName(choice) : '';
+      return cue((plate.recipe ? rx(plate.recipe).t : t().simpleTaste.title) + variant + '. ' + list + '. Diz «Serve ao bebé».',
+        button('Servir', 'Serve ao bebé'));
+    };
+    const ask = (command, go) => {
+      if (!available()) return 'A visita ficou desatualizada. Volta à ilha para confirmar o perfil e o cesto.';
+      const op = command.replace(/^guia:/, '');
+      if (op === 'cancelar') {
+        done();
+        return 'Preparação descartada. O diário ficou como estava.';
+      }
+      if (op === 'retomar' && !plate) {
+        const saved = kitchenRecall();
+        if (!saved) return 'Não há uma preparação de hoje para retomar.';
+        if (load && hand?.basket) return 'Já levas o cesto. Diz «O que falta?».';
+        ({ recipe, choice, page } = saved);
+        ids = [...new Set([...saved.basket, ...saved.picked.filter(k => k !== 'soycream')])];
+        choice ||= saved.picked.find(k => recipe && variants(recipe).includes(k));
+        go('cozinha');
+        if (page > 1) return step();
+      }
+      if (plate) {
+        if (op === 'prato' || op === 'servir' || op === 'retomar') go('casa');
+        if (op === 'servir') served = true;
+        return atTable();
+      }
+      if (op.startsWith('colhe:')) {
+        const fruit = room === 'pomar', group = fruit ? orchardBeds : beds;
+        if (page > 1) return step();
+        if (!fruit && room !== 'horta') return 'Entra na Horta ou no Pomar para colher.';
+        const words = op.slice(6).replace(/^(?:o|a|os|as|um|uma) /, '');
+        const food = F.foods.find(f => NV.norm(fname(f)).replace(/-/g, ' ') === words);
+        if (!food || !group.flat().includes(food.id)) return fruit ? 'Diz um fruto de cada vez, por exemplo, «Colhe maçã».' : 'Diz um alimento de cada vez, por exemplo, «Colhe abóbora».';
+        if (!ids.includes(food.id)) ids.push(food.id);
+        buds = []; remember();
+        const canTaste = simpleFoods(ids).length > 0;
+        return cue(fname(food) + ' no cesto. Podes dizer «O que falta?»' + (canTaste ? ' ou «Prova simples».' : '.'),
+          button('O que falta?'), canTaste && simple);
+      }
+      if (op === 'simples' && page < 2) {
+        const foods = simpleFoods(ids);
+        if (!foods.length) return 'Não há alimentos para uma prova simples neste cesto e perfil.';
+        recipe = choice = null; page = 0;
+        plate = { foods, recipe: null, simple: true };
+        remember(); go('casa'); return atTable();
+      }
+      if (op === 'cesto') return contents().length ? 'No cesto tens ' + names(contents()) + '.' : 'O cesto está vazio.';
+      if (recipe && !canCollect(recipe)) return 'Esta receita já não está disponível para este perfil. Podes dizer «Cancela a receita».';
+      if (page > 1 && !['receita', 'falta'].includes(op)) {
+        const last = rx(recipe).passos.length + 2;
+        if (op === 'seguinte' && page < last) page++;
+        if (op === 'anterior' && page > 2) page--;
+        remember();
+        if (ready() && (op === 'prato' || op === 'servir')) {
+          plate = { recipe, choice, foods: dishFoods(recipe, ids, choice) };
+          served = op === 'servir';
+          go('casa'); return atTable();
+        }
+        go('cozinha'); return step();
+      }
+      const options = recipeMatches(ids);
+      if (op.startsWith('nome:')) {
+        const name = op.slice(5);
+        const exact = hasRecipes() && eligible().find(r => NV.norm(rx(r).t).replace(/-/g, ' ') === name && canCollect(r));
+        if (!exact) return 'Não encontrei essa receita para este perfil. Diz o título completo.';
+        recipe = exact; choice = null;
+      } else if (op === 'outra' && options.length) {
+        recipe = options[(options.indexOf(recipe) + 1) % options.length]; choice = null;
+      } else if (!recipe) recipe = options[0];
+      if (!recipe) {
+        if (!ids.length) return cue('O cesto está vazio. Diz «Entra na Horta» e depois «Colhe abóbora».',
+          button('Horta', 'Entra na Horta'), button('Pomar', 'Entra no Pomar'));
+        return simpleFoods(ids).length ? cue('Sem receita para este cesto, podemos levar a colheita à Casinha.', simple)
+          : 'Não há uma receita nem uma prova simples para este cesto e perfil.';
+      }
+      const variantsHere = recipeOptions(recipe);
+      if (op.startsWith('opcao:')) {
+        const selected = variantsHere.find(k => NV.norm(marketFoodName(k)) === op.slice(6));
+        if (!selected) return 'Essa opção não está disponível nesta receita e perfil.';
+        choice = selected;
+      }
+      const selected = recipeChoice(recipe, ids, choice);
+      if (variantsHere.length && !selected) {
+        remember();
+        return cue(rx(recipe).t + '. Qual preferes?', ...variantsHere.map(k => button(marketFoodName(k), 'Escolho ' + marketFoodName(k))));
+      }
+      const missing = marketMissing(recipe, ids, choice);
+      const required = missing.filter(k => !marketOptional(recipe, k));
+      const optional = missing.filter(k => marketOptional(recipe, k));
+      if (op === 'buscar' || op === 'opcional') {
+        const add = op === 'opcional' ? optional : required;
+        ids.push(...add.filter(k => k !== 'soycream'));
+        choice = selected;
+        page = 1; remember(); go('mercado');
+        const need = op === 'opcional' && required.length;
+        return cue((add.length ? 'Recolhi ' + names(add) + '.' : 'O cesto já está atualizado.') +
+          (need ? ' Ainda falta ' + names(required) + '.' : ' Vamos cozinhar?'),
+          need ? fetch : start, op === 'buscar' && optional.length && button('+ ' + names(optional), 'Inclui o opcional'));
+      }
+      if (op === 'cozinha') go('cozinha');
+      if (!required.length && (op === 'iniciar' || op === 'seguinte')) {
+        page = 2; choice = selected;
+        remember(); go('cozinha'); return step();
+      }
+      if (page < 2) { page = required.length ? 0 : 1; remember(); }
+      const r = recipeText(recipe, ids, choice);
+      const needs = required.length ? 'Falta no cesto ' + marketNames(recipe, required).toLocaleLowerCase('pt-PT') + '.' : 'Já tens o essencial no cesto.';
+      const more = optional.length ? ' ' + marketNames(recipe, optional) + '.' : '';
+      return cue(r.t + '. ' + (op === 'receita' ? r.ing.join(' · ') : needs + more),
+        page > 1 ? button('Ver passo', 'Repete o passo') : required.length ? fetch : start,
+        page < 2 && (optional.length && !required.length ? button('+ ' + names(optional), 'Inclui o opcional') :
+          options.length > 1 && button('Outra receita', 'Mostra outra receita')));
+    };
+    return { enter, leave, ask, place, dish, done, where: () => room };
+  };
+
+  // A vista muda na conversa que já está aberta. O passeio é temporário:
+  // ao desligar, a ilha e o passeio da família voltam ao ponto de partida.
+  const conversationViews = (bar, panel, initial) => {
+    const z = zone, box = $('isleWorld'), nv = worldS.nv;
+    const visit = callVisit(box);
+    let atDoor = '';
+    let view = initial === 'mundo' ? 'mundo' : 'perto', point = feet().slice(0, 2), timer, hop;
+    const calm = () => CALM || nvReduced?.matches;
+    const toggle = el('button', { type: 'button', class: 'cvview', onclick: () => change(view === 'perto' ? 'mundo' : 'perto') });
+    const hint = () => visit.where() && view === 'mundo' ? 'Podes dizer «O que falta?» ou «Volta ao mundo».' : 'Podes dizer «Nuvem, ' + (view === 'perto' ? 'volta ao mundo' : 'chega aqui') + '».';
+    const describe = () => {
+      box.dataset.cvView = view;
+      const close = view === 'perto';
+      toggle.replaceChildren(icon(close ? 'cvOut' : 'cvIn', 18), close ? 'Ver o mundo' : 'Mais perto');
+      toggle.title = hint();
+      toggle.setAttribute('aria-description', toggle.title);
+    };
+    bar.classList.add('cvbar');
+    bar.querySelector('.zback').setAttribute('aria-label', 'Voltar à Ilha e terminar a conversa');
+    // O painel pode estar recolhido ou coberto por um cartão de confirmação.
+    // Mesmo aí, manter a escuta visível e ao alcance da mão.
+    const live = el('button', { type: 'button', class: 'cvlive', 'aria-label': 'Parar de ouvir', title: 'Parar de ouvir',
+      onclick: () => { if (z.talk.micBtn.classList.contains('on')) z.talk.micBtn.click(); } }, 'A ouvir');
+    bar.append(live, toggle);
+    describe();
+    // Em ecrãs deitados o painel fica à direita. Reservar sempre espaço para
+    // as ações do balão, em particular quando aparecem os botões de ajuda.
+    z.framing = B => {
+      if (getComputedStyle(panel).getPropertyValue('--cv-side') && panel.offsetWidth) {
+        B.r = panel.offsetLeft - 8;
+        B.b = document.documentElement.clientHeight - 4;
+      }
+      const room = Math.max(1, B.b - B.t), w = B.r - B.l;
+      z.actions = z.talk.bubble.lastChild.offsetHeight;
+      // Com texto inédito, reservar a altura real da frase antes de enquadrar a Nuvem.
+      z.readingHeight = z.talk.readingHeight();
+      const reserve = Math.max(112, Math.min(room - 48, z.readingHeight + 48)) + z.actions;
+      const near = Math.max(48, Math.min(w * .77, room * .55, room - reserve));
+      const wide = Math.min(near * .65, visit.where() ? Math.max(48, Math.min(138, w * .29, room * .235)) : Math.max(44, Math.min(95, w * .153, room * .215)));
+      const height = view === 'perto' ? near : wide;
+      box.style.setProperty('--cv-hit', String(WL0.S * ISLE.NUVEM[2] * 629 / 663 / height));
+      const foot = Math.min(room - 8, Math.max(height + reserve - 8, room * (view === 'perto' || visit.where() ? .86 : .62)));
+      return { talk: { at: foot / room, h: height / room, min: .05, max: 3 }, nuvem: [...point, 1] };
+    };
+    const stop = () => { clearTimeout(timer); hop?.cancel(); hop = null; };
+    const active = () => zone === z && z.ready && !z.leaving && !document.hidden;
+    const stroll = to => {
+      const path = ISLE.route(point, to);
+      if (!path.length) return;
+      const step = () => {
+        if (!active() || view !== 'mundo') return stop();
+        const dest = calm() ? path.at(-1) : path.shift();
+        const ms = calm() ? 0 : Math.round(ISLE.span(point, dest) * 1480);
+        point = dest;
+        zoneLayout(false, ms, null, true);
+        if (ms > 160 && nv.animate) {
+          const body = nv.querySelector('.nvbody');
+          hop = body.animate([{ translate: '0 0' }, { translate: '0 -6%' }, { translate: '0 0' }],
+            { duration: ms / Math.ceil(ms / 355), iterations: Math.ceil(ms / 355), easing: 'ease-in-out' });
+        }
+        if (path.length && !calm()) timer = setTimeout(step, ms);
+      };
+      step();
+    };
+    const change = command => {
+      if (!active() || z.talk.asleep()) return;
+      if (command === 'desligar') { zoneLeave(); return; }
+      if (['cesto', 'receita', 'outra', 'falta'].includes(command) || /^(colhe|guia):/.test(command)) {
+        return visit.ask(command, k => change('entra:' + k));
+      }
+      if (command.startsWith('entra:')) {
+        const k = command.slice(6) || atDoor;
+        if (!k || !ISLE.DOORS[k]) return 'Diz o nome do espaço. Por exemplo, «Entra na Cozinha».';
+        stop(); point = ISLE.DOORS[k].slice(); atDoor = k; const arrival = visit.enter(k);
+        view = 'mundo'; describe(); zoneLayout(true);
+        return arrival;
+      }
+      const wasInside = !!visit.where();
+      if (command === 'mundo' || ISLE.DOORS[command] || command === 'clareira') visit.leave();
+      const next = command === 'perto' ? 'perto' : 'mundo';
+      const to = command === 'clareira' ? ISLE.NUVEM.slice(0, 2) : ISLE.DOORS[command];
+      const ms = next !== view && !calm() ? 660 : 0;
+      if (next !== view || wasInside) {
+        stop(); view = next; describe(); zoneLayout(false, ms, null, true);
+      }
+      if (to) {
+        stop(); atDoor = command;
+        if (ms) timer = setTimeout(() => stroll(to), ms);
+        else stroll(to);
+      }
+    };
+    const walk = e => {
+      if (view !== 'mundo' || visit.where() || !active() || e.target.closest('button') || sheet.open) return;
+      const r = nv.parentNode.getBoundingClientRect(), p = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+      if (ISLE.footing(...p)) { stop(); atDoor = ''; stroll(p); }
+    };
+    box.addEventListener('click', walk);
+    return { change, hint, dish: visit.dish, done: visit.done,
+      place: (cam, B) => visit.place(cam, B, point, view === 'perto'), spot: () => [...point, 1], end: () => {
+      stop(); visit.leave(); box.removeEventListener('click', walk); box.style.removeProperty('--cv-hit'); delete box.dataset.cvView;
+    } };
+  };
+
   const conversaUI = (opts = {}) => {
     const nv = worldS.nv, art = worldS.art, label0 = nv.getAttribute('aria-label');
     const bar = zoneBar(nvName() || t().isleNuvemLabel), title = bar.querySelector('h2');
     const panel = el('section', { class: 'montepanel cvpanel' + (opts.intro ? ' intro' : ''), 'aria-label': t().isleNuvemLabel });
-    const T = nvTalk({ char: art, alive: () => !!zone && zone.kind === 'conversa' && !zone.leaving && zone.talk === T, root: panel, holdEl: nv, onLeave: () => zoneDrop(),
+    const views = conversationViews(bar, panel, opts.view);
+    const T = nvTalk({ char: art, alive: () => !!zone && zone.kind === 'conversa' && !zone.leaving && zone.talk === T, root: panel, holdEl: nv, onView: views, directCall: !!(opts.listen || opts.writeMeal), onLeave: () => zoneDrop(),
       refresh: () => { if (zone) zone.saved = true; }, onPanel: () => zoneRelayout(), onName: n => { title.textContent = n || t().isleNuvemLabel; } });
     const say = nvBalloon(T), card = el('div', { class: 'cvcardbox' }, T.panel);
     T.panel.classList.add('cvcard'); T.typeForm.classList.add('montetype'); T.micBtn.classList.add('small', 'withtag', 'montemic');
     const write = el('button', { class: 'ghost small montewrite', 'aria-expanded': 'false', onclick: e => T.typeToggle(e.currentTarget) }, t().nvWrite);
     panel.append(T.heard,
       el('div', { class: 'montetalk' }, SR ? el('div', { class: 'btnrow' }, T.micBtn, write) : null, T.typeForm,
-        el('div', { class: 'cvrow' }, el('button', { class: 'linkish montebreath cvbreath', onclick: () => T.breathe() }, t().nvBreath),
-          el('span', { class: 'cvtools' }, T.nameBtn, T.bookBtn, T.voiceBtn, nuvemTest ? T.aiBtn : null))),
-      T.aiNote, ...(nuvemTest ? [T.timesNote] : []), el('p', { class: 'fine cvfine' }, SR ? t().nvPrivacy : t().nvNoMic));
+        el('div', { class: 'cvrow' }, T.confideBtn,
+          el('button', { class: 'linkish montebreath cvbreath', 'aria-label': t().nvBreath, onclick: () => T.breathe() }, 'Respirar'),
+          el('span', { class: 'cvtools' }, T.nameBtn, T.bookBtn, T.voiceBtn, nuvemTest && !opts.listen && !T.freeBar ? T.aiBtn : null))),
+      ...(T.freeBar ? [T.freeBar] : []), T.aiNote, ...(nuvemTest ? [T.timesNote] : []), el('p', { class: 'fine cvfine' }, voiceInfo()));
     nv.setAttribute('aria-label', t().nvListen);
     zone.talk = T;
     // Em baixo: o painel, o cartão que subiu, ou (na apresentação, sem painel) um terço do ecrã, para ela ficar a meio.
     zone.low = () => Math.max(panel.offsetHeight, T.panel.classList.contains('up') ? T.panel.offsetHeight : 0, panel.classList.contains('intro') ? innerHeight * .3 : 0);
-    const ro = 'ResizeObserver' in window ? new ResizeObserver(() => { zoneRelayout(); say.fit(); }) : null;
-    if (ro) [panel, T.panel, T.bubble].forEach(n => ro.observe(n));
-    return { nodes: [bar, say.node, panel, card], place: (cam, B) => say.place(cam, B, ISLE.ZONES.conversa.nuvem),
-      bye: () => { if (ro) ro.disconnect(); T.end(); art.classList.remove('breath'); delete art.dataset.joy; setMood(art, worldS && worldS.night ? 'sleep' : 'idle'); nv.setAttribute('aria-label', label0); },
+    let fitFrame;
+    const ro = 'ResizeObserver' in window ? new ResizeObserver(() => {
+      // Separar a medição do painel do ajuste do balão evita um ciclo no WebKit.
+      if (fitFrame) return;
+      fitFrame = requestAnimationFrame(() => {
+        fitFrame = 0;
+        if (zone?.talk !== T || zone.leaving || zone.moving) return;
+        if (T.bubble.lastChild.offsetHeight !== zone.actions || T.readingHeight() !== zone.readingHeight || Math.abs(zone.low() - zone.lastLow) >= 6)
+          zoneLayout(false, CALM || nvReduced?.matches ? 0 : 280, null, true);
+        else say.fit();
+      });
+    }) : null;
+    if (ro) [panel, T.panel, T.bubble, T.bubble.lastChild].forEach(n => ro.observe(n));
+    return { nodes: [bar, say.node, panel, card],
+      raise: SR && (() => { if (!T.busy() && write.getAttribute('aria-expanded') === 'false') write.click(); }),
+      place: (cam, B) => { views.place(cam, B); return say.place(cam, B, views.spot()); },
+      bye: () => { cancelAnimationFrame(fitFrame); views.end(); if (ro) ro.disconnect(); T.end(); art.classList.remove('breath'); delete art.dataset.joy; setMood(art, worldS && worldS.night ? 'sleep' : 'idle'); nv.setAttribute('aria-label', label0); },
       after: o => T.start(o) };
   };
   let isleFitT = 0;
@@ -4301,7 +12910,7 @@
     const card = el('div', { class: 'card nvcheckin' }, who(), el('h2', {}, q));
     const answer = mood => {
       nvMark(mood);
-      const n = nvMe(); n.checkin = today; n.moods = n.moods || {}; if (n.moods[today] !== 'help') n.moods[today] = mood; nvMeSave(n);
+      const n = nvMe(); if (n.off) return; n.checkin = today; n.moods = n.moods || {}; if (n.moods[today] !== 'help') n.moods[today] = mood; nvMeSave(n);
       card.replaceChildren(who(), el('p', { class: 'nvcireply' }, C.reply[mood]));
       const row = document.querySelector('.foryou .rname'); if (row && row.textContent === q) row.textContent = C.reply[mood];
       const art = worldS && worldS.art && worldS.art.isConnected ? worldS.art : dock && dock.isConnected ? dock.firstChild : null;
@@ -4319,7 +12928,7 @@
     const n = Math.round((parse(today) - parse(from)) / 864e5);
     return n >= 0 && n < 7 ? n : -1;
   };
-  const stageHint = () => { const n = nvTryDay(), l = t().nvTry || []; return n >= 0 && l.length ? l[n % l.length] : t().nvHint; };
+  const stageHint = () => { const n = nvTryDay(), l = t().nvTry || []; return resting || (localSpeech && !SR) ? t().rest.hint : n >= 0 && l.length ? l[n % l.length] : t().nvHint; };
   // Uma vez por dia, a nuvem aparece com uma frase de incentivo.
   const maybePeek = () => {
     const today = todayIso();
@@ -4328,7 +12937,7 @@
     try { localStorage.setItem('pn-nuvem-peek', today); } catch { /* só não fica lembrado */ }
     const dayNum = Math.floor(parse(today).getTime() / 864e5);
     setTimeout(() => {
-      if (!dock || !dock.isConnected) return;
+      if (!dock || !dock.isConnected || tab !== 'today' || resting || sheet.open) return;
       peekNode = el('button', { class: 'nvpeek', 'data-side': dock.dataset.side, onclick: () => { hidePeek(); nvOpen({ go: true }); } }, NV.pick(NV.PHRASES.daily, dayNum),
         nvTryDay() >= 0 && t().nvTryDock ? el('small', { class: 'nvpeektry' }, t().nvTryDock) : null);
       peekNode.style.setProperty('--nvy', dock.style.getPropertyValue('--nvy'));
@@ -4337,6 +12946,8 @@
     }, 1200);
   };
   const nuvemSync = () => {
+    if (dismissEntrance) return;
+    if (tab !== 'today' || resting) hidePeek();
     const on = nuvemOn() && state.onboarded;
     if (!on) { if (dock) { dock.remove(); dock = null; } hidePeek(); return; }
     if (!dock) makeDock();
@@ -4373,59 +12984,203 @@
   // onPanel = o cartão de baixo subiu ou desceu; onName = a mãe deu-lhe um nome; micText = o texto do botão de falar;
   // onLeave = fechar a conversa antes de ir para outro separador (no palco, fecha a janela; no mundo, volta da zona).
   // Com holdEl, a nuvem também sente o toque (nvTouch: festas, cócegas, dois toques, cambalhota) e o telemóvel (nvMotion).
-  const nvTalk = ({ char, alive, root, holdEl, refresh = render, onPanel, onName, micText, onLeave }) => {
-    let rec = null, listening = false, started = false, asleep = false, wokeAt = 0, wakeAc = null;
+  const nvTalk = ({ char, alive, root, holdEl, refresh = render, onPanel, onName, micText, onLeave, onView, directCall = false }) => {
+    // O atalho do microfone abre uma chamada local mesmo num aparelho de ensaio.
+    // O som pedido por voz vale só para esta conversa. Preservar a escolha nas definições.
+    const companion = onView && window.DiaryCompanion?.create();
+    const free = companion && window.NuvemLivre?.create();
+    const externalTest = () => !free && !directCall && !companion?.private() && aiOn();
+    let voiceOverride = null, writingMeal = false;
+    const audibleNow = () => !resting && (voiceOverride ?? state.nuvemVoice);
+    let rec = null, listening = false, asleep = false, wokeAt = 0, wakeAc = null;
     let touchAc = null, touched = () => false, motion = null;
     const clips = !!char.querySelector('.nvclip'); // só o boneco do palco tem clipes animados
     const sayP = el('p', {}), sayActions = el('div', { class: 'nvsayacts' });
     const bubble = el('div', { class: 'nvsay', 'aria-live': 'polite' }, sayP, sayActions);
     const heard = el('p', { class: 'nvheard' });
     const panel = el('div', { class: 'nvpanel' });
+    const resetPull = pullPanel(panel, () => { if (panel.classList.contains('up')) panel.querySelector('.nvpanelhead .x')?.click(); });
     const showPanel = () => { panel.classList.add('up'); if (onPanel) onPanel(true); };
-    const hidePanel = () => { panel.classList.remove('up'); if (onPanel) onPanel(false); };
+    const hidePanel = () => { resetPull(); panel.classList.remove('up'); if (onPanel) onPanel(false); };
     // Mãos livres: se a pessoa falou por voz, a nuvem volta a ouvir sozinha quando acaba de falar (pára ao primeiro silêncio).
     // pending = o que está à espera de confirmação («Guardo?»): a pessoa responde «sim» ou «não», ou carrega no botão.
-    let byVoice = false, quiet = false, pending = null;
+    let byVoice = false, quiet = false, pending = null, mealHint = null;
     let lastSaid = null, lastJoy = '', lastText = '';
     // Modo IA: turn = número da mensagem (uma resposta antiga que ainda esteja a chegar não escreve por cima da nova);
-    // curLive = a voz em fluxo da resposta atual; heardAt = quando a mãe acabou de falar (para medir os tempos).
-    let turn = 0, curLive = null, heardAt = 0, emptyRounds = 0;
+    let turn = 0, heardAt = 0, emptyRounds = 0;
     // Escolhe uma frase da lista sem repetir a que acabou de dizer.
-    const pickNew = list => { const l = list.filter(x => !lastSaid || x !== lastSaid[0]); return NV.pick(l.length ? l : list); };
-    const say = (text, after, acts, clips, live) => {
+    const pickNew = list => {
+      // Escolher a frase e a gravação juntas. Uma única variante revista pode repetir-se.
+      const voiced = audibleNow() ? list.filter(NV.clip) : [];
+      const choices = voiced.length ? voiced : list;
+      const fresh = choices.filter(x => x !== lastSaid?.[0]);
+      return NV.pick(fresh.length ? fresh : choices);
+    };
+    // Durante a resposta da Zara só se aceitam ordens curtas de interrupção.
+    // Um eco (incluindo «sim») nunca chega ao diário nem ao histórico.
+    let cutTimer = 0, cut = null;
+    const armCut = () => { if (!cut) watchCut(); };
+    const stopCut = resume => {
+      clearTimeout(cutTimer);
+      nvAudio?.removeEventListener('playing', armCut);
+      if (!cut) return false;
+      cut.resume = resume;
+      try { cut.abort(); } catch { /* aguarda o fim da escuta */ }
+      return true;
+    };
+    const watchCut = (waiting = false) => {
+      clearTimeout(cutTimer);
+      cutTimer = setTimeout(() => {
+        if (!SR || !byVoice || quiet || !alive() || document.hidden || listening || cut) return;
+        if (waiting ? !free?.busy() : (!audibleNow() || !nvAudio || nvAudio.paused || char.dataset.mood !== 'talk')) return;
+        const valid = nvScope();
+        const finish = reader => {
+          if (reader !== cut) return;
+          cut = null;
+          musMic(false); micBtn.classList.remove('on'); micLabel.textContent = micWord;
+          if (reader.resume && alive() && byVoice && !quiet && valid() && !document.hidden) {
+            if (reader.next) understand(reader.next, true);
+            else listen(true);
+          }
+        };
+        try {
+          const reader = cut = new SR();
+          reader.lang = 'pt-PT'; reader.continuous = true; reader.interimResults = false;
+          if (localSpeech) {
+            reader.waiting = waiting;
+            reader.onaudiostart = () => {
+              if (cut !== reader || reader.resume != null || !alive() || !valid() || document.hidden) return;
+              micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
+            };
+            // A voz pode começar antes do fim da reprodução e ficar pronta depois.
+            reader.onspeechstart = () => {
+              if (cut !== reader || reader.resume != null || !alive() || !valid() ||
+                  !byVoice || document.hidden) return;
+              if (!waiting) { reader.overlap = true; return; }
+              if (!free?.busy()) return;
+              reader.replacing = true;
+              ++turn; free.cancel(); sayP.textContent = NV.PHRASES.listening;
+              setMood(char, 'listen');
+            };
+            reader.onaudioend = () => {
+              if (cut !== reader) return;
+              micBtn.classList.remove('on');
+              micLabel.textContent = 'A perceber…';
+            };
+          }
+          reader.onresult = e => {
+            if (cut !== reader || reader.resume != null || !alive() || !valid() || !byVoice || document.hidden) return;
+            const result = e.results[e.results.length - 1];
+            if (!result?.isFinal) return;
+            // Enquanto a IA pensa não há áudio a fazer eco. Uma nova frase substitui a anterior.
+            if (waiting) {
+              const next = result[0].transcript.trim();
+              if (!next || NV.filler(next) || (!reader.replacing && !free.busy())) return;
+              ++turn; free.cancel(); reader.next = next; stopCut(true);
+              return;
+            }
+            const word = NV.norm(result[0].transcript);
+            const end = NV.viewCommand(word, nvName()) === 'desligar';
+            const mute = window.DiaryCompanion?.control(word) === 'mute';
+            const silence = window.DiaryCompanion?.control(word) === 'hush';
+            if (!end && !mute && !silence && !/^(?:nuvem )?(?:espera|um momento|pausa|para um bocadinho|deixa me falar)(?: por favor)?$/.test(word.replace(/-/g, ' '))) return;
+            hush(); setMood(char, 'idle');
+            if (mute) setCallSound(false);
+            if (end) { byVoice = false; stopCut(false); onView.change('desligar'); }
+            else if (silence) { byVoice = false; stopCut(false); heard.textContent = t().nvTapAgain; }
+            else { heard.textContent = 'Estou a ouvir…'; stopCut(true); }
+          };
+          reader.onend = () => {
+            if ((reader.replacing || reader.afterClip) && reader.resume == null) reader.resume = true;
+            finish(reader);
+          };
+          reader.onerror = e => { if (reader === cut && /^(?:not-allowed|service-not-allowed)$/.test(e.error)) byVoice = false; };
+          reader.start();
+          musMic(true);
+          if (!localSpeech || !SR.waitsForAudio) {
+            micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
+          }
+        } catch { if (cut) finish(cut); }
+      }, 360);
+    };
+    const say = (text, after, acts, clips, reading) => {
+      companion?.remember(NV.clip(text), text);
       lastSaid = [text, after, acts, clips]; lastJoy = char.dataset.joy || '';
       bubble.hidden = false;
-      if (!live) { bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in'); } // em fluxo, o balão já entrou
-      sayP.textContent = text; sayActions.replaceChildren(...(acts || []));
+      { bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in'); } // em fluxo, o balão já entrou
+      sayP.textContent = text; sayP.scrollTop = 0; sayActions.replaceChildren(...(acts || []));
+      if (free?.active()) requestAnimationFrame(() => {
+        if (alive() && !zone.moving && zone.readingHeight !== sayP.scrollHeight) zoneLayout(false, 0, null, true);
+      });
       // Nas primeiras vezes, por baixo, explica que se pode interromper (como numa conversa a sério).
       const tips = Number(lsGet('pn-nuvem-cut')) || 0;
-      if (tips < 3 && text.length > 60 && state.nuvemVoice && !aiNote.textContent) { aiNote.textContent = t().nvCutHint; aiNote.dataset.cut = '1'; lsSet('pn-nuvem-cut', String(tips + 1)); }
+      if ((!free || clips?.length || NV.clip(text)) && !companion?.private() && tips < 3 && text.length > 60 && audibleNow() && !aiNote.textContent) { aiNote.textContent = t().nvCutHint; aiNote.dataset.cut = '1'; lsSet('pn-nuvem-cut', String(tips + 1)); }
       // Mãos livres: volta logo a ouvir; se a nuvem estiver a meio de uma reação (beijinho, palmas…), a reação acaba
       // primeiro e só depois aparece o «a ouvir» (ver nvClipMood).
-      speak(char, text, after, clips, () => { if (byVoice && !quiet && alive()) listen(true); }, live);
+      speak(char, text, after, clips, () => {
+        reading?.finished();
+        // Não perder «espera» se a gravação acabar durante o ditado. Mantêm-se
+        // apenas os comandos de interrupção. Um eco nunca confirma um registo.
+        if (localSpeech && cut?.overlap && cut.resume == null && byVoice && alive()) {
+          cut.afterClip = true;
+          return;
+        }
+        if (!stopCut(true) && byVoice && !quiet && alive()) listen(true);
+      }, reading?.failed, audibleNow(), (free?.active() || !!mealHint) && byVoice && !acts && !clips && !NV.clip(text));
+      if (onView && byVoice && !quiet && audibleNow() && (clips?.length || NV.clip(text))) {
+        nvAudio?.addEventListener('playing', armCut, { once: true });
+        watchCut();
+      }
     };
     // Interromper: tocar no balão cala a nuvem; tocar na nuvem ou em «Falar» cala-a e começa logo a ouvir.
     const interrupt = () => {
-      if (char.dataset.mood !== 'talk') return false;
-      if (curLive) curLive.cut = true;
-      hush(); byVoice = false; setMood(char, 'idle');
+      if (char.dataset.mood !== 'talk' && !free?.busy()) return false;
+      if (free?.busy()) { free.cancel(); sayP.textContent = ''; heard.textContent = t().nvTapAgain; }
+      turn++; stopCut(false);
+      delete char.dataset.joy; hush(); byVoice = false; setMood(char, 'idle');
       if (aiNote.dataset.cut) { aiNote.textContent = ''; delete aiNote.dataset.cut; }
       return true;
     };
     bubble.addEventListener('click', e => { if (!e.target.closest('button, a, textarea, input')) interrupt(); });
     const dateFor = n => { const d = parse(todayIso()); d.setDate(d.getDate() - n); return iso(d); };
     // Cartão para confirmar: sobe do fundo. Dia, refeição, alimentos (cada um com «gostou») e suspeita de reação.
-    const closePanel = () => { hidePanel(); pending = null; };
+    const closePanel = () => { hidePanel(); if (pending?.sleep) panel.replaceChildren(); pending = null; };
+    // O clique e o «sim» partilham a mesma confirmação, válida uma vez e só para o bebé apresentado.
+    const proposal = apply => {
+      const valid = nvScope(), expires = Date.now() + 5 * 60000, created = todayIso();
+      const current = () => {
+        if (!pending || pending.save !== confirm || !alive()) return false;
+        if (valid() && Date.now() < expires && created === todayIso()) return true;
+        closePanel(); say(NV.PHRASES.notSaved, 'idle'); return false;
+      };
+      const confirm = () => {
+        if (!current()) return;
+        const baby = state.baby, log = baby.log.slice(), entries = log.map(e => ({ ...e })), count = baby.journal.length;
+        if (apply() === false) {
+          // A reposição preserva a identidade das entradas referidas pelo cartão para permitir repetir.
+          baby.log = log;
+          log.forEach((e, i) => Object.assign(e, entries[i]));
+          baby.journal.length = count;
+          if (localProblem === 'saveFail') $('local-warning')?.querySelector('button')?.remove();
+          byVoice = false;
+          say(NV.PHRASES.notSaved, 'idle');
+        }
+      };
+      confirm.current = current;
+      return confirm;
+    };
+    const confirmTitle = title => el('p', { class: 'eyebrow', style: 'overflow-wrap:anywhere' },
+      el('bdi', {}, babyLabel(state.baby, state.babies.indexOf(state.baby))), ' · ', title);
     // Cartão para escrever no Diário do bebé: mostra o texto (pode corrigir-se) e guarda com «sim» ou com o botão.
     const journalCard = (text, announce) => {
       const area = el('textarea', { rows: 4, maxLength: 4000, value: text, 'aria-label': t().journalText });
-      const saveIt = () => {
+      const saveIt = proposal(() => {
         const v = area.value.trim(); if (!v) return closePanel();
-        state.baby.journal.push({ book: 'baby', id: 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: todayIso(), title: '', text: v.slice(0, 4000), audio: false, secs: 0, mood: '', photo: false, at: nowHM() });
-        save(); refresh(); closePanel(); char.dataset.joy = 'sim'; say(NV.PHRASES.journalSaved, 'happy', null, ['saved-2']);
-      };
+        if (!journalAdd('baby', todayIso(), '', v.slice(0, 4000))) return false;
+        refresh(); closePanel(); char.dataset.joy = 'sim'; say(NV.PHRASES.journalSaved, 'happy', null, ['saved-2']);
+      });
       panel.replaceChildren(
-        el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvJournalCheck), el('button', { class: 'x', 'aria-label': t().close, onclick: closePanel }, '✕')),
+        el('div', { class: 'nvpanelhead' }, confirmTitle(t().nvJournalCheck), el('button', { class: 'x', 'aria-label': t().close, onclick: closePanel }, '✕')),
         el('p', { class: 'muted' }, fmtDate(todayIso(), { weekday: 'long', day: 'numeric', month: 'long' })),
         el('label', { class: 'field' }, el('span', { hidden: true }, t().journalText), area),
         el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvJournalSave)),
@@ -4433,59 +13188,245 @@
       showPanel(); pending = { save: saveIt };
       if (announce) say(NV.PHRASES.journalAsk, 'idle');
     };
-    const confirmCard = (r, announce) => {
-      const date = dateFor(r.daysAgo), items = r.items.map(x => ({ ...x }));
-      let meal = r.meal || mealNow(), reaction = r.reaction;
-      const close = closePanel;
-      const saveIt = () => {
+    const guideButtons = actions => [el('div', { class: 'cvguide' }, actions.map(([label, phrase]) =>
+      el('button', { type: 'button', class: 'ghost small', onclick: e => {
+        if (!alive() || !e.currentTarget.isConnected) return;
+        cancelMic(); understand(phrase);
+      } }, label)))];
+    const confirmCard = (r, announce, dish = null) => {
+      // Só contam respostas explícitas. O indicador geral de reação do analisador
+      // também deteta «sem reação» e nunca deve preencher sozinho uma ficha.
+      const blank = ({ id }) => ({ id, like: null, reaction: null });
+      let groups = (r.groups || [r]).map(g => {
+        const one = { meal: g.meal || mealNow(), daysAgo: g.daysAgo || 0, items: g.items.map(blank) };
+        const feedback = NV.mealFeedback(g.text || lastText, [one], F.foods, true);
+        return feedback?.groups?.[0] || one;
+      });
+      if (r.global) groups = NV.mealFeedback(r.global, groups, F.foods)?.groups || groups;
+      let failedEdit = false, incomplete = false;
+      const all = () => groups.flatMap(g => g.items);
+      const complete = x => x.like != null && x.reaction != null;
+      const ready = () => !failedEdit && all().every(complete);
+      const onPlate = proposed => !dish || (onView.dish() === dish && proposed.every(x => dish.foods.includes(x.id)));
+      const close = () => { cancelMic(); closePanel(); };
+      const prompt = () => {
+        if (failedEdit) return 'Ainda falta esclarecer a alteração. Corrige o cartão ou diz «cancela».';
+        const items = all(), missing = items.filter(x => !complete(x));
+        const first = missing[0], group = groups.find(g => g.items.includes(first));
+        const name = fname(F.byId.get(first.id));
+        const where = groups.length > 1 ? t().meals[group.meal] + ' · ' : '';
+        if (items.length > 1 && missing.length === items.length && items.every(x => x.like == null && x.reaction == null))
+          return writingMeal ? 'Gostou dos alimentos? Notaste sinais de alergia? Podes responder por escrito ou tocar nas opções.'
+            : 'Gostou dos alimentos? Notaste sinais de alergia? Podes dizer «Gostou de tudo e não teve reação».';
+        if (missing.every(x => x.like != null) && missing.length === items.length)
+          return 'Notaste alguma reação? Diz «Não teve reação» ou indica o alimento.';
+        return where + name + '. ' + (first.like == null ? 'Gostou? ' : '') +
+          (first.reaction == null ? 'Notaste alguma reação? ' : '') +
+          (items.length > 1 ? 'Diz o nome do alimento na resposta.' : 'Responde com os detalhes ou escolhe no cartão.');
+      };
+      const remind = () => { notice.textContent = prompt(); say(notice.textContent, 'idle'); };
+      const saveIt = proposal(() => {
+        if (!ready()) { remind(); return; }
+        if (!onPlate(all())) { closePanel(); say(NV.PHRASES.notSaved, 'idle'); return; }
+        if (!askHealth()) return false;
         const before = new Set(state.log.map(e => e.food)), stamp = Date.now().toString(36);
-        items.forEach((x, i) => {
-          const have = state.log.find(e => e.date === date && e.meal === meal && e.food === x.id);
-          if (have) { if (x.like !== null) have.like = x.like; if (reaction) { have.reaction = true; have.checked = true; } }
-          else state.log.push({ id: stamp + i + Math.random().toString(36).slice(2, 6), food: x.id, date, like: x.like, reaction, checked: reaction, note: '', meal, recipe: null });
-        });
-        save(); refresh(); close();
-        const fresh = items.filter(x => !before.has(x.id)).length, total = new Set(state.log.map(e => e.food)).size;
+        let reaction = false, next = 0;
+        for (const { meal, daysAgo, items } of groups) {
+          const date = dateFor(daysAgo);
+          for (const x of items) {
+            const have = state.log.find(e => e.date === date && e.meal === meal && e.food === x.id);
+            if (have) {
+              have.like = x.like;
+              if (x.amount) have.amount = x.amount;
+              else if (x.amount === null) delete have.amount;
+              have.checked = true;
+              // Uma nova descrição nunca apaga uma suspeita anterior do diário.
+              have.reaction = have.reaction || x.reaction;
+            } else state.log.push({ id: stamp + next++ + Math.random().toString(36).slice(2, 6), food: x.id, date,
+              ...(x.amount ? { amount: x.amount } : {}),
+              like: x.like, reaction: x.reaction, checked: true, note: '', meal, recipe: dish?.recipe?.id ?? null });
+            if (x.reaction || have?.reaction) reaction = true;
+          }
+        }
+        if (save({ verify: true }) === false) return false; refresh(); closePanel();
+        const total = new Set(state.log.map(e => e.food)).size, fresh = total - before.size;
+        if (dish) onView.done(reaction ? [] : tasteTrail().filter(x => !before.has(x.id)));
         // Em voz alta diz só as partes que têm gravação (a contagem de alimentos fica no balão).
         const ok = pickNew(NV.PHRASES.saved.filter(x => x !== NV.PHRASES.journalSaved)), okClip = NV.clip(ok); // «Já está no diário» fica para o Diário
         if (reaction) say(ok + ' ' + NV.PHRASES.reaction, 'care', [el('p', { class: 'info' }, t().algEmergency)], [okClip, 'reaction']);
         else { if (fresh) char.dataset.joy = 'palmas'; // alimento novo: palmas; repetido: o saltinho de sempre
-          say(ok + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy', null, fresh === 1 ? [okClip, 'new-foods-1'] : [okClip]); }
+          const extra = fresh === 1 && NV.clip(NV.PHRASES.newFoods(1));
+          const tree = dish && fresh ? guideButtons([['Ver a árvore', 'Entra na Árvore dos marcos']]) : null;
+          say(ok + ' ' + (fresh ? NV.PHRASES.newFoods(fresh) : NV.PHRASES.total(total)), 'happy', tree, extra ? [okClip, extra] : [okClip]); }
+      });
+      // A revisão partilha o mesmo prazo, perfil e botão Guardar do cartão inicial.
+      const notice = el('div', { class: 'nvsummary', role: 'status', 'aria-live': 'polite' });
+      const edit = el('input', { type: 'text', placeholder: writingMeal ? 'Responder ou corrigir…' : 'Ex. Afinal foi ao almoço',
+        'aria-label': writingMeal ? 'Responder ou corrigir' : 'Corrigir a proposta', maxLength: 400, autocomplete: 'off', enterkeyhint: 'send' });
+      if (writingMeal) edit.spellcheck = false;
+      const form = el('form', { class: 'nvcorrection', hidden: !writingMeal, onsubmit: e => {
+        e.preventDefault();
+        const text = edit.value.trim();
+        if (!text) return;
+        edit.value = ''; form.hidden = !writingMeal; cancelMic(); understand(text);
+      } }, edit, el('button', { type: 'submit', class: 'primary small' }, t().nvSend));
+      // Uma leitura por conjunto. Apenas a última parte pode pedir autorização.
+      const summary = () => {
+        const parts = groups.map(g => NV.summaryClips(g, state.babies.length > 1));
+        if (parts.some(ids => !ids)) return null;
+        const ids = parts.flatMap(part => part.slice(0, -1));
+        if (ready()) ids.push(parts[0].at(-1));
+        return ids;
       };
-      const draw = () => panel.replaceChildren(...[
-        el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, t().nvCheck), el('button', { class: 'x', 'aria-label': t().close, onclick: close }, '✕')),
-        el('p', { class: 'muted' }, fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })),
-        el('div', { class: 'chips nvmeals' }, MEALS.map(m => el('button', { class: 'chip', 'aria-pressed': String(m === meal), onclick: () => { meal = m; draw(); } }, t().meals[m]))),
-        el('ul', { class: 'nvitems' }, items.map((x, i) => el('li', {},
-          el('div', { class: 'nvitemhead' }, el('b', {}, fname(F.byId.get(x.id))),
-            el('button', { class: 'x', 'aria-label': t().nvRemove(fname(F.byId.get(x.id))), onclick: () => { items.splice(i, 1); if (items.length) draw(); else close(); } }, '✕')),
-          el('div', { class: 'chips' }, [[1, t().liked], [0, t().neutral], [-1, t().disliked]].map(([v, label]) =>
-            el('button', { class: 'chip', 'aria-pressed': String(x.like === v), onclick: () => { x.like = x.like === v ? null : v; draw(); } }, label)))))),
-        el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: reaction, onchange: e => { reaction = e.target.checked; draw(); } }), t().suspectReaction),
-        reaction && el('p', { class: 'info' }, t().algEmergency),
-        el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: saveIt }, t().nvSave(items.length))),
-        el('p', { class: 'fine' }, t().nvSayYes)].filter(Boolean));
-      draw(); showPanel(); pending = { save: saveIt };
-      // Diz em voz alta o que percebeu, para se poder confirmar sem olhar para o ecrã.
-      if (announce) say(NV.PHRASES.heardAsk, 'happy'); // o que percebeu (refeição, dia, alimentos) está no cartão
+      const needsReview = () => {
+        if (!saveIt.current()) return true;
+        if (!ready()) { remind(); return true; }
+        if (!incomplete && state.babies.length === 1 && summary()) return false;
+        notice.textContent = 'Confirma o bebé e os detalhes no cartão. Toca em Guardar ou pede para repetir.';
+        say(notice.textContent, 'idle', null, ['resumo/check']);
+        return true;
+      };
+      const ratings = [[1, t().liked], [0, t().neutral], [-1, t().disliked]];
+      const review = (explicit = true) => {
+        if (!saveIt.current()) return;
+        const text = groups.map(({ daysAgo, meal, items }) => {
+          if (groups.length > 1) {
+            const day = daysAgo ? ['Hoje', 'Ontem', 'Anteontem'][daysAgo] + ' · ' : '';
+            return day + t().meals[meal] + ' · ' + items.map(x => fname(F.byId.get(x.id))).join(', ') + '.';
+          }
+          const foods = items.map(x => [fname(F.byId.get(x.id)), t().amountLabels[x.amount], ratings.find(([v]) => x.like === v)?.[1],
+            x.reaction == null ? null : x.reaction ? 'Suspeita de reação' : 'Sem reação'].filter(Boolean).join(' · '));
+          return ['Hoje', 'Ontem', 'Anteontem'][daysAgo] + ' · ' + t().meals[meal] + '. ' + foods.join('. ') + '.';
+        }).join(' ');
+        const ids = summary(), audible = audibleNow() && (byVoice || explicit);
+        const ask = !ready() ? prompt() : ids && state.babies.length === 1 ? 'Queres que guarde?' : 'Confirma os detalhes no cartão.';
+        notice.textContent = ids ? '' : 'Revê o cartão. A leitura completa não está disponível.';
+        incomplete = !!(audible && ids);
+        let failed = false;
+        const message = groups.length > 1 && !ready() ? text + ' Vê o que falta no cartão.' : 'Percebi. ' + text + ' ' + ask;
+        say(message, all().some(x => x.reaction) ? 'care' : 'happy', null, audible && ids ? ids : ['resumo/check'], {
+          finished() { if (!failed) incomplete = false; },
+          failed() {
+            failed = true; incomplete = true;
+            notice.textContent = 'O som falhou. Revê o cartão ou pede para repetir.';
+          }
+        });
+      };
+      const revise = (text, spoken) => {
+        if (spoken && /\b(?:queres que (?:eu )?guarde|confirmas no cartao|confirma no cartao)$/.test(NV.norm(text))) {
+          if (byVoice && !quiet && alive()) listen(true);
+          return true;
+        }
+        const res = NV.reviseMeals(text, groups, F.foods);
+        if (!res) return false;
+        if (!saveIt.current()) return true;
+        if (res.confirm) {
+          if (!spoken || !needsReview()) saveIt();
+          return true;
+        }
+        if (res.ask || !onPlate(res.groups.flatMap(g => g.items))) {
+          const again = failedEdit;
+          failedEdit = true;
+          draw();
+          notice.textContent = !res.ask ? 'Escolhe apenas os alimentos do prato ou cancela a proposta.' :
+            groups.length > 1 ? 'Indica a refeição e o alimento. Por exemplo, «Ao lanche não gostou da pera».' :
+            again ? 'Podes corrigir os detalhes no cartão ou dizer «cancela».' :
+            'Que alteração queres fazer? Podes dizer «foi ao almoço» ou «acrescenta cenoura e pera».';
+          say(notice.textContent, 'idle', null, again ? null : ['resumo/which']);
+          return true;
+        }
+        groups = res.groups;
+        failedEdit = false; draw(); review();
+        return true;
+      };
+      const redraw = () => {
+        if (char.dataset.mood === 'talk' || listening || cut) cancelMic();
+        failedEdit = false; notice.textContent = ''; draw();
+      };
+      const controls = el('div', { class: 'nvreminder' },
+        audibleNow() && el('button', { type: 'button', class: 'linkish nvread', onclick: () => { cancelMic(); review(); } }, icon('sound', 17), 'Ouvir resumo'),
+        !writingMeal && el('button', { type: 'button', class: 'linkish nvedit', onclick: () => {
+          form.hidden = !form.hidden;
+          if (!form.hidden) { cancelMic(); edit.focus(); edit.scrollIntoView({ block: 'nearest' }); }
+        } }, 'Corrigir'),
+        SR && el('button', { type: 'button', class: 'linkish nvdictate', onclick: () => listen() }, icon('mic', 17), el('span', { class: 'nvstartword' }, 'Falar'), el('span', { class: 'nvstopword' }, 'Parar')));
+      const choices = (x, key, label, options) => el('div', {
+        class: 'chips ' + (key === 'like' ? 'nvtaste' : 'nvreaction'), role: 'group',
+        'aria-label': fname(F.byId.get(x.id)) + ' · ' + label
+      }, key === 'reaction' && el('span', {}, label), options.map(([v, word]) =>
+        el('button', { type: 'button', class: 'chip', 'aria-pressed': String(x[key] === v),
+          onclick: () => { x[key] = x[key] === v ? null : v; redraw(); } }, word)));
+      const groupView = g => {
+        const { daysAgo, meal, items } = g;
+        const day = fmtDate(dateFor(daysAgo), { weekday: 'long', day: 'numeric', month: 'long' });
+        return el('section', { class: 'nvmealgroup', 'data-meal': meal, 'aria-label': t().meals[meal] + ' · ' + day },
+          groups.length > 1 ? el('h3', {}, t().meals[meal], el('small', {}, day)) : [
+            el('p', { class: 'muted' }, day),
+            el('div', { class: 'chips nvmeals' }, MEALS.map(m => el('button', { class: 'chip', 'aria-pressed': String(m === meal),
+              onclick: () => { g.meal = m; redraw(); } }, t().meals[m])))],
+          el('ul', { class: 'nvitems' }, items.map(x => el('li', { 'data-food': x.id },
+            el('div', { class: 'nvitemhead' }, el('b', {}, fname(F.byId.get(x.id))),
+              amountControl(F.byId.get(x.id), x.amount, value => { x.amount = value; redraw(); }),
+              el('button', { class: 'x', 'aria-label': t().nvRemove(fname(F.byId.get(x.id))), onclick: () => {
+                g.items = items.filter(item => item !== x);
+                groups = groups.filter(group => group.items.length);
+                if (groups.length) redraw(); else close();
+              } }, '✕')),
+            choices(x, 'like', 'Gostou?', ratings),
+            choices(x, 'reaction', 'Alguma reação?', [[true, 'Sim'], [false, 'Não']]),
+            x.reaction && el('p', { class: 'info' }, t().algEmergency)))));
+      };
+      const draw = () => {
+        const items = all(), count = items.filter(complete).length;
+        const each = (key, value) => { items.forEach(x => { if (x[key] == null) x[key] = value; }); redraw(); };
+        const shortcuts = items.length > 1 && el('div', { class: 'chips nvfill' },
+          items.some(x => x.like == null) && el('button', { class: 'chip', onclick: () => each('like', 1) },
+            items.every(x => x.like == null) ? 'Gostou de tudo' : 'Gostou dos restantes'),
+          items.some(x => x.reaction == null) && el('button', { class: 'chip', onclick: () => each('reaction', false) },
+            items.every(x => x.reaction == null) ? 'Sem reação' : 'Restantes sem reação'));
+        const hint = ready() ? (state.babies.length > 1 || !summary() ? 'Revê e confirma no cartão.' : 'Confirma com «sim» ou toca em Guardar.') : prompt();
+        const previous = groups.some(g => g.items.some(x => x.reaction === false && state.log.some(e =>
+          e.date === dateFor(g.daysAgo) && e.meal === g.meal && e.food === x.id && e.reaction)));
+        const scroll = panel.scrollTop;
+        panel.replaceChildren(...[
+          el('div', { class: 'nvpanelhead' }, confirmTitle(ready() ? t().nvCheck : 'Como correu?'), el('button', { class: 'x', 'aria-label': t().close, onclick: close }, '✕')),
+          el('p', { class: 'nvmealhint' }, hint),
+          previous && el('p', { class: 'info' }, 'Uma suspeita de reação já assinalada no diário mantém-se neste registo.'),
+          shortcuts, controls, form, notice, ...groups.map(groupView),
+          el('div', { class: 'btnrow nvmealfoot' },
+            el('span', { role: 'status' }, count + ' de ' + items.length, el('small', {}, count === 1 ? 'completo' : 'completos')),
+            el('button', { class: 'primary nvsave', disabled: !ready(), onclick: saveIt },
+              groups.length > 1 ? 'Guardar ' + groups.length + ' refeições' : t().nvSave(items.length)))
+        ].filter(Boolean));
+        panel.scrollTop = scroll;
+      };
+      draw(); panel.scrollTop = 0; showPanel(); pending = { save: saveIt, revise, review, needsReview };
+      if (announce) review(false);
     };
     const helpBtns = nvHelpBtns;
     // Um minuto a respirar com a nuvem: ela cresce ao inspirar (4 s) e encolhe ao expirar (6 s), quatro vezes (só transform: scale).
     let breathT = [];
     const stopBreath = () => { quiet = false; if (breathT.length) hush(); breathT.forEach(clearTimeout); breathT = []; char.classList.remove('breath'); musBreath(false); };
     const breathe = () => {
-      stopBreath(); stop(); closePanel(); quiet = true;
+      if (free?.busy()) { ++turn; free.cancel(); }
+      delete char.dataset.joy; char.endMotion?.();
+      if (listening || cut) cancelMic();
+      stopBreath(); closePanel(); quiet = true;
       musBreath(true); // a música fica, mais baixa (a 40 %), durante o minuto a respirar
       say(NV.PHRASES.breath.intro, 'care');
       const at = (ms, fn) => breathT.push(setTimeout(fn, ms));
-      at(3300, () => { // a introdução gravada dura cerca de 3 s; só depois começa o ciclo
+      at(3300, () => { // dar tempo para ler a introdução antes de começar o ciclo
         hush();
         setMood(char, 'care'); char.classList.add('breath'); sayActions.replaceChildren();
         for (let i = 0; i < 4; i++) {
           at(i * 10000, () => nvClip(char, 'respirar')); // no palco, incha e esvazia (6 s); no mundo e no resto do ciclo, o movimento CSS
-          const cue = (txt, id) => { sayP.textContent = txt; if (state.nuvemVoice) { try { playClips([id], () => {}, () => {}); } catch { /* fica só o texto */ } } };
-          at(i * 10000, () => cue(NV.PHRASES.breath.inn, 'breath-inn'));
-          at(i * 10000 + 4000, () => cue(NV.PHRASES.breath.out, 'breath-out'));
+          const cue = txt => {
+            sayP.textContent = txt;
+            const id = audibleNow() && NV.clip(txt);
+            if (id) { try { playClips([id], () => {}, () => {}); } catch { /* fica só o texto */ } }
+          };
+          at(i * 10000, () => cue(NV.PHRASES.breath.inn));
+          at(i * 10000 + 4000, () => cue(NV.PHRASES.breath.out));
         }
         at(40000, () => { stopBreath(); quiet = false; say(NV.PHRASES.breath.done, 'care'); });
       });
@@ -4529,17 +13470,156 @@
     const pendingAlg = () => { const since = dateFor(2), today = todayIso(); return state.log.filter(e => !e.checked && !e.reaction && e.date >= since && e.date <= today && F.byId.get(e.food) && F.byId.get(e.food).allergen); };
     const openDay = d => { if (onLeave) onLeave(); tab = 'today'; day = d; calMonth = null; render(); window.scrollTo(0, 0); };
     const dayBtn = d => el('button', { class: 'ghost small', onclick: () => openDay(d) }, t().nvOpenDay);
-    const head = title => el('div', { class: 'nvpanelhead' }, el('p', { class: 'eyebrow' }, title), el('button', { class: 'x', 'aria-label': t().close, onclick: closePanel }, '✕'));
+    const familyAction = (title, open) => {
+      const current = nvScope(), at = todayIso();
+      return el('button', { class:'ghost small nvFamily', onclick:() => {
+        if (!alive() || !current() || at !== todayIso() || companion?.private()) return;
+        if (onLeave) onLeave();
+        open();
+      } }, title);
+    };
+    const head = title => el('div', { class: 'nvpanelhead' }, confirmTitle(title), el('button', { class: 'x', 'aria-label': t().close, onclick: closePanel }, '✕'));
+    // O cartão de sono usa a mesma validade de uma proposta de refeição. Um «sim»
+    // nunca dá consentimento para guardar uma categoria de dados pela primeira vez.
+    const sleepShortcut = () => familyAction(t().sleep.title, () => openSleep());
+    const sleepCard = range => {
+      const L = t().sleep, b = state.baby, valid = sleepScope();
+      const issue = range.error || sleepCore.conflict(b.sleep,range);
+      if (issue) { closePanel(); say(L[issue],'idle',[sleepShortcut()]); return; }
+      const entry = sleepEntry(range), {label,consent} = sleepPermission();
+      const message = 'Foram ' + sleepLength(sleepMinutes(entry)) + '. Guardo no diário de sono?';
+      const ask = () => say(message,'idle');
+      const error = el('p',{class:'sleepError',role:'alert'});
+      const saveIt = proposal(() => {
+        if (!valid()) { closePanel(); say(NV.PHRASES.notSaved,'idle'); return; }
+        const result = commitSleep(entry,null,consent?.checked);
+        if (result.error) {
+          error.textContent = result.error;
+          byVoice = false; say(result.error,'idle'); consent?.focus(); return;
+        }
+        refresh(); closePanel();
+        const undo = sleepBtn(L.undo,'ghost small sleepUndo',() => {
+          if (!alive() || companion?.private()) return;
+          if (!result.undo()) { say(t().saveFail,'idle'); return; }
+          refresh(); say(L.undone,'idle');
+        });
+        say('Guardei o sono. E tu, conseguiste descansar um bocadinho?', 'care',[el('div',{class:'cvguide'},undo,sleepShortcut())]);
+      });
+      // O painel tapa o teclado da conversa. A correção e a confirmação têm de estar no próprio cartão.
+      const edit = el('input',{type:'text',placeholder:'Sim ou novas horas…','aria-label':'Responder ou corrigir o sono',
+        maxLength:200,autocomplete:'off',enterkeyhint:'send'});
+      edit.spellcheck = false;
+      const reply = el('form',{class:'nvcorrection sleepReply',onsubmit:e => {
+        e.preventDefault();
+        const text = edit.value.trim();
+        if (!text || !edit.isConnected || !panel.classList.contains('up') || pending?.save !== saveIt) return;
+        edit.value = ''; cancelMic(); understand(text);
+      }}, edit, el('button',{type:'submit',class:'primary small'},t().nvSend));
+      panel.replaceChildren(...[head(L.title),sleepSummary(entry),label,error,
+        el('div',{class:'btnrow sleepChoices'},
+          sleepBtn(L.edit,'ghost sleepCorrect',() => {
+            if (!saveIt.current() || !valid()) return;
+            ++turn; cancelMic(); closePanel();
+            if (onLeave) onLeave();
+            openSleepForm(wakeDay(entry),null,entry);
+          }),sleepBtn(L.save,'primary sleepSave',saveIt)),
+        reply].filter(Boolean));
+      showPanel(); pending = {sleep:true, save:saveIt, review:ask}; ask();
+    };
+    const sleepTurn = (text,r,risk) => {
+      const words = NV.norm(text).replace(/^nuvem /,'').replace(/ por favor$/,'');
+      const talking = pending?.sleep;
+      if (/\b(?:nao respira|nao (?:esta a |consegue )respirar|deixou de respirar|esta inconsciente|nao consigo acorda(?:r| lo| la))\b/.test(words) ||
+          /\bnao acorda(?:$| (?:e |nem |quando lhe))/.test(words)) {
+        ++turn; closePanel(); companion?.reset();
+        if (free) { free.toggle(false); showFree(); }
+        say('Se é uma emergência, liga já para o 112 em Portugal.', 'care',[helpBtns()]); return true;
+      }
+      const topic = /\b(?:dormiu|sesta|soneca|adormeceu|acordou|foi dormir|diario (?:do |de )?sono|sono (?:das?|de|da noite)|memoria familiar|(?:a )?(?:nossa |minha )?rotina (?:do |de |para )?(?:sono|adormecer))\b/.test(words);
+      const routine = /^(?:(?:qual e|sabes|lembras-te d[ao]|mostra) )?(?:(?:a |da )?(?:nossa |minha )?rotina(?: (?:do |de |para )?(?:sono|adormecer))?|o que ajuda a adormecer|o que costuma ajudar a adormecer)$/.test(words);
+      const read = /^(?:(?:diz-me|mostra|le) )?(?:(?:quanto tempo|quanto|quantas horas) dormiu(?: hoje| ontem| esta noite)?|como (?:dormiu|foi a noite)|(?:o )?ultimo (?:registo de )?sono|quando acordou|a que horas acordou)$/.test(words);
+      const open = /^(?:abre |abrir |mostra |quero (?:ver |registar )?|regista )?(?:(?:o |a )?(?:diario (?:do |de )?sono|sono|sesta|memoria familiar))$/.test(words);
+      // A normalização geral também apaga interrogações e símbolos de recusa.
+      const exact = /^(?:nuvem,? )?(?:sim|sim,? guarda|sim,? podes guardar|guarda|podes guardar|confirmo)(?:,? por favor)?[.!]?$/i.test(text.trim().replace(/\s+/g,' '));
+      const no = /^(?:nao|nao guardes|nao guardar|nao quero|cancela|cancelar|esquece|afinal nao|anula|sim mas nao guardes)$/.test(words);
+      if (!talking && !topic && !routine && !read && !open) return false;
+      if (r.mood === 'help' || risk || r.reaction || r.doubt?.kind === 'health') {
+        if (talking) closePanel();
+        if (r.mood === 'help') { ++turn; say(NV.PHRASES.help,'care',[helpBtns()]); return true; }
+        if (r.doubt?.kind === 'health' || risk === 'health' || r.reaction) { ++turn; doubtReply({kind:'health',guide:r.doubt?.guide}); return true; }
+        return false;
+      }
+      if (r.journal && !companion?.private()) { if (talking) closePanel(); return false; }
+      if (companion?.private()) {
+        ++turn; heard.textContent = privateHint;
+        say('Estou aqui para te ouvir. O diário e as preferências ficam à parte.', 'care'); return true;
+      }
+      if (!sleepCurrent()) {
+        ++turn; closePanel(); say(t().localChanged,'idle'); return true;
+      }
+      if (pending && !talking) {
+        ++turn; say('Primeiro confirma ou cancela a proposta no cartão.', 'idle'); return true;
+      }
+      if (talking && (r.doubt?.kind === 'food' || r.doubt?.kind === 'guide')) {
+        ++turn; closePanel(); doubtReply(r.doubt); return true;
+      }
+      const sentence = text.replace(/^nuvem,?\s+/i,'').replace(/,?\s+por favor[.!]?$/i,'');
+      const range = talking ? sleepCore.correct(sentence) : sleepCore.parse(sentence);
+      if (talking) {
+        if (!pending.save.current()) return true;
+        if (exact) { ++turn; pending.save(); return true; }
+        if (no) { ++turn; closePanel(); say(NV.PHRASES.notSaved,'idle'); return true; }
+        if (/^(?:repete|podes repetir|le o resumo|espera|um momento|pausa)$/.test(words)) return false;
+        closePanel();
+        if (!range && !topic && !read && !routine && !open && !/^(?:sim|nao|afinal|corrige|foi|das?|era)\b/.test(words)) return false;
+      }
+      ++turn; lastText = ''; mealHint = null; free?.forget();
+      if (range) { sleepCard(range); return true; }
+      const L = t().sleep;
+      const prefs = () => familyAction(L.memory, () => openFamilyMemory());
+      if (open && words.includes('memoria')) say('Aqui podes escolher o que queres que recorde.', 'idle',[prefs()]);
+      else if (read || routine) {
+        const pref = familyPref();
+        if (routine) {
+          const phrase = pref?.active && {story:'uma história',song:'uma canção',hug:'um abraço',light:'luz suave'}[pref.ritual];
+          say(phrase ? 'Disseste-me que ' + phrase + ' ajuda a adormecer.' : 'Podes escolher o que costuma ajudar a adormecer.', 'care',[prefs()]);
+        } else if (pref?.active && pref.recall && sleepAllowed()) {
+          const day = words.endsWith(' ontem') ? dateFor(1) : words.endsWith(' hoje') ? todayIso() : '';
+          const night = /esta noite|foi a noite/.test(words);
+          const entries = state.baby.sleep.filter(x => x.end <= Date.now() && (!day || wakeDay(x) === day) &&
+            (!night || (wakeDay(x) === todayIso() && sleepStamp(x).slice(0,10) !== todayIso())));
+          const last = entries[0];
+          const total = sleepLength(entries.reduce((n,x) => n + sleepMinutes(x),0));
+          const reply = !last ? 'Não encontrei esse registo no diário.' :
+            day ? (day === todayIso() ? 'Hoje' : 'Ontem') + ' há ' + total + ' de sono no diário de ' + sleepLabel() + '.' :
+            'Último registo de ' + sleepLabel() + ' · ' + sleepLength(sleepMinutes(last)) + '. ' + sleepRange(last) + '.';
+          say(reply, 'idle',[familyAction(L.title,() => openSleep(day || (last && wakeDay(last)) || todayIso()))]);
+        } else say('Só consulto o sono com a tua autorização.', 'idle',[el('div',{class:'cvguide'},sleepShortcut(),prefs())]);
+        lastSaid = null;
+      } else if (open) say('Aqui tens o diário de sono.', 'idle',[sleepShortcut()]);
+      else if (talking || /\d|\b(?:das|ate|regista|registar|horas|entre)\b/.test(words))
+        say('Diz-me as duas horas, por exemplo, «Dormiu das 21h às 7h30».', 'idle',[sleepShortcut()]);
+      else say('E tu, como estás a sentir-te?', 'care');
+      return true;
+    };
+
     // Aplica a mudança, guarda e deixa «Desfazer» no balão (volta ao diário como estava antes).
     const applyUndo = (fn, okText, acts) => {
-      const snap = JSON.stringify(state.log);
-      fn(); save(); refresh(); closePanel(); if (okText !== NV.PHRASES.reaction) char.dataset.joy = 'sim';
-      const undo = el('button', { class: 'ghost small', onclick: () => { state.log = JSON.parse(snap); save(); refresh(); say(C.undone, 'idle'); } }, t().nvUndo);
+      const valid = nvScope(), snap = JSON.stringify(state.log);
+      fn();
+      if (!save({ verify: true })) return false;
+      refresh(); closePanel(); if (okText !== NV.PHRASES.reaction) char.dataset.joy = 'sim';
+      const after = JSON.stringify(state.log);
+      const undo = el('button', { class: 'ghost small', onclick: () => {
+        if (!valid() || !alive() || JSON.stringify(state.log) !== after) return;
+        if (!saveMealLog(JSON.parse(snap))) return;
+        refresh(); say(C.undone, 'idle');
+      } }, t().nvUndo);
       say(okText, okText === NV.PHRASES.reaction ? 'care' : 'happy', [...(acts || []), undo]);
     };
     // Cartão para corrigir ou apagar: diz exatamente o que vai mudar.
     const fixCard = (title, lines, sub, btn, apply, okText, danger) => {
-      const saveIt = () => applyUndo(apply, okText);
+      const saveIt = proposal(() => applyUndo(apply, okText));
       panel.replaceChildren(...[head(title), sub && el('p', { class: 'muted' }, sub), el('ul', { class: 'nvitems nvfix' }, lines.map(l => el('li', {}, l))),
         el('div', { class: 'btnrow' }, el('button', { class: danger ? 'danger' : 'primary', onclick: saveIt }, btn)),
         el('p', { class: 'fine' }, t().nvSayYes)].filter(Boolean));
@@ -4548,8 +13628,8 @@
     };
     // «O ovo correu bem / correu mal»: marca a resposta do alergénio, depois de confirmar.
     const checkCard = (e, bad) => {
-      const saveIt = () => applyUndo(() => { e.checked = true; e.reaction = bad; }, bad ? NV.PHRASES.reaction : C.checkOk,
-        bad ? [el('p', { class: 'info' }, t().algEmergency)] : null);
+      const saveIt = proposal(() => askHealth() && applyUndo(() => { e.checked = true; e.reaction = bad; }, bad ? NV.PHRASES.reaction : C.checkOk,
+        bad ? [el('p', { class: 'info' }, t().algEmergency)] : null));
       const draw = () => panel.replaceChildren(...[head(t().checkEyebrow),
         el('p', {}, el('b', {}, t().checkTitle(foodName(e.food)))), el('p', { class: 'muted' }, `${t().meals[e.meal] || t().mealOther} · ${longDay(e.date)}`),
         el('div', { class: 'chips' }, [[false, t().checkNone], [true, t().checkYes]].map(([v, label]) =>
@@ -4573,16 +13653,21 @@
         const empty = MEALS.filter(m => !foods(m).length).map(mealLow);
         text = `${when}, ${who} comeu: ${parts.join('; ')}.` + (empty.length ? ` ${n ? 'Ficou sem registo' : 'Ainda sem registo'}: ${joinPt(empty)}.` : '');
       }
-      say(text, rows.length ? 'happy' : 'idle', [dayBtn(date)]);
+      say(text, rows.length ? 'happy' : 'idle', [dayBtn(date),
+        ...(rows.length && !meal ? [familyAction(t().handoff.short, () => openHandoff(date))] : [])]);
     };
     // «O que lhe dou hoje?»: até 3 alimentos do plano guiado ainda por provar; com o plano feito, repetir um de que gostou.
     const suggestReply = () => {
+      if (healthPaused()) return say(t().privacyV2.hold, 'idle');
+      if (!stageKnown()) return say(state.baby.premature ? t().profPrematureNote : t().safety.preview, 'idle');
       const path = buildPath();
       let list = path.cur >= 0 ? path.weeks.slice(path.cur).flat().filter(x => !path.tried.has(x.id)) : [], text = '';
       if (list.length) text = `Do plano da app, ainda por provar: ${joinPt(list.slice(0, 3).map(f => low(fname(f))))}. Escolhe o que te der mais jeito.`;
       else {
         const recent = new Set(state.log.filter(e => e.date >= dateFor(3)).map(e => e.food));
-        list = [...new Set(state.log.filter(e => e.like === 1).map(e => e.food))].filter(id => !recent.has(id)).map(id => F.byId.get(id)).filter(Boolean);
+        const { fits } = recipeFits();
+        list = tasteTrail().filter(x => x.last.date <= todayIso() && x.last.like === 1 && x.last.checked &&
+          !recent.has(x.id) && fits(x.id)).map(x => F.byId.get(x.id));
         if (list.length) text = `Que tal repetir um de que gostou? ${joinPt(list.slice(0, 3).map(f => low(fname(f))))}.`;
       }
       const planBtn = el('button', { class: 'ghost small', onclick: () => { if (onLeave) onLeave(); tab = 'path'; render(); window.scrollTo(0, 0); } }, t().pathOpen);
@@ -4616,7 +13701,7 @@
         fixCard(t().nvFixTitle, [`${foodName(c.from)} → ${foodName(c.to)}`], `${t().meals[e.meal] || t().mealOther} · ${longDay(e.date)}`, t().nvFixSave, () => {
           const dup = state.log.find(x => x !== e && x.date === e.date && x.meal === e.meal && x.food === c.to);
           if (dup) { if (c.like !== null) dup.like = c.like; state.log = state.log.filter(x => x !== e); }
-          else { e.food = c.to; if (c.like !== null) e.like = c.like; }
+          else { e.food = c.to; delete e.amount; if (c.like !== null) e.like = c.like; }
         }, C.fixSaved);
         return true;
       }
@@ -4651,11 +13736,12 @@
       else if (r.mood === 'proud') { char.dataset.joy = 'palmas'; say(pickNew(NV.PHRASES.proud), 'happy'); }
       else if (r.mood === 'ok' && !r.items.length) { char.dataset.joy = 'rir'; say(pickNew(NV.PHRASES.ok), 'happy'); }
       else if (!r.items.length) { char.dataset.joy = 'nao'; say(NV.PHRASES.notUnderstood, 'idle'); }
-      if (r.items.length) confirmCard(r, !r.mood);
+      // Uma referência a um alimento num pedido de ajuda não é uma refeição.
+      if (r.items.length && r.mood !== 'help') confirmCard(r, !r.mood);
     };
     // Resposta com IA. As redes de segurança não dependem do que o Claude disser: os botões de ajuda e o aviso do 112
     // aparecem sempre que a frase da pessoa os pede, e nada se guarda sem o cartão de confirmação.
-    const aiReply = (out, r, route, live) => {
+    const aiReply = (out, r, route) => {
       const log = out.log && Array.isArray(out.log.items) ? out.log : null;
       const items = log ? log.items.filter(x => x && F.byId.has(x.food)).map(x => ({ id: x.food, like: { liked: 1, neutral: 0, disliked: -1 }[x.like] ?? null })) : [];
       const reaction = r.reaction || !!(log && log.reaction);
@@ -4663,138 +13749,538 @@
       const mood = crisis ? 'care' : ['happy', 'care'].includes(out.mood) ? out.mood : 'idle';
       const acts = [crisis && helpBtns(), reaction && !items.length && el('p', { class: 'info' }, t().algEmergency),
         mood === 'care' && !crisis && !reaction && !items.length && breathBtn()].filter(Boolean);
-      say(out.say.trim().slice(0, 600), mood, acts, null, live);
+      say(out.say.trim().slice(0, 600), mood, acts, null);
       if (nuvemTest && out.times) timesNote.textContent = timesLine(out.times);
+      if (crisis) return;
       if (items.length) confirmCard({ items, meal: MEALS.includes(log.meal) ? log.meal : null, daysAgo: [0, 1, 2].includes(log.days_ago) ? log.days_ago : 0, reaction }, false);
       else if (typeof out.journal === 'string' && out.journal.trim()) journalCard(out.journal.trim(), false);
     };
-    const understand = text => {
+    const privateHint = SR ? 'Sem registos · Diz «Voltar ao diário» para sair.' : 'Sem registos · Toca em «Sair» para voltar ao diário.';
+    const confideBtn = companion && el('button', { type: 'button', class: 'cvconfide', 'aria-pressed': 'false',
+      title: 'Só desabafar, sem apontar nada no diário', onclick: () => {
+        cancelMic();
+        understand(companion.private() ? 'Sair do desabafo' : 'Quero só desabafar');
+      } }, 'Desabafar');
+    // Esta opção só existe no ensaio explicitamente aberto no computador local.
+    const freeLabel = free && el('span', { 'aria-live': 'polite' });
+    const freeButton = free && el('button', { type: 'button', class: 'cvgen', onclick: () => {
+      if (pending) return;
+      const resume = listening || byVoice;
+      cancelMic();
+      byVoice = resume;
+      switchFree(!free.active());
+    } });
+    const freeBar = free && el('div', { class: 'cvgenbar' }, freeLabel, freeButton);
+    const showFree = () => {
+      if (!free) return;
+      const confiding = companion.private();
+      if (confiding) {
+        freeLabel.textContent = free.active() ? 'IA local · Uso a última troca como contexto durante 90 segundos.' :
+          SR ? 'IA de conversa desligada. Diz «Ativa a IA no desabafo».' : 'IA de conversa desligada neste desabafo.';
+      } else {
+        freeLabel.textContent = free.active() ? 'IA local · 3 trocas em memória. Frases novas só em texto.' :
+          SR ? 'Conversa livre · IA neste computador. Diz «Ativa a conversa livre».' : 'Conversa livre · IA neste computador.';
+      }
+      freeButton.textContent = free.active() ? 'Desligar' : 'Ativar';
+      freeButton.setAttribute('aria-pressed', String(free.active()));
+      freeButton.setAttribute('aria-label', (free.active() ? 'Desligar' : 'Ativar') +
+        (confiding ? ' a IA no desabafo' : ' a conversa livre'));
+    };
+    showFree();
+    const switchFree = value => {
+      ++turn;
+      stopBreath(); clearContext(); free.toggle(value, companion.private()); showFree();
+      if (companion.private()) heard.textContent = privateHint;
+      say(value ? NV.PHRASES.listening : NV.PHRASES.notSaved, 'idle');
+    };
+    const clearContext = () => {
+      free?.cancel(); free?.forget();
+      mealHint = null;
+      companion?.reset();
+      lastText = lastJoy = ''; lastSaid = null;
+      typeInput.value = '';
+      heard.textContent = ''; sayP.textContent = ''; sayActions.replaceChildren();
+    };
+    const setConfide = value => {
+      clearContext(); companion.setPrivate(value);
+      if (free) { free.toggle(false); showFree(); }
+      root.classList.toggle('confiding', value);
+      confideBtn.setAttribute('aria-pressed', String(value));
+      confideBtn.textContent = value ? 'Sair' : 'Desabafar';
+      confideBtn.title = value ? 'Sair do desabafo' : 'Só desabafar, sem apontar nada no diário';
+      confideBtn.setAttribute('aria-label', confideBtn.title);
+      for (const b of [aiBtn, nameBtn, bookBtn]) b.hidden = value;
+      heard.textContent = value ? privateHint : 'De volta à conversa';
+    };
+    const setCallSound = value => {
+      voiceOverride = !resting && value;
+      voiceBtn?.setAttribute('aria-pressed', String(voiceOverride));
+    };
+    const companionAction = (action, text) => {
+      ++turn;
+      if (action === 'sound' || action === 'mute') {
+        setCallSound(action === 'sound');
+        if (pending?.review && audibleNow()) pending.review();
+        else say(audibleNow() ? NV.PHRASES.listening : 'Continuo aqui, com o som desligado.', 'idle');
+      } else if (action === 'private' || action === 'resume') {
+        const listenOnly = /\b(?:conselhos|solucoes|perguntas|perguntes|oucas|ouvisses|escutes|ouve|escuta|ouvir|escutar|ouvid[oa])\b/.test(NV.norm(text));
+        closePanel();
+        if (!listenOnly || !companion.private() || free?.active()) setConfide(action === 'private');
+        const start = listenOnly ? companion.listen() : NV.PHRASES.checkin.reply.sad;
+        say(companion.private() ? start : NV.PHRASES.listening, 'care');
+      } else if (action === 'forget') {
+        closePanel(); clearContext(); heard.textContent = 'Limpei o contexto desta conversa. O diário ficou como estava.';
+        say(NV.PHRASES.notSaved, 'idle');
+      } else if (action === 'hush') {
+        if (pending?.sleep) closePanel();
+        byVoice = false; stopCut(false); hush(); setMood(char, 'idle');
+        sayP.textContent = NV.PHRASES.chat.hush.say[0]; sayActions.replaceChildren();
+        heard.textContent = t().nvTapAgain;
+      } else if (action === 'bye') {
+        byVoice = false; closePanel();
+        say(NV.PHRASES.chat.bye.say[0], 'idle', null, null, { finished: () => {
+          if (alive() && !document.hidden) onView.change('desligar');
+        } });
+      } else if (action === 'breath') breathe();
+    };
+    // Esta via só pode escolher uma resposta ou iniciar a pausa pedida.
+    // A classificação da conversa nunca escreve no diário.
+    const accompany = (text, r, cue) => {
+      if (r.chat === 'repeat') { chatReply('repeat'); return; }
+      const reply = companion.respond(text, r, new Date().getHours(), cue);
+      if (reply?.breath) { breathe(); return; }
+      if (!reply) { localReply(r); return; }
+      if (reply.joy) char.dataset.joy = reply.joy;
+      say(reply.text, reply.mood);
+    };
+    const wishOffer = topic => {
+      const current = nvScope();
+      return [el('button', { type: 'button', class: 'linkish nvwish', onclick: () => {
+        if (!alive() || !current() || !nvRemembers() || companion?.private() || pending) return;
+        ++turn; cancelMic(); hush(); clearContext(); bubble.hidden = true;
+        if (free) { free.toggle(false); showFree(); }
+        openCaderno(null, topic);
+      } }, 'Perguntar amanhã…')];
+    };
+    const generateReply = (text, spoken, current, mood, fallback, topic) => {
+      const valid = () => current() && !document.hidden && free.active();
+      setMood(char, 'think');
+      sayP.textContent = 'Estou a pensar…'; sayActions.replaceChildren(); bubble.hidden = false;
+      const generating = free.ask(text, valid);
+      if (spoken && byVoice) watchCut(true);
+      generating.then(answer => {
+        if (!valid()) return;
+        stopCut(false);
+        if (answer) say(answer, mood, topic ? wishOffer(topic) : null);
+        else if (fallback) fallback();
+        else say(NV.PHRASES.company.check, 'care');
+      });
+    };
+    const understand = (text, spoken = false) => {
       text = String(text || '').trim();
       if (!text) return;
+      if (free?.busy()) { ++turn; free.cancel(); }
       const t0 = heardAt || Date.now(); heardAt = 0;
-      begin(); stopBreath(); heard.textContent = '«' + text + '»'; aiNote.textContent = '';
+      // Guardar a refeição indicada sem alimentos só até à resposta seguinte.
+      const hint = mealHint;
+      mealHint = null;
+      // Não iniciar um novo turno, falar por cima da mãe, apagar o cartão ou enviar
+      // o pedido à IA. Uma ordem por escrito também nunca liga o microfone.
+      const camera = onView && NV.viewCommand?.(text, nvName());
+      if (camera && (!companion?.private() || ['perto', 'mundo', 'desligar'].includes(camera))) {
+        heard.textContent = companion?.private() ? privateHint : '«' + text + '»';
+        if (pending && (/^(guia|colhe):/.test(camera) || ['outra', 'receita', 'falta'].includes(camera))) {
+          say('Primeiro confirma ou cancela a proposta no cartão.', 'idle'); return;
+        }
+        const response = onView.change(camera);
+        if (response) {
+          ++turn;
+          if (response.actions) say(response.text, 'idle', guideButtons(response.actions));
+          else say(response, 'idle');
+          return;
+        }
+        if (spoken && byVoice && !quiet && alive()) listen(true);
+        return;
+      }
+      stopBreath(); heard.textContent = companion?.private() ? privateHint : '«' + text + '»'; aiNote.textContent = '';
       // «Hum», «hã»: não é uma mensagem. Em mãos livres, a nuvem continua a ouvir.
       if (NV.filler(text)) { if (byVoice && !quiet && alive()) listen(true); return; }
-      lastText = text; delete char.dataset.joy;
+      delete char.dataset.joy;
+      const r = NV.parse(text, F.foods);
+      if (!pending || pending.sleep) r.doubt = NV.doubt(text, F.foods, r);
+      const control = companion && window.DiaryCompanion.control(text);
+      const mode = free?.control(text);
+      if (mode && companion.private()) {
+        if (mode === 'confide-on' || mode === 'confide-off' || mode === 'off') switchFree(mode === 'confide-on');
+        else say('Para manter o desabafo separado, diz «Ativa a IA no desabafo».', 'care');
+        return;
+      }
+      if (mode === 'confide-on' || mode === 'confide-off') {
+        say('Para começar, diz «Quero só desabafar».', 'idle'); return;
+      }
+      if (mode) {
+        if (pending) {
+          if (mode === 'off') { free.toggle(false); showFree(); }
+          say('Primeiro confirma ou cancela a proposta no cartão.', 'idle');
+        } else switchFree(mode === 'on');
+        return;
+      }
+      const risk = free?.risk(text);
+      if (risk === 'help') r.mood = 'help';
+      if (risk === 'health' && !r.reaction && !r.cmd && !r.journal && r.mood !== 'help') {
+        r.doubt = { kind: 'health', guide: r.doubt?.guide };
+      }
+      // «Não aguento mais» não é uma recusa do cartão. Nunca esperar por uma
+      // resposta remota antes de disponibilizar ajuda durante a chamada.
+      if (r.mood === 'help' && (pending || control || !externalTest())) {
+        ++turn; closePanel(); companion?.reset();
+        if (free) { free.toggle(false); showFree(); }
+        say(NV.PHRASES.help, 'care', [helpBtns()]); return;
+      }
+      if (control && !r.journal && r.mood !== 'help' && r.doubt?.kind !== 'health') {
+        companionAction(control, text); return;
+      }
+      if (sleepTurn(text,r,risk)) return;
+      // A personagem reconhece algumas intenções mesmo pelo teclado, sem
+      // enviar a frase ao modelo. Ações, saúde e propostas têm precedência.
+      const cue = companion && !externalTest() && !pending && !onView.dish() && !risk &&
+        (!r.doubt || r.doubt.kind === 'unknown') ? companion.notice(text, r) : '';
+      if (['change', 'missed', 'repeated'].includes(cue)) free?.forget();
+      if (companion?.private()) {
+        const my = ++turn;
+        // Neste modo não consultar nem alterar o diário, o Caderno ou o nome.
+        // A conversa livre nunca concede autorização para gerar num desabafo.
+        heard.textContent = privateHint;
+        if (r.doubt?.kind === 'health' || r.reaction) { doubtReply({ kind: 'health', guide: r.doubt?.guide }); return; }
+        const safe = { ...r, items: [], cmd: null, journal: null, doubt: r.doubt?.kind === 'unknown' ? r.doubt : null };
+        if (free?.active() && !cue && !risk && !free.journal(text) && !r.cmd && !r.journal && !r.items.length &&
+            !r.yes && !free.refusal(text) && !NAME_RE.test(text) && !['repeat','real','who','bye','hush'].includes(r.chat)) {
+          const scope = nvScope();
+          generateReply(text, spoken, () => my === turn && alive() && scope() && companion.private(), 'care', () => accompany(text, safe, cue));
+        } else accompany(text, safe, cue);
+        return;
+      }
+      if (!pending && !onView?.dish() && !risk && !r.reaction && !r.journal && r.doubt?.kind !== 'health') {
+        const words = NV.norm(text).replace(/^nuvem /,'').replace(/ por favor$/,'');
+        const summary = /^(?:(?:mostra|faz|prepara|quero)(?: me)? (?:um |o )?)?resumo (?:do dia )?para (?:a familia|a creche|o pai|a mae|os avos|a avo|o avo)$/.test(words);
+        const dinner = words.match(/^(?:(?:o que podemos|o que vamos|sugere um|quero um) )?jantar (?:para todos|em familia|para a familia)(?: em ([1-9]\d?) minutos?)?(?: para ([1-9]) adultos?)?$/);
+        if (summary || dinner) {
+          ++turn;
+          lastText = ''; mealHint = null;
+          if (summary) say('Escolhe as refeições e revê o resumo antes de o partilhares.', 'idle',
+            [familyAction(t().handoff.title, () => openHandoff())]);
+          else say('Vamos procurar um jantar que dê para todos?', 'happy',
+            [familyAction(t().familyMeal.title, () => openFamilyMeal({minutes:Number(dinner[1] || 30), adults:Number(dinner[2] || 2)}))]);
+          return;
+        }
+      }
+      // Só os comandos que precisam da formulação original a usam até ao
+      // turno seguinte. O contexto da companhia é composto por etiquetas.
+      lastText = !companion || r.chat || r.items.length || pending ? text : '';
       const named = text.match(NAME_RE);
       if (named && cleanName(named[1])) { closePanel(); setName(cleanName(named[1])); return; }
-      const r = NV.parse(text, F.foods);
-      if (!pending) r.doubt = NV.doubt(text, F.foods, r);
-      if (r.mood) nvMark(r.mood);
+      const localCare = NV.CARE.includes(r.mood) && !r.cmd && !r.journal && !r.reaction &&
+        !r.items.length && !pending && !onView?.dish() && !r.doubt && !risk;
+      const localCall = companion && !externalTest() && (!!free || directCall || spoken || !!cue || localCare);
+      if (!r.cmd && !r.journal && !r.reaction && !r.mood && !pending && !onView?.dish() && r.doubt?.kind !== 'health') {
+        const start = !r.items.length && NV.mealStart(text);
+        if (start) {
+          ++turn;
+          mealHint = { ...start, current: nvScope(), until: Date.now() + 90000, today: todayIso() };
+          const day = ['hoje', 'ontem', 'anteontem'][start.daysAgo];
+          say(t().meals[start.meal] + ' de ' + day + '. Que alimentos provou? Podes dizer vários.', 'idle');
+          return;
+        }
+        if (hint && hint.current() && Date.now() < hint.until && hint.today === todayIso() &&
+            r.items.length && !r.meal && (!r.doubt || r.doubt.kind === 'food')) {
+          r.meal = hint.meal;
+          if (!/\b(hoje|ontem|anteontem)\b/.test(NV.norm(text))) r.daysAgo = hint.daysAgo;
+          r.doubt = null;
+        }
+      }
+      const creative = free?.active() && !pending && !r.cmd && !r.journal && !r.reaction &&
+        !onView.dish() && !risk && free.creative(text);
+      if (creative) {
+        // Uma maçã numa história ou uma cor não são uma prova do bebé.
+        r.items = []; r.doubt = null;
+      }
+      // Falar da própria refeição ou do cansaço de cozinhar não é afirmar
+      // que o bebé provou o alimento. Conservar os comandos explícitos.
+      if (localCall && !pending && !r.cmd && !r.reaction && !r.journal && !r.doubt && !onView.dish() &&
+          r.items.length && !/\b(comeu|provou|dei|demos|regista|registar|anota|guarda|gravar?|aponta|almocou|lanchou|jantou)\b/.test(NV.norm(text)) &&
+          (r.mood || /\b(comi|comprei|cozinhei|preparei|fiz|vou fazer|vou comprar|estou a fazer|tenho de preparar|apetece me)\b/.test(NV.norm(text)))) {
+        r.items = [];
+      }
+      if (r.mood && !localCall) nvMark(r.mood);
       // Um pedido sobre o diário passa à frente do «sim/não» («apaga o lanche» não é um «não»); «apaga» sozinho continua a ser.
       const cmdNow = !!r.cmd && r.mood !== 'help' && !(r.cmd.ask && pending);
-      if (pending && !cmdNow && !r.journal && !r.items.length && (r.yes || r.no)) {
-        if (r.yes) pending.save(); else { closePanel(); char.dataset.joy = 'nao'; say(NV.PHRASES.notSaved, 'idle'); }
+      if (pending && /^(?:podes repetir|repete|diz outra vez|nao ouvi|le o resumo|repete o resumo)(?: por favor)?$/.test(NV.norm(text))) {
+        if (pending.review) pending.review(); else chatReply('repeat');
         return;
+      }
+      if (pending && /^(?:nuvem )?(?:espera|um momento|pausa)(?: por favor)?$/.test(NV.norm(text))) {
+        if (spoken && byVoice && !quiet && alive()) listen(true);
+        return;
+      }
+      if (pending?.revise && pending.revise(text, spoken)) return;
+      if (!pending && !r.cmd && !r.journal && !r.doubt && !r.mood && r.items.length) {
+        const batch = NV.splitMeals(text, F.foods);
+        if (batch?.groups) {
+          ++turn; closePanel();
+          confirmCard(batch, true);
+          return;
+        }
+        if (batch?.ask || r.mixedMeals || (r.items.length > 1 && /\bou\b/.test(NV.norm(text).replace(/\bmais ou menos\b/g, '')))) {
+          ++turn;
+          say(batch || r.mixedMeals ? 'Diz a refeição antes de cada lista. Por exemplo, «Ao almoço morango e ao lanche pera».' :
+            'Quais provou? Podes dizer vários alimentos juntos.', 'idle');
+          return;
+        }
+      }
+      if (pending && /^(?:sim )?(?:mas )?(?:nao guardes|cancela)(?: por favor)?$/.test(NV.norm(text))) r.no = true;
+      if (pending && !cmdNow && !r.journal && !r.items.length && (r.yes || r.no)) {
+        if (r.yes) { if (spoken && pending.needsReview?.()) return; pending.save(); } else { closePanel(); char.dataset.joy = 'nao'; say(NV.PHRASES.notSaved, 'idle'); }
+        return;
+      }
+      const dish = onView?.dish();
+      const tasting = dish && NV.plateReply(text, F.foods, r, dish.foods);
+      if (tasting) {
+        ++turn; closePanel();
+        if (tasting.none) { onView.done(); say(NV.PHRASES.notSaved, 'idle'); }
+        else if (tasting.ask) say('Diz só o que provou deste prato. Se não provou, diz «Não provou nada».', 'idle');
+        else confirmCard(tasting, true, dish);
+        return;
+      }
+      // Uma resposta ao reencontro nunca serve para confirmar uma refeição.
+      if (!pending && !dish && !r.cmd && !r.journal && !r.items.length && !r.reaction && !risk &&
+          Object.values(NV.PHRASES.tomorrow).includes(lastSaid?.[0])) {
+        const s = NV.norm(text);
+        const key = /^(?:sim|(?:sim )?(?:consegui|deu|um bocadinho|um pouco))$/.test(s) ? 'yes' :
+          /^(?:ainda )?nao(?: consegui| deu| tive tempo)?$/.test(s) ? 'no' :
+          /^(?:passo|outra coisa|muda de assunto|prefiro nao falar disso)$/.test(s) ? 'skip' : '';
+        if (key) { ++turn; say(NV.PHRASES.moment[key], key === 'yes' ? 'happy' : 'care'); return; }
       }
       // Um «sim» ou «não» solto só conta quando a nuvem perguntou alguma coisa («Guardo?» ou outra pergunta):
       // de resto é a mãe a acompanhar a conversa, e a nuvem não responde a isso.
-      if (NV.backchannel(text) && !(lastSaid && /\?\s*$/.test(lastSaid[0]))) { if (byVoice && !quiet && alive()) listen(true); return; }
+      const follow = free?.active() && !pending && free.follows() && NV.backchannel(text);
+      if (!follow && NV.backchannel(text) && !(lastSaid && /\?\s*$/.test(lastSaid[0])) && (!localCall || pending || r.yes)) { if (byVoice && !quiet && alive()) listen(true); return; }
+      const hadCard = !!pending;
       closePanel();
       setMood(char, 'think');
-      // Os pedidos sobre o diário são sempre feitos aqui, mesmo com o modo IA de teste ligado.
-      if (!aiOn() || (cmdNow && !(r.cmd.type === 'check' && !r.items.length && !pendingAlg().length))) { setTimeout(() => { if (alive()) localReply(r); }, 450); return; }
-      // Com IA. Os botões do SNS 24 e do 112 aparecem logo, sem esperar pela resposta.
-      const my = ++turn, before = lastSaid ? lastSaid[0] : '';
+      const my = ++turn, validScope = nvScope();
+      const current = () => my === turn && alive() && validScope();
+      // Só a confirmação no Caderno guarda o tema.
+      const wishText = !hadCard && !dish && !risk && !r.cmd && !r.journal && !r.items.length &&
+        !r.reaction && !text.includes('?') && companion && nvRemembers() &&
+        /^(?:tenho saudades|sinto falta) de (?:voltar a )?([a-z]+)$/.exec(NV.norm(text));
+      const topic = wishText && Object.keys(wishTopics).find(k => NV.norm(wishTopics[k]) === wishText[1]);
+      if (topic && !free?.active()) {
+        say(NV.PHRASES.company.hobby, 'care', wishOffer(topic)); return;
+      }
+      // Os pedidos do diário continuam locais, mesmo em modo de ensaio.
+      if (localCall && !r.journal && !r.cmd && !r.items.length && !r.reaction &&
+          (!r.doubt || r.doubt.kind === 'unknown')) {
+        // Não enviar confirmações, o desabafo, dados do perfil ou pedidos do diário.
+        // Cumprimentos, controlo e apresentação mantêm as falas revistas da Zara.
+        const story = r.chat === 'sing' && /\b(?:historia|conto)\b/.test(NV.norm(text));
+        // «Olá Nuvem» também pode introduzir uma frase inteira. Uma saudação
+        // isolada continua a ter a fala gravada da Zara.
+        const more = ['hello','morning','afternoon','night'].includes(r.chat) &&
+          /^(?:(?:ola |oi )?(?:bom dia|bons dias|boa tarde|boa noite)|ola|oi)(?: nuvem)? (?:\S+ ){3,}\S+/.test(NV.norm(text));
+        const recorded = free?.active() && audibleNow() && !follow && free.familiar(text);
+        // Uma descoberta pode ter uma continuação pessoal. Com autorização,
+        // deixar esse relato no mesmo contexto das mensagens seguintes.
+        const storyCue = ['words', 'news', 'win'].includes(cue);
+        if (free?.active() && (!cue || storyCue) && !recorded && !hadCard && !dish && (follow || (!r.yes && !free.refusal(text))) &&
+            (!r.chat || story || more || ['work','ajuda','humor','pausa'].includes(r.chat))) {
+          if (risk) {
+            say('Não consigo ajudar com esse pedido aqui. Podemos falar de outra coisa?', 'care'); return;
+          }
+          const fallback = storyCue || NV.CARE.includes(r.mood) || r.mood === 'proud' ? () => accompany(text, r, cue) : null;
+          generateReply(text, spoken, () => current() && !companion.private(), NV.CARE.includes(r.mood) ? 'care' : 'idle', fallback, topic);
+          return;
+        }
+        setTimeout(() => { if (current() && !document.hidden) accompany(text, r, cue); }, 230); return;
+      }
+      if (!externalTest() || (cmdNow && !(r.cmd.type === 'check' && !r.items.length && !pendingAlg().length))) {
+        setTimeout(() => { if (current()) localReply(r); }, 450); return;
+      }
+      // Não reenviar uma resposta local (pode ter dados do diário) ao classificador de tom.
+      const valid = () => current() && aiOn();
       sayP.textContent = '…'; sayActions.replaceChildren(...(r.mood === 'help' ? [helpBtns()] : [])); timesNote.textContent = ''; bubble.hidden = false;
-      if (curLive) { curLive.cut = true; curLive = null; }
-      let live = null, started = false, lastVis = '';
-      nuvemRoute(text, r, before).then(route => {
-        if (my !== turn || !alive()) return null;
+      let started = false;
+      nuvemRoute(text, r).then(route => {
+        if (!valid()) return;
         route.refuse = NV.AI.refuseRe.test(NV.norm(text));
         if (route.tone === 'crise' && !sayActions.querySelector('.nvcall')) sayActions.replaceChildren(helpBtns());
-        try { if (state.nuvemVoice && nuvemVoiceOk() && ptVoices().length) { speechSynthesis.cancel(); live = curLive = streamTalk(['emocional', 'crise'].includes(route.tone)); } } catch { live = null; }
-        return nuvemAsk(text, { route, t0, onText: vis => {
-          if (my !== turn || !alive()) return;
-          lastVis = vis;
+        return nuvemAsk(text, { route, t0, valid, onText: vis => {
+          if (!valid()) return;
           if (!started) { started = true; setMood(char, 'talk'); bubble.classList.remove('in'); void bubble.offsetWidth; bubble.classList.add('in'); }
           sayP.textContent = vis.trim();
-          if (live) live.feed(vis, false);
         } }).then(out => {
-          if (my !== turn || !alive()) return;
-          if (live) live.feed(lastVis, true);
-          aiReply(out, r, route, live);
+          if (valid() && out) aiReply(out, r, route);
         });
       }).catch(err => {
-        if (my !== turn || !alive()) return;
-        if (live) { live.cut = true; hush(); }
+        if (!valid()) return;
         aiNote.textContent = t().nvAiFail(err.status === 401 ? t().nvAiBadKey : err.status === 429 ? t().nvAiLimit : err.status >= 500 ? t().nvAiBusy
           : err.status === 400 || err.status === 403 || err.status === 404 ? (err.detail || String(err.status)) : err.detail === 'refusal' ? t().nvAiRefused : t().nvAiOffline);
         localReply(r);
       });
     };
-    // Voz para texto: usa o serviço do próprio telemóvel (Apple ou Google). A app não grava nem guarda o áudio.
+    // Fora da prévia local o reconhecimento continua a ser o do dispositivo.
     const micWord = micText || t().nvListen;
     const micLabel = el('span', {}, micWord);
     const micBtn = el('button', { class: 'primary nvmic' }, icon('mic', 20), micLabel);
+    let discard = false;
     const stop = () => { try { if (rec) rec.stop(); } catch { /* já parou */ } };
+    const cancelMic = () => {
+      if (free?.busy()) { ++turn; free.cancel(); sayP.textContent = ''; setMood(char, 'idle'); }
+      byVoice = false; stopCut(false);
+      if (char.dataset.mood === 'talk') { hush(); setMood(char, 'idle'); }
+      if (listening) { discard = true; stop(); }
+    };
+    const suspend = () => {
+      ++turn; cancelMic(); stopBreath(); hush();
+      if (companion) {
+        clearContext(); closePanel();
+        if (free) { free.toggle(false); showFree(); }
+        heard.textContent = t().nvTapAgain;
+        bubble.hidden = true;
+      }
+    };
+    const restTalk = () => {
+      if (resting) { cancelMic(); typeForm.hidden = false; voiceOverride = null; }
+      showFree();
+      const note = root.querySelector('.cvfine, .nvcontrols .fine');
+      if (note) note.textContent = voiceInfo();
+      if (onView) zoneRelayout();
+    };
+    window.addEventListener('pn-rest', restTalk);
+    const hideMic = () => { if (document.hidden) suspend(); };
+    const changedProfile = e => {
+      if (companion && (!e.key || [ME_KEY, AI_MEM, AI_CHAT, AI_KEY, KEY, ACC_KEY].includes(e.key))) suspend();
+    };
+    document.addEventListener('visibilitychange', hideMic);
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('storage', changedProfile);
     // auto = a nuvem voltou a ouvir sozinha depois de falar: se não ouvir nada ou não puder, fica calada.
     const listen = auto => {
       auto = auto === true;
-      begin();
+      if (document.hidden || !alive()) return;
       if (!SR) { if (!auto) { typeForm.hidden = false; typeInput.focus(); } return; }
-      if (listening) { if (!auto) stop(); return; }
+      if (listening || cut) {
+        if (!auto && cut && free?.busy()) {
+          ++turn; free.cancel(); sayP.textContent = NV.PHRASES.listening; stopCut(true);
+        } else if (!auto) cancelMic();
+        return;
+      }
+      if (!auto) { ++turn; emptyRounds = 0; free?.cancel(); }
+      discard = false;
       stopBreath();
-      let failed = false, text = '', silenceT = null, capT = null;
+      let failed = false, partial = false, text = '', silenceT = null, capT = null;
       // Ouve em contínuo e só fecha a frase depois de um silêncio a sério (config.js > nuvem.silenceMs), para uma pausa
       // a meio («o jantar foi… cenoura») não cortar a mãe; os bocados juntam-se numa só mensagem.
       const silence = (CFG.nuvem && CFG.nuvem.silenceMs) || 1600;
       try {
         hush(); if (aiNote.dataset.cut) { aiNote.textContent = ''; delete aiNote.dataset.cut; }
-        rec = new SR();
+        const valid = nvScope();
+        const reader = rec = new SR();
         rec.lang = 'pt-PT'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+        if (localSpeech) {
+          reader.silenceMs = silence;
+          reader.onaudiostart = () => {
+            if (reader !== rec || discard || !alive() || !valid() || document.hidden) return;
+            micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
+            setMood(char, 'listen');
+            if (!auto) sayP.textContent = NV.PHRASES.listening;
+          };
+          reader.onaudioend = () => {
+            if (rec !== reader || discard || !alive() || !valid()) return;
+            micLabel.textContent = 'A perceber…';
+            micBtn.classList.remove('on');
+            setMood(char, 'think');
+          };
+        }
         rec.onresult = e => {
+          if (reader !== rec || discard || !valid() || !alive()) return;
+          partial = [...e.results].some(result => result.isFinal === false);
           text = [...e.results].map(res => res[0].transcript.trim()).filter(Boolean).join(' ');
-          heard.textContent = '«' + text + '»';
+          heard.textContent = companion?.private() ? privateHint : '«' + text + '»';
           nvAim(char, null, { s: -1.4, tilt: -40 }); // cada bocadinho que ouve: inclina-se e estica-se para a mãe
           clearTimeout(silenceT); if (text) silenceT = setTimeout(stop, silence);
         };
-        rec.onerror = e => { failed = e.error !== 'no-speech'; if (!auto) byVoice = false; if (!auto && e.error !== 'aborted' && alive()) say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle'); };
+        rec.onerror = e => {
+          if (reader !== rec) return;
+          text = '';
+          if (discard) return;
+          failed = e.error !== 'no-speech';
+          if (!auto || failed) byVoice = false;
+          if (e.error === 'aborted' || !alive() || !valid() || document.hidden) return;
+          if (localSpeech && failed && e.message) say(e.message, 'idle');
+          else if (!auto) say(/not-allowed|service-not-allowed/.test(e.error) ? t().nvMicDenied : e.error === 'no-speech' ? t().nvNoSpeech : t().nvMicFail, 'idle');
+        };
         rec.onend = () => {
           clearTimeout(silenceT); clearTimeout(capT);
+          if (reader !== rec) return;
+          rec = null;
           listening = false; musMic(false); micBtn.classList.remove('on'); micLabel.textContent = micWord;
-          if (!alive()) return;
+          if (!alive() || !valid()) return;
+          if (discard || document.hidden) { if (char.dataset.mood === 'listen') setMood(char, 'idle'); return; }
+          if (failed || partial) {
+            byVoice = false;
+            if (char.dataset.mood === 'listen') setMood(char, 'idle');
+            if (partial || auto) heard.textContent = t().nvTapAgain;
+            return;
+          }
           const said = text.trim(), real = said && !NV.filler(said);
-          if (real) { emptyRounds = 0; byVoice = true; heardAt = Date.now(); understand(said); return; }
+          if (real) { emptyRounds = 0; byVoice = true; heardAt = Date.now(); understand(said, true); return; }
           // Nada (ou só «hum»): em mãos livres dá mais uma volta antes de desistir; a mãe pode estar a pensar.
           if ((auto || said) && !failed && emptyRounds < 1) { emptyRounds++; listen(true); return; }
           emptyRounds = 0; byVoice = false; setMood(char, 'idle'); if (auto || said) heard.textContent = pending ? t().nvSayYes : t().nvTapAgain;
         };
-        capT = setTimeout(stop, 30000); // nunca fica a ouvir mais de 30 s seguidos
+        if (!localSpeech) capT = setTimeout(stop, 30000); // nunca fica a ouvir mais de 30 s seguidos
         musMic(true); // a música cala-se enquanto o microfone ouve, para o ditado não a apanhar
         rec.start();
-        listening = true; micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
-        setMood(char, 'listen'); if (!auto) { heard.textContent = ''; sayP.textContent = NV.PHRASES.listening; sayActions.replaceChildren(); bubble.hidden = false; }
-      } catch { byVoice = false; musMic(false); if (!auto) say(t().nvMicFail, 'idle'); }
+        listening = true;
+        const preparing = localSpeech && SR.waitsForAudio;
+        if (preparing) micLabel.textContent = 'A ligar…';
+        else {
+          micBtn.classList.add('on'); micLabel.textContent = t().nvStop;
+          setMood(char, 'listen');
+        }
+        if (!auto) {
+          heard.textContent = companion?.private() ? privateHint :
+            directCall && !audibleNow() ? 'Diz «Liga a tua voz» para me ouvires.' : onView ? onView.hint() : '';
+          sayP.textContent = preparing ? 'A ligar o microfone…' : NV.PHRASES.listening;
+          sayActions.replaceChildren(); bubble.hidden = false;
+        }
+      } catch { clearTimeout(capT); rec = null; byVoice = false; musMic(false); if (!auto) say(t().nvMicFail, 'idle'); }
     };
     micBtn.addEventListener('click', listen);
-    const typeInput = el('input', { type: 'text', maxLength: 400, placeholder: t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite, autocomplete: 'off' });
-    const typeForm = el('form', { class: 'nvtype', hidden: true, onsubmit: e => { e.preventDefault(); const v = typeInput.value; typeInput.value = ''; byVoice = false; understand(v); } },
+    const typeInput = el('input', { type: 'text', maxLength: 400, placeholder: !SR ? 'Escreve aqui…' : t().nvPlaceholder, enterkeyhint: 'send', 'aria-label': t().nvWrite, autocomplete: 'off' });
+    if (localSpeech) typeInput.spellcheck = false;
+    const typeForm = el('form', { class: 'nvtype', hidden: true, onsubmit: e => { e.preventDefault(); const v = typeInput.value; typeInput.value = ''; cancelMic(); understand(v); } },
       typeInput, el('button', { class: 'primary small', type: 'submit' }, t().nvSend));
     // Quando a mãe escreve, a nuvem olha para o texto.
-    typeInput.addEventListener('input', () => { const r = typeInput.getBoundingClientRect(); nvLookAt(r.left + Math.min(r.width - 20, 24 + typeInput.value.length * 7), r.top + r.height / 2, 1400); });
+    let lastInput = -Infinity;
+    typeInput.addEventListener('input', () => {
+      const r = typeInput.getBoundingClientRect(), now = performance.now();
+      if (typeInput.value.length && now - lastInput > 3200) window.PNOlhar?.gesto(char, 'ouvir');
+      lastInput = now;
+      nvLookAt(r.left + Math.min(r.width - 20, 24 + typeInput.value.length * 7), r.top + r.height / 2, 1400);
+    });
     // «Prefiro escrever»: mostra (ou esconde) a caixa de escrever.
-    const typeToggle = btn => { typeForm.hidden = !typeForm.hidden; if (btn) btn.setAttribute('aria-expanded', String(!typeForm.hidden)); if (!typeForm.hidden) typeInput.focus(); };
-    // Escolher a voz: percorre as vozes portuguesas do telemóvel e diz uma frase de amostra com cada uma.
-    const voicePick = el('button', { class: 'linkish nvwrite', hidden: true, onclick: () => {
-      const list = ptVoices(); if (list.length < 2) return;
-      const next = list[(list.indexOf(nuvemVoice()) + 1) % list.length];
-      lsSet(VOICE_KEY, next.voiceURI); syncVoice(); say(t().nvVoiceSample, 'idle');
-    } });
-    const syncVoice = () => {
-      const list = nuvemVoiceOk() ? ptVoices() : [], v = list.length ? nuvemVoice() : null;
-      voicePick.hidden = true; // a nuvem tem uma só voz (as gravações): já não se escolhe a voz do telemóvel
-      if (v) voicePick.textContent = t().nvVoicePick(v.name.replace(/\s*\(.*?\)\s*/g, ' ').trim());
-    };
-    const voiceBtn = nuvemVoiceOk() ? el('button', { class: 'nvround', 'aria-pressed': String(!!state.nuvemVoice), 'aria-label': t().nvVoice, onclick: e => {
-      state.nuvemVoice = !state.nuvemVoice; save(); e.currentTarget.setAttribute('aria-pressed', String(state.nuvemVoice));
+    const typeToggle = btn => { typeForm.hidden = !typeForm.hidden; if (btn) btn.setAttribute('aria-expanded', String(!typeForm.hidden)); if (!typeForm.hidden) { cancelMic(); typeInput.focus(); } if (onView) zoneRelayout(); };
+    const voiceBtn = !resting && typeof Audio === 'function' ? el('button', { class: 'nvround nvsound', 'aria-pressed': String(!!state.nuvemVoice), 'aria-label': t().nvVoice, onclick: e => {
+      cancelMic();
+      state.nuvemVoice = !audibleNow(); voiceOverride = null; save(); e.currentTarget.setAttribute('aria-pressed', String(state.nuvemVoice));
       if (state.nuvemVoice) say(t().nvVoiceSample, 'idle', null, ['voice-sample']); else hush();
-      syncVoice();
     } }, icon('sound', 20)) : null;
     const aiNote = el('p', { class: 'fine nvainote', 'aria-live': 'polite' });
     const timesNote = el('p', { class: 'fine nvtimes' }); // só no modo de teste: quanto tempo levou cada parte da resposta
     // Painel de teste: colar a chave da API do Claude, desligar e apagar a memória da nuvem.
     const aiPanel = () => {
+      ++turn; cancelMic();
       pending = null;
       const input = el('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, placeholder: 'sk-ant-…', 'aria-label': t().nvAiKey });
       const done = msg => { hidePanel(); aiBtn.setAttribute('aria-pressed', String(aiOn())); if (msg) toast(msg); };
@@ -4805,9 +14291,9 @@
         el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => {
           const k = input.value.trim();
           if (!/^sk-ant-\S{20,}$/.test(k)) { toast(t().nvAiKeyBad); return; }
-          lsSet(AI_KEY, k); done(t().nvAiSaved);
+          invalidateNuvem(); lsSet(AI_KEY, k); done(t().nvAiSaved);
         } }, t().nvAiSave)),
-        aiOn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { lsSet(AI_KEY, null); done(t().nvAiRemoved); } }, t().nvAiRemove)),
+        aiOn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { invalidateNuvem(); lsSet(AI_KEY, null); done(t().nvAiRemoved); } }, t().nvAiRemove)),
         aiOn() && el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: memPanel }, t().nvMemTitle)),
         el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { aiForget(); done(t().nvAiForgot); } }, t().nvAiForget)),
         avgTimes() && el('p', { class: 'fine nvtimes' }, avgTimes()),
@@ -4824,7 +14310,7 @@
     const memPanel = () => {
       pending = null;
       const m = memGet();
-      const del = fn => { const x = memGet(); fn(x); memSave(x); memPanel(); };
+      const del = fn => { invalidateNuvem(); lsSet(AI_CHAT, null); const x = memGet(); fn(x); memSave(x); memPanel(); };
       const rows = NV.AI.profileKeys.filter(([k]) => m.profile[k]).map(([k, label]) => el('li', {},
         el('div', { class: 'nvitemhead' }, el('span', {}, el('b', {}, label + ': '), m.profile[k]),
           el('button', { class: 'x', 'aria-label': t().nvMemDel, onclick: () => del(x => { delete x.profile[k]; }) }, '✕'))));
@@ -4849,6 +14335,7 @@
       say(n ? NV.PHRASES.nameThanks : NV.PHRASES.nameClear, 'happy');
     };
     const nameCard = () => {
+      ++turn; cancelMic(); pending = null;
       const input = el('input', { type: 'text', maxLength: 20, value: nvName(), placeholder: t().nvNameHint, 'aria-label': t().nvNameLabel, autocomplete: 'off' });
       const ok = () => { closePanel(); setName(cleanName(input.value)); };
       input.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
@@ -4862,16 +14349,36 @@
     const nameBtn = el('button', { class: 'nvround nvnamebtn', 'aria-label': t().nvNameTitle, onclick: nameCard }, '✎');
     // O caderno: o que a nuvem guarda da mãe (abre por cima, numa folha). Ao voltar, o nome por cima da nuvem acompanha.
     const bookBtn = el('button', { class: 'nvround nvbookbtn', 'aria-label': t().nvCdTitle, onclick: () => {
-      stop(); hush(); closePanel(); setMood(char, 'idle'); openCaderno(() => { const n = nvName(); nameTag.textContent = n; if (onName) onName(n); });
+      ++turn; cancelMic(); hush(); closePanel(); companion?.reset(); setMood(char, 'idle');
+      if (free) { clearContext(); free.toggle(false); showFree(); bubble.hidden = true; }
+      openCaderno(() => { const n = nvName(); nameTag.textContent = n; if (onName) onName(n); });
     } }, icon('journal', 20));
     // Cumprimento: pergunta primeiro pela mãe, conforme a hora; à noite, meio a dormir. Por baixo fica a dica do que pode dizer.
     const greet = () => {
       const hour = new Date().getHours(), G = NV.PHRASES.greet;
       heard.textContent = stageHint();
       // Lembrança do dia (também à noite: acorda devagar e lembra-se de ontem).
+      const welcomeBack = () => {
+        const m = nvMe(), w = myWish(m);
+        if (!w || w.date !== todayIso() || companion?.private() || pending) return false;
+        heard.textContent = '';
+        forgetWishes(state.current);
+        const after = nvMe(); after.told = todayIso(); nvMeSave(after);
+        say(NV.PHRASES.tomorrow[w.topic], 'care', [el('button', { type: 'button', class: 'linkish',
+          onclick: () => understand('Muda de assunto') }, 'Mudar de assunto')]);
+        return true;
+      };
+      if (!nightNow() && welcomeBack()) { nvMark(''); return; }
+      const pref = familyPref();
+      if (!nightNow() && pref?.active && pref.welcome !== 'none' && familyWelcome.get(state.current) !== todayIso()) {
+        familyWelcome.set(state.current,todayIso());
+        say(pref.welcome === 'you' ? 'Antes de tudo, como estás tu hoje?' : 'Como correu a noite? Também conseguiste descansar?', 'care');
+        nvMark(''); return;
+      }
       const back = nvRecall() || nvReencontro();
       if (back) { const m = nvMe(); m.told = todayIso(); nvMeSave(m); if (NV.PHRASES.reencontro.includes(back.text)) char.dataset.joy = 'espreitar'; }
-      if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => { if (!alive()) return; if (back) say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null); else say(NV.PHRASES.greetNight, 'idle'); }, 700); }
+      const greeting = turn;
+      if (nightNow()) { setMood(char, 'sleep'); setTimeout(() => { if (!alive() || greeting !== turn || document.hidden || welcomeBack()) return; if (back) say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null); else say(NV.PHRASES.greetNight, 'idle'); }, 700); }
       else if (back) say(back.text, 'care', back.note ? [el('p', { class: 'fine' }, back.note)] : null);
       else say(NV.pick(hour < 11 ? G.morning : hour < 18 ? G.day : G.evening), 'idle');
       nvMark('');
@@ -4897,7 +14404,7 @@
         asleep = false; wokeAt = Date.now(); clearTimeout(timer); holdEl.classList.remove('holding', 'nvwakeon'); ring.remove(); root.classList.remove('asleep');
         if (wakeAc) { wakeAc.abort(); wakeAc = null; }
         holdEl.setAttribute('aria-label', label0 === W.button ? t().nvListen : label0 || t().nvListen);
-        try { if (navigator.vibrate) navigator.vibrate(20); } catch { /* sem vibração */ }
+        try { if (!resting && navigator.vibrate) navigator.vibrate(20); } catch { /* sem vibração */ }
         const played = !NV_CALM && nvClip(char, 'acordar');
         if (!played) { setMood(char, 'happy', 1200); nvGesture(char, 'hop'); }
         setTimeout(() => step(0), played ? 1500 : 500);
@@ -4918,23 +14425,26 @@
       stopWake = () => { clearTimeout(timer); ring.remove(); holdEl.classList.remove('holding', 'nvwakeon'); holdEl.setAttribute('aria-label', label0 || ''); };
     };
     let stopWake = null;
-    // Prepara a conversa uma vez (a voz do telemóvel, só no modo IA de teste, pode mudar a lista de vozes a meio).
-    const begin = () => {
-      if (started) return;
-      started = true;
-      if (nuvemVoiceOk()) { syncVoice(); if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', syncVoice); }
-    };
     // Abrir: com a apresentação, já a ouvir, já com o que a mãe escreveu, já a respirar (do monte) ou com o cumprimento (acena antes de falar).
     const start = (opts = {}) => {
-      begin();
-      if (aiOn()) nvTidy(); // modo IA de teste: arrumação da memória, uma vez por dia (em segundo plano)
+      if (opts.writeMeal) {
+        // Atalho por escrito. Não alterar a preferência de voz nem iniciar a escuta.
+        writingMeal = true; voiceOverride = false;
+        voiceBtn?.setAttribute('aria-pressed', 'false');
+        typeForm.hidden = false;
+        root.querySelector('.montewrite, .nvwrite')?.setAttribute('aria-expanded', 'true');
+        say(NV.PHRASES.mealWriting, 'idle');
+        typeInput.focus({ preventScroll: true });
+        return;
+      }
+      if (externalTest()) nvTidy(); // modo IA de teste: arrumação da memória, uma vez por dia (em segundo plano)
       const intro = !!opts.intro;
       // A nuvem sente o toque e o telemóvel enquanto a conversa está aberta. Dois toques: saltinho (pára de ouvir, se o primeiro
       // toque a pôs a ouvir) e, no iPhone, o pedido para sentir o telemóvel.
       if (holdEl && !touchAc && !NV_CALM) {
         touchAc = new AbortController(); holdEl.classList.add('nvtouch');
         touched = nvTouch(holdEl, char, { blocked: () => asleep || !alive(), signal: touchAc.signal,
-          onGesture: g => { if (g === 'double') { byVoice = false; stop(); if (motion) motion.ask(); } } });
+          onGesture: g => { if (g === 'pet') window.PNOlhar?.gesto(char,'festa'); if (g === 'double') { byVoice = false; stop(); if (motion) motion.ask(); } } });
         motion = nvMotion(char);
       }
       if (!opts.keep) { sayP.tabIndex = -1; sayP.focus({ preventScroll: true }); } // o foco vai para o que a nuvem diz, não para o primeiro botão
@@ -4946,7 +14456,7 @@
         // De manhã (6h–11h), na primeira vez do dia, espreguiça-se antes de cumprimentar.
         const am = new Date().getHours() < 11 && lsGet('pn-nuvem-am') !== todayIso();
         if (am && !NV_CALM) { lsSet('pn-nuvem-am', todayIso()); nvGesture(char, 'yawn'); nvAim(char, { s: -.12 }); setTimeout(() => nvAim(char, { s: 0 }), 650); }
-        const wave = () => { if (!alive()) return; if (nvClip(char, 'acenar')) { heard.textContent = stageHint(); setTimeout(() => { if (alive()) greet(); }, 1300); } else { nvGesture(char, 'wiggle'); greet(); } };
+        const wave = () => { if (!alive()) return; if (nvClip(char, 'acenar')) { heard.textContent = stageHint(); setTimeout(() => { if (alive()) greet(); }, 1300); } else { if (!window.PNOlhar?.gesto(char, 'ola')) nvGesture(char, 'wiggle'); greet(); } };
         if (!clips || nvAnimBlobs.acenar || NV_CALM) wave();
         else { let went = false; const go = () => { if (!went) { went = true; wave(); } }; nvAnimFetch('acenar').then(go); setTimeout(go, 1500); }
       } else greet();
@@ -4956,19 +14466,27 @@
     };
     // Fechar: cala-se, pára de ouvir e de respirar e volta ao normal (ou a dormir, à noite).
     const end = () => {
-      stop(); hush(); stopBreath(); musMic(false); if (stopWake) { stopWake(); stopWake = null; } if (wakeAc) { wakeAc.abort(); wakeAc = null; }
+      delete char.dataset.joy; char.endMotion?.();
+      window.PNOlhar?.parar(char);
+      window.removeEventListener('pn-rest', restTalk);
+      document.removeEventListener('visibilitychange', hideMic);
+      window.removeEventListener('pagehide', suspend);
+      window.removeEventListener('storage', changedProfile);
+      if (companion) clearContext();
+      free?.toggle(false); voiceOverride = null;
+      cancelMic(); hush(); stopBreath(); musMic(false); if (stopWake) { stopWake(); stopWake = null; } if (wakeAc) { wakeAc.abort(); wakeAc = null; }
       asleep = false; pending = null; byVoice = false; root.classList.remove('intro', 'asleep');
       if (touchAc) { touchAc.abort(); touchAc = null; holdEl.classList.remove('nvtouch'); }
       touched = () => false; if (motion) { motion.stop(); motion = null; }
       nvAim(char, { s: 0, px: 0, py: 0, tilt: 0 });
-      if (started && nuvemVoiceOk() && speechSynthesis.removeEventListener) speechSynthesis.removeEventListener('voiceschanged', syncVoice);
-      started = false;
+      turn++;
     };
     // Tocar na nuvem: cala-a e começa a ouvir (a dormir, não: acorda-se a manter o dedo; o toque que a acordou não conta).
     // Um gesto (festa, cócegas, cambalhota) não conta como toque para falar.
     const tap = e => { const ate = touched(); if (asleep || ate || Date.now() - wokeAt < 800) return; listen(e); };
-    return { bubble, sayP, heard, panel, micBtn, typeForm, typeInput, typeToggle, voiceBtn, voicePick, aiNote, timesNote, aiBtn, nameTag, nameBtn, bookBtn,
-      listen, understand, breathe, interrupt, start, end, tap, asleep: () => asleep, busy: () => listening || char.dataset.mood === 'talk' };
+    return { bubble, sayP, heard, panel, micBtn, typeForm, typeInput, typeToggle, voiceBtn, aiNote, timesNote, aiBtn, nameTag, nameBtn, bookBtn, confideBtn, freeBar,
+      readingHeight: () => free?.active() && !sayActions.childElementCount ? sayP.scrollHeight : 0,
+      listen, understand, breathe, interrupt, start, end, tap, asleep: () => asleep, busy: () => listening || !!free?.busy() || char.dataset.mood === 'talk' };
   };
   // O palco: a nuvem de peluche em grande, com um balão por cima (onde o mundo não está). Toca-se nela (ou no botão) para falar.
   const openStage = opts => {
@@ -4979,13 +14497,15 @@
     if (from) { const d = from.getBoundingClientRect(); if (d.width) stage.style.setProperty('--nvo', `${Math.round(d.left + d.width / 2)}px ${Math.round(d.top + d.height / 2)}px`); }
     const char = nuvemArt('big');
     const bigBtn = el('button', { class: 'nvbig', 'aria-label': t().nvListen }, char);
-    const T = nvTalk({ char, alive: () => stage.open, root: stage, holdEl: bigBtn, onLeave: () => closeStage() });
+    const T = nvTalk({ char, alive: () => stage.open, root: stage, holdEl: bigBtn, directCall: !!opts?.writeMeal, onLeave: () => closeStage() });
     bigBtn.addEventListener('click', T.tap);
     const closeStage = () => {
       T.end();
-      if (NV_CALM || !stage.animate || stage.dataset.out) { stage.close(); return; }
+      if (NV_CALM || nvReduced?.matches || !stage.animate || stage.dataset.out) { stage.close(); return; }
       stage.dataset.out = '1';
-      stage.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.6)' }], { duration: 200, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' })
+      const start = getComputedStyle(stage);
+      stage.animate([{ opacity: start.opacity, transform: start.transform }, { opacity: 0, transform: 'scale(.96)' }],
+        { duration: 150, easing: surfaceEase, fill: 'forwards' })
         .finished.then(() => stage.close()).catch(() => stage.close());
     };
     stage.addEventListener('close', () => { T.end(); stage.remove(); nuvemSync(); });
@@ -4995,8 +14515,7 @@
       el('div', { class: 'nvscene' }, T.bubble, el('div', { class: 'nvwho' }, T.nameTag, bigBtn), T.heard, T.aiNote, nuvemTest ? T.timesNote : null),
       el('div', { class: 'nvcontrols' }, SR ? T.micBtn : null, T.typeForm,
         el('button', { class: 'linkish nvwrite', onclick: () => T.typeToggle() }, t().nvWrite),
-        T.voicePick,
-        el('p', { class: 'fine' }, SR ? t().nvPrivacy : t().nvNoMic)),
+        el('p', { class: 'fine' }, voiceInfo())),
       T.panel));
     document.body.append(stage); stage.showModal();
     T.start(opts || {});
@@ -5021,8 +14540,9 @@
   const CD_FEEL = { tired: 'Estavas cansada.', work: 'Tinhas muito trabalho.', sad: 'Estavas em baixo.', lonely: 'Sentias-te sozinha.',
     guilt: 'Sentias culpa.', anxious: 'Estavas ansiosa.', proud: 'Estavas orgulhosa.', ok: 'Estavas bem.',
     refusal: 'Contaste-me que o bebé não quis comer.' };
-  const openCaderno = onChange => {
-    const PH = NV.PHRASES.caderno, today = todayIso();
+  const openCaderno = (onChange, suggested = '') => {
+    const PH = t().nvCdPhrases || NV.PHRASES.caderno, today = todayIso();
+    const feelings = t().nvCdFeel || CD_FEEL, topics = t().nvCdTopics || wishTopics;
     const ago = n => iso((d => (d.setDate(d.getDate() - n), d))(parse(today)));
     const dayName = d => d === today ? t().nvCdToday : d === ago(1) ? t().nvCdYesterday : fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
     // A nuvem pequena no topo, com um balão (frases novas sem gravação: só balão, sem voz).
@@ -5034,7 +14554,7 @@
     };
     const body = el('div', { class: 'cdbody' });
     const store = fn => { const m = nvMe(); fn(m); nvMeSave(m); };
-    const changed = (text, mood) => { lsSet(AI_CHAT, null); draw(); say(text, mood); if (onChange) onChange(); };
+    const changed = (text, mood) => { invalidateNuvem(); lsSet(AI_CHAT, null); draw(); say(text, mood); if (onChange) onChange(); };
     const forgetBtn = (what, fn) => el('button', { class: 'linkish cdbtn', 'aria-label': `${t().nvCdForget}: ${what}`, onclick: fn }, t().nvCdForget);
     const fixBtn = (what, fn) => el('button', { class: 'linkish cdbtn', 'aria-label': `${t().nvCdFix}: ${what}`, onclick: fn }, t().nvCdFix);
     const row = (main, sub, ...acts) => el('li', { class: 'cdrow' },
@@ -5060,7 +14580,7 @@
     };
     const draw = () => {
       const m = nvMe(), name = nvName(), mem = memGet();
-      const notes = [...NV.AI.profileKeys.filter(([k]) => mem.profile[k]).map(([k, label]) => ({ text: `${label}: ${mem.profile[k]}`, val: mem.profile[k], max: 200,
+      const notes = [...NV.AI.profileKeys.filter(([k]) => mem.profile[k]).map(([k, label]) => ({ text: `${t().nvCdProfile?.[k] || label}: ${mem.profile[k]}`, val: mem.profile[k], max: 200,
         put: (x, v) => { if (v) x.profile[k] = v; else delete x.profile[k]; } })),
       ...mem.notes.slice().reverse().map(n => ({ text: n.t, val: n.t, max: 140, sub: dayName(n.d),
         put: (x, v) => { const o = x.notes.find(z => z.t === n.t && z.d === n.d); if (!o) return; if (v) o.t = v; else x.notes = x.notes.filter(z => z !== o); } }))];
@@ -5074,7 +14594,7 @@
         })),
         name ? forgetBtn(t().nvCdName, () => { store(x => { delete x.name; }); changed(PH.forgot, 'care'); }) : null);
       // Como andaste (os dias de um pedido de ajuda não aparecem: não se volta a pôr à frente da mãe o pior momento; «Esquecer tudo» apaga-os)
-      const moodLis = moods.filter(([, v]) => v !== 'help').map(([d, v]) => row(CD_FEEL[v] || t().nvCdTalkedDay, dayName(d),
+      const moodLis = moods.filter(([, v]) => v !== 'help').map(([d, v]) => row(feelings[v] || t().nvCdTalkedDay, dayName(d),
         forgetBtn(dayName(d), () => { store(x => { if (x.moods) delete x.moods[d]; }); changed(PH.forgot, 'care'); })));
       // O que o bebé recusou (fica no diário; só deixa de falar disso)
       const foodLis = refusals(m).map(e => row(fname(F.byId.get(e.food)), [dayName(e.date), state.baby.name].filter(Boolean).join(' · '),
@@ -5091,46 +14611,86 @@
           forgetBtn(n.val.slice(0, 40), () => memFix(x => n.put(x, ''), '')));
         return li;
       });
+      const w = myWish(m), valid = nvScope();
+      // Fora de PT, um tema escolhido continua visível e pode ser esquecido.
+      const showWish = !m.off && (nuvemOn() || w);
+      const chooseWish = () => {
+        const topic = el('select', { 'aria-label': 'O meu momento', class: 'cdtopic' },
+          el('option', { value: '' }, 'Escolher…'), Object.entries(wishTopics).map(([id, name]) =>
+            el('option', { value: id, selected: id === (suggested || w?.topic) }, name)));
+        const plan = el('button', { class: 'ghost small cdplan', disabled: !topic.value, onclick: () => {
+          if (!valid() || !topic.isConnected || !nvRemembers()) return draw();
+          suggested = '';
+          if (!planWish(topic.value)) return say(NV.PHRASES.moment.failed, 'care');
+          draw(); say(NV.PHRASES.moment.saved, 'happy');
+        } }, 'Pergunta-me amanhã');
+        topic.onchange = () => { plan.disabled = !topic.value; };
+        return el('div', { class: 'cdchoose' }, topic, plan);
+      };
+      const wishBox = showWish && el('section', { class: 'cdpart cdwish' },
+        el('h3', { class: 'cdh' }, t().nvCdMoment || 'Um momento para mim'),
+        nuvemOn() && el('p', { class: 'fine cdnote' }, 'Escolhe um tema para amanhã. Só fica neste aparelho e neste perfil até ao fim de amanhã. Sem notificações.'),
+        w && el('div', { class: 'cdrow' }, el('b', {}, (w.date === todayIso() ? t().nvCdToday : (t().nvCdTomorrow || 'Amanhã')) + ' · ' + topics[w.topic]),
+          forgetBtn(topics[w.topic], () => { if (!valid()) return draw(); forgetWishes(state.current); suggested = ''; draw(); say(PH.forgot, 'care'); })),
+        nuvemOn() && chooseWish());
       // Esquecer tudo: pede confirmação no próprio sítio.
       const allBox = el('div', { class: 'cdall' });
       const allAsk = () => allBox.replaceChildren(el('p', { class: 'cdmain' }, t().nvCdAllAsk), el('div', { class: 'btnrow' },
         el('button', { class: 'ghost', onclick: draw }, t().cancel),
         el('button', { class: 'danger', onclick: () => {
+          if (!valid() || !allBox.isConnected) return draw();
           // As recusas vêm do diário (que fica): para a nuvem não voltar a falar delas, ficam marcadas como esquecidas.
           const hush = state.babies.flatMap(b => b.log.filter(e => e.like === -1 && e.date >= ago(8)).map(e => e.id));
-          lsSet(ME_KEY, Object.assign({}, nvMe().off ? { off: true } : {}, hush.length ? { hush } : {})); aiForget(); changed(PH.all, 'care');
+          const cleared = JSON.stringify(hush.length ? { off: true, hush } : { off: true });
+          lsSet(ME_KEY, cleared);
+          if (lsGet(ME_KEY) !== cleared) return say(t().saveFail, 'care');
+          familyWelcome.clear();
+          aiForget();
+          if ([AI_MEM, AI_CHAT, AI_TIMES].some(k => lsGet(k))) {
+            draw(); say(t().saveFail, 'care'); return;
+          }
+          changed(PH.all, 'care');
         } }, t().nvCdAllYes)));
       allBox.append(el('button', { class: 'danger', onclick: allAsk }, t().nvCdAll));
-      const any = name || moods.length || foodLis.length || dayLis.length || notes.length;
+      const any = name || familyPrefs(m).length || wishes(m).length || moods.length || foodLis.length || dayLis.length || notes.length ||
+        lsGet(AI_CHAT) || lsGet(AI_TIMES);
       body.replaceChildren(
         el('label', { class: 'check cdswitch' }, el('input', { type: 'checkbox', role: 'switch', checked: !m.off, onchange: e => {
-          const on = e.target.checked; store(x => { if (on) delete x.off; else x.off = true; }); changed(on ? PH.on : PH.off, on ? 'happy' : 'care');
+          const on = e.target.checked; suggested = '';
+          store(x => {
+            if (on) { delete x.off; x.choice = { version: 1, at: Date.now(), lang: state.lang }; }
+            else { x.off = true; delete x.choice; setFamilyList(x,familyPrefs(x).map(f => ({...f,active:false}))); }
+          });
+          if (nvRemembers() !== on) { draw(); toast(t().saveFail); return; }
+          changed(on ? PH.on : PH.off, on ? 'happy' : 'care');
         } }), el('span', {}, el('b', {}, t().nvCdRemember), el('span', { class: 'fine' }, m.off ? t().nvCdRememberOff : t().nvCdRememberOn))),
         el('div', { class: 'cdpaper' },
+          sleepBtn(t().sleep.memory + ' · ' + sleepLabel(),'ghost cdFamily',() => openFamilyMemory(() => openCaderno(onChange))),
           part(t().nvCdName, null, [nameLi], ''),
+          wishBox,
           part(t().nvCdMoods, null, moodLis, t().nvCdMoodsNone),
           part(t().nvCdFoods, t().nvCdFoodsNote, foodLis, t().nvCdFoodsNone),
           part(t().nvCdDays, null, dayLis, t().nvCdDaysNone),
           notes.length ? part(t().nvCdNotes, t().nvCdNotesNote, noteLis, '') : null),
-        any ? allBox : null,
-        el('p', { class: 'fine cdprivacy' }, t().nvCdPrivacy));
+        ...(any ? [allBox] : []),
+        el('p', { class: 'fine cdprivacy' }, nuvemTest ? t().nvCdPrivacy : t().privacyV2.notebook));
     };
     openSheet(sheetHead('', t().nvCdTitle), el('div', { class: 'cdtop' }, el('span', { class: 'cdnv', 'aria-hidden': 'true' }, char), bubble), body);
     draw();
     const m = nvMe();
-    say(m.name || Object.keys(m.moods || {}).length || (m.days || []).length || (({ profile, notes }) => Object.keys(profile).length + notes.length)(memGet()) || refusals(m).length ? PH.open : PH.empty, 'happy');
+    if (suggested) requestAnimationFrame(() => body.querySelector('.cdwish')?.scrollIntoView({ block: 'center' }));
+    say(myWish(m) || m.name || Object.keys(m.moods || {}).length || (m.days || []).length || (({ profile, notes }) => Object.keys(profile).length + notes.length)(memGet()) || refusals(m).length ? PH.open : PH.empty, 'happy');
   };
 
-  // Convidar uma amiga: partilha a app (WhatsApp, Mensagens…) com uma mensagem pronta e um link com origem própria,
-  // para se ver no GoatCounter quantas mães chegam por recomendação. Não leva o nome do bebé nem dados da mãe.
-  const INVITE_URL = 'https://app.petitnuvem.com/?utm_source=convite&utm_medium=partilha&utm_campaign=amiga';
+  // Partilhar apenas o endereço público, sem parâmetros de atribuição.
+  const INVITE_URL = 'https://app.petitnuvem.com/';
   const invite = from => {
-    const url = INVITE_URL + '&utm_content=' + (from || 'app'), text = t().inviteMsg;
+    const url = INVITE_URL, text = t().inviteMsg;
     if (navigator.share) { navigator.share({ title: 'Petit Nuvem', text, url }).catch(() => {}); return; }
     const copy = () => (navigator.clipboard ? navigator.clipboard.writeText(text + ' ' + url) : Promise.reject()).then(() => toast(t().inviteCopied)).catch(() => toast(url));
     openSheet(sheetHead('', t().inviteTitle), el('p', { class: 'muted' }, t().inviteLead),
       el('p', { class: 'info' }, text + ' ' + url),
-      el('div', { class: 'btnrow' }, el('a', { class: 'primary btnlink', href: 'https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), target: '_blank', rel: 'noopener' }, t().inviteWhats)),
+      el('div', { class: 'btnrow' }, el('a', { class: 'primary btnlink', href: 'https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), target: '_blank', rel: 'noopener noreferrer' }, t().inviteWhats)),
       el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: copy }, t().inviteCopy)));
   };
   const inviteRow = from => el('button', { class: 'rowlink', onclick: () => invite(from) }, icon('share', 22),
@@ -5151,7 +14711,7 @@
       allergens: [...new Set(newFoods.filter(f => f.allergen).map(f => f.allergen))], marcos: CFG.milestones.filter(m => m > before && m <= after) };
   };
   const weekTone = w => {
-    const moods = nvMe().moods || {};
+    const moods = nvRemembers() ? nvMe().moods || {} : {};
     if (Object.entries(moods).some(([d, m]) => d >= w.from && d <= w.end && (NV_FEEL[m] || m === 'help'))) return 'pesada';
     return w.days >= 5 ? 'dias' : w.newFoods.length ? 'novos' : w.count >= 3 ? 'repetir' : 'calma';
   };
@@ -5260,24 +14820,25 @@
     const openAdd = () => openSheet(sheetHead('', t().addWhat), el('p', { class: 'muted' }, long(day)),
       el('div', { class: 'addopts' },
         opt('recipes', t().optMeal, t().optMealHint, () => openPicker(day)),
-        hasRecipes() ? opt('journal', t().optRecipe, t().optRecipeHint, premium(() => openRecipePicker(day)), ptag()) : null,
+        hasRecipes() ? opt('journal', t().optRecipe, t().optRecipeHint, () => openRecipePicker(day), !canEditDay(day) && gtag('weekPlan')) : null,
+        day === todayIso() && state.started !== false && nuvemOn() &&
+          opt('note', t().firstSteps.write, t().firstSteps.writeHint, writeMeal),
         opt('note', t().optNote, t().optNoteHint, openNote),
         opt('journal', t().optJournal, t().optJournalHint, () => openJournalForm(null, day))));
     todayAdd = openAdd; // a horta (zonas da ilha) tem «Mais opções», que abre esta folha
-    const fresh = entries.filter(e => firstSeen.get(e.food) === day).length, reacted = entries.filter(e => e.reaction).length;
+    const fresh = new Set(entries.filter(e => firstSeen.get(e.food) === day).map(e => e.food)).size, reacted = entries.filter(e => e.reaction).length;
 
     // Alergénios oferecidos nos últimos dois dias que ainda não têm resposta.
     const since = new Date(); since.setDate(since.getDate() - 2);
-    const pending = state.log.filter(e => !e.checked && !e.reaction && e.date >= iso(since) && e.date <= today && F.byId.get(e.food).allergen);
-    const answer = (e, reacted) => { e.checked = true; e.reaction = reacted; save(); render(); };
+    const pending = healthPaused() ? [] : state.log.filter(e => !e.checked && !e.reaction && e.date >= iso(since) && e.date <= today && F.byId.get(e.food).allergen);
+
 
     // Próximos alimentos: os que faltam na semana atual do plano guiado.
-    const path = day === today ? buildPath() : null;
+    const path = day === today && stageKnown() && !healthPaused() ? buildPath() : null;
     const nextFoods = path && path.cur >= 0 ? path.weeks[path.cur].filter(x => !path.tried.has(x.id)).slice(0, 3) : [];
     const dayNum = Math.floor(parse(today).getTime() / 864e5);
-    const due = allergenStatus().filter(x => x.due);
     const guides = (window.DiaryGuides || {})[state.lang];
-    const pool = hasRecipes() && day === today ? eligible() : [];
+    const pool = hasRecipes() && day === today ? suggestedRecipes() : [];
     const daily = pool.length ? pool[dayNum % pool.length] : null;
 
     const who = state.baby.name && age !== null ? t().ageLine(state.baby.name, t().ageMonths(age))
@@ -5307,17 +14868,14 @@
           [['df', t().legendFoods], hasRecipes() && ['dp', t().legendPlan], ['dn', t().legendNotes], ['dr', t().legendReactions]].filter(Boolean).map(([c, label]) =>
             el('span', {}, el('i', { class: c }), label)))) : weekCard;
     const forYou = [
-      pending.map(e => el('div', { class: 'card watch' },
-        el('p', { class: 'eyebrow' }, t().checkEyebrow),
-        el('h2', {}, t().checkTitle(fname(F.byId.get(e.food)))),
-        el('p', { class: 'muted' }, long(e.date)),
-        el('div', { class: 'btnrow' },
-          el('button', { class: 'ghost', onclick: () => answer(e, false) }, t().checkNone),
-          el('button', { class: 'danger', onclick: () => answer(e, true) }, t().checkYes)))),
+      pending.map(e => checkCard(e)),
       // Depois das reações a confirmar: o arranque e o pedido de conta (guardar o diário), a pergunta do dia da nuvem e a semana.
       startCard(),
+      day === today && resumeDay(entries),
       syncCard(),
       day === todayIso() ? checkinCard() : null,
+      day === todayIso() && nubeEsOn() && el('button', { type:'button', class:'card nubeEsGo', onclick:openNubeEs },
+        nuvemArt('felt'), el('span',{},el('b',{},t().nubeEs.title),el('span',{class:'muted'},t().nubeEs.invite))),
       weekCardToday()].flat(Infinity).filter(Boolean);
     const dayCard = el('div', { class: 'card dayfull' },
         el('p', { class: 'eyebrow daytitle' }, long(day)),
@@ -5329,6 +14887,7 @@
           planned.length ? el('span', { class: 'sumchip' }, t().sumPlanned(planned.length)) : null,
           note ? el('span', { class: 'sumchip note' }, t().optNote) : null,
           dayJournal.length ? el('span', { class: 'sumchip note' }, t().journalTitle) : null) : null,
+        el('div',{class:'familyActions'},sleepButton(day),familyButton(day)),
         el('div', { class: 'meals' }, MEALS.map(m => {
           const rows = entries.filter(e => e.meal === m), late = day === todayIso() && mealsLate().includes(m);
           return el('section', { class: 'meal' },
@@ -5342,9 +14901,6 @@
           el('span', {}, e.title || e.text.slice(0, 140) || t().voiceNote))),
         );
     forYou.push(...[
-      due.length ? el('button', { class: 'card nudge', onclick: () => { tab = 'allergens'; render(); window.scrollTo(0, 0); } },
-        el('span', { class: 'eyebrow' }, t().algTitle), el('span', { class: 'rname' }, t().algDueCard(due.length)),
-        el('span', { class: 'muted' }, due.map(x => t().allergenName[x.id]).join(', '))) : null,
       (nextFoods.length || (daily && !planned.length)) ? el('div', { class: 'card next' },
         el('div', { class: 'alghead' }, el('h2', {}, nextFoods.length ? t().pathToday(path.cur + 1) : t().recipeOfDay),
           nextFoods.length ? el('button', { class: 'linkish', onclick: () => { tab = 'path'; render(); window.scrollTo(0, 0); } }, t().pathOpen) : null),
@@ -5361,7 +14917,7 @@
         guides ? el('button', { class: 'rowlink', onclick: () => { tab = 'guides'; render(); window.scrollTo(0, 0); } }, icon('note', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, t().guidesTitle), el('span', { class: 'muted' }, t().guidesAll(guides.length))), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
         // Clube das mães (parceria): uma linha, com a ligação.
-        partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener' }, icon('heart', 22),
+        partner ? el('a', { class: 'rowlink', href: partner.url, rel: 'noopener noreferrer' }, icon('heart', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, partner.name), el('span', { class: 'muted' }, partner.text[state.lang])), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
         isleRow(),
         inviteRow('hoje'));
@@ -5400,7 +14956,10 @@
       const late = mealsLate();
       const dots = el('span', { class: 'wdots', 'aria-hidden': 'true' }, MEALS.map(m => el('i', { class: 'wdot' + (entries.some(e => e.meal === m) ? ' on' : late.includes(m) ? ' late' : ''), title: t().meals[m] })));
       return [
-        el('section', { class: 'wtop' }, el('h1', { class: 'vh' }, t().today), el('div', { class: 'hello wpill' }, whoNode()), el('div', { class: 'wbtns' }, musBtn(), decoPill())),
+        el('section', { class: 'wtop' + (SR && nuvemOn() ? ' hasCall' : '') }, el('h1', { class: 'vh' }, t().today), el('div', { class: 'hello wpill' }, whoNode()),
+          el('div', { class: 'wbtns' },
+            SR && nuvemOn() ? el('button', { type: 'button', class: 'cvcall', title: 'Falar com a Nuvem no mundo', 'aria-label': 'Falar com a Nuvem no mundo',
+              onclick: () => nvOpen({ listen: true, view: 'mundo' }) }, icon('mic', 21)) : null, restBtn(), musBtn(), decoPill())),
         el('div', { class: 'world', id: 'isleWorld' }),
         worldSheet(
           el('div', { class: 'glance whead' },
@@ -5411,8 +14970,10 @@
           el('div', { class: 'wmeals mealgrid', role: 'group', 'aria-label': t().daySummary }, MEALS.map(mealTile)),
           el('div', { class: 'wmore' },
             forYouRow(), navRow(),
-            el('button', { class: 'linkish wday', onclick: () => openLive('day') }, t().dayOpen, extra ? ` (+${extra})` : '')),
+            el('div', { class:'familyActions' },
+              el('button', { class: 'linkish wday', onclick: () => openLive('day') }, t().dayOpen, extra ? ` (+${extra})` : ''), sleepButton(day), familyButton(day))),
           dots,
+          el('button', { class: 'walkStart', onclick: startExplore }, icon('compass', 21), t().walkStart),
           el('button', { class: 'wadd', 'aria-label': t().add, onclick: () => zoneOpen('horta') || openAdd() }, icon('plus', 26)))
       ];
     }
@@ -5429,33 +14990,48 @@
 
   // Alimentos: só as categorias à vista; os alimentos aparecem ao abrir uma categoria ou ao procurar.
   const openCats = new Set();
+  // Apenas o catálogo público. O perfil, as preferências e o histórico são lidos a cada desenho.
+  const foodCatalogues = new Map();
+  const foodCatalogue = () => {
+    if (!foodCatalogues.has(state.lang)) {
+      const groups = F.categories.map(c => [c, F.foods.filter(x => x.cat === c)]);
+      const names = new Map(F.foods.map(x => [x.id, fname(x).toLowerCase()]));
+      const titles = hasRecipes() ? R.list.map(r => [r, rx(r).t.toLowerCase()]) : [];
+      foodCatalogues.set(state.lang, { groups, names, titles });
+    }
+    return foodCatalogues.get(state.lang);
+  };
   const viewFoods = () => {
     const box = el('div', { class: 'cats' });
     const fill = () => {
       const q = query.trim().toLowerCase();
-      const rows = F.categories.map(c => {
-        const all = F.foods.filter(x => x.cat === c), items = q ? all.filter(x => fname(x).toLowerCase().includes(q)) : all;
+      const { groups, names, titles } = foodCatalogue();
+      const counts = new Map();
+      for (const e of state.log) counts.set(e.food, (counts.get(e.food) || 0) + 1);
+      const tile = x => tileWithCount(x, counts.get(x.id) || 0);
+      const rows = groups.map(([c, all]) => {
+        const items = q ? all.filter(x => names.get(x.id).includes(q)) : all;
         if (!items.length) return null;
-        const done = all.filter(x => countFor(x.id)).length, open = q ? true : openCats.has(c);
+        const done = all.filter(x => counts.has(x.id)).length, open = q ? true : openCats.has(c);
         return el('section', { class: 'cat' + (open ? ' open' : '') },
           el('button', { class: 'cathead', 'aria-expanded': String(open), disabled: !!q, onclick: () => { openCats.has(c) ? openCats.delete(c) : openCats.add(c); fill(); } },
             el('span', { class: 'catname' }, t().cat[c]),
             el('span', { class: 'catcount' }, `${done} / ${all.length}`),
             el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'),
             el('span', { class: 'bar' }, el('i', { style: `width:${done / all.length * 100}%` }))),
-          open && el('div', { class: 'tiles' }, items.map(foodTile)),
+          open && el('div', { class: 'tiles' }, items.map(tile)),
           open && items.some(x => x.allergen) && el('p', { class: 'legend' }, el('i', {}), t().allergenBadge));
       }).filter(Boolean);
       const favs = q ? [] : F.foods.filter(x => state.favFoods.includes(x.id));
       if (favs.length) rows.unshift(el('section', { class: 'cat open' }, el('div', { class: 'cathead', style: 'min-height:52px' }, el('span', { class: 'catname' }, t().favs), el('span', { class: 'catcount' }, String(favs.length))),
-        el('div', { class: 'tiles' }, favs.map(foodTile))));
-      const found = q && hasRecipes() ? R.list.filter(r => rx(r).t.toLowerCase().includes(q)).slice(0, 12) : [];
+        el('div', { class: 'tiles' }, favs.map(tile))));
+      const found = q ? titles.filter(([, title]) => title.includes(q)).slice(0, 12).map(([r]) => r) : [];
       if (found.length) rows.push(el('h3', { class: 'sub' }, t().tabRecipes), el('div', { class: 'rlist' }, found.map(recipeRow)));
       box.replaceChildren(...(rows.length ? rows : [emptyNote(t().noResults)]));
     };
     fill();
     return [
-      el('div', { class: 'hello' }, el('h1', {}, t().tabFoods)),
+      el('div', { class: 'hello' }, el('h1', {}, t().tabFoods)), healthNotice(),
       el('input', { class: 'search', type: 'search', value: query, placeholder: t().search, 'aria-label': t().search, oninput: e => { query = e.target.value; fill(); } }),
       box
     ];
@@ -5467,6 +15043,209 @@
     n.innerHTML = `<svg viewBox="0 0 120 120" width="128" height="128" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--track)" stroke-width="10"/><circle cx="60" cy="60" r="52" fill="none" stroke="var(--brand)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - v / total)}" transform="rotate(-90 60 60)"/></svg>`;
     n.append(el('div', { class: 'ringtxt' }, el('b', {}, String(v)), el('span', {}, `/ ${total}`)));
     return n;
+  };
+
+  // Períodos de calendário local, incluindo hoje, mesmo ao mudar a hora.
+  // Uma refeição corresponde a uma data e um momento do dia, não a uma linha.
+  const discoveryPeriod = span => {
+    const end = todayIso(), d = parse(end);
+    d.setDate(d.getDate() + 1 - span);
+    const from = iso(d), inside = date => date >= from && date <= end;
+    const rows = state.log.filter(e => inside(e.date));
+    const days = new Set(rows.map(e => e.date)).size;
+    const meals = new Set(rows.filter(e => MEALS.includes(e.meal)).map(e => e.date + '/' + e.meal)).size;
+    const fresh = tasteTrail().filter(x => inside(x.first.date));
+    return { from, end, days, meals, fresh };
+  };
+  const discoveryTotals = w => {
+    const L = t().discovery;
+    return el('div', { class: 'journeyTotals' },
+      [[w.days, L.days], [w.meals, L.meals], [w.fresh.length, L.fresh]].map(([n, label]) =>
+        el('div', {}, el('b', {}, String(n)), el('span', {}, label))));
+  };
+  const discoveryCard = (report = false) => {
+    const L = t().discovery;
+    const body = el('div', { 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const buttons = [7, 30].map(n => el('button', { class: 'chip', type: 'button', onclick: () => draw(n) }, L.span(n)));
+    const draw = span => {
+      const w = discoveryPeriod(span);
+      buttons.forEach((b, i) => b.setAttribute('aria-pressed', String([7, 30][i] === span)));
+      body.replaceChildren(el('p', { class: 'fine journeyDates' }, weekRange(w)), discoveryTotals(w));
+      if (report) return;
+      if (!w.days) body.append(el('p', { class: 'muted' }, L.empty));
+      if (!w.fresh.length) return;
+      const list = el('div', { class: 'firstTastes' });
+      const more = el('button', { class: 'linkish', type: 'button', 'aria-expanded': 'false' }, L.more);
+      const show = all => {
+        more.setAttribute('aria-expanded', String(all)); more.textContent = all ? L.less : L.more;
+        list.replaceChildren(...w.fresh.slice(0, all ? undefined : 3).map(x =>
+          el('button', { type: 'button', class: 'firstTaste', onclick: () => openFoodDetail(x.food) },
+            foodArt(x.food, 'ethumb'), el('span', {}, el('b', {}, fname(x.food)),
+              el('small', {}, t().reportFirst + ' · ' + fmtDate(x.first.date, { day: 'numeric', month: 'short' }))),
+            el('span', { 'aria-hidden': 'true' }, '›'))));
+      };
+      show(false); body.append(list);
+      if (w.fresh.length > 3) { more.onclick = () => show(more.getAttribute('aria-expanded') !== 'true'); body.append(more); }
+    };
+    draw(report ? 30 : 7);
+    return el('section', { class: 'card journey' },
+      el('div', { class: 'journeyHead' }, el('h2', {}, L.title + (report ? ' · ' + L.span(30) : '')),
+        !report && el('div', { class: 'chips', role: 'group', 'aria-label': L.title }, buttons)), body);
+  };
+  // Apenas o perfil atual e datas locais. As escolhas de quem cuida vivem só neste painel.
+  const familyRecapButton = () => el('button', { type:'button', class:'familyRecapOpen', 'aria-haspopup':'dialog', onclick: openFamilyRecap },
+    isleImg('flores', { onerror:e => e.currentTarget.remove() }),
+    el('span', {}, el('strong', {}, t().familyRecap.title), el('span', {}, t().familyRecap.intro)),
+    el('span', { 'aria-hidden':'true' }, '›'));
+
+  // A escolha do dia existe só nesta folha. Usar as horas locais do registo
+  // e o dia do despertar, como no diário de sono. Nenhuma nota entra na vista.
+  const familyDays = (end, first, sessions) => {
+    const L = t().familyDays, guard = sleepGuard();
+    const days = Array.from({ length:7 }, (_, i) => ({
+      date:sleepShift(end, i - 6), meals:new Map(), sleep:[], newFoods:[]
+    }));
+    const byDate = new Map(days.map(d => [d.date, d]));
+    for (const { date, food, meal } of state.log) {
+      const row = byDate.get(date);
+      if (!row || !F.byId.has(food)) continue;
+      const key = MEALS.includes(meal) ? meal : '';
+      if (!row.meals.has(key)) row.meals.set(key, new Set());
+      row.meals.get(key).add(food);
+    }
+    for (const item of first) byDate.get(item.first.date)?.newFoods.push(fname(item.food));
+    for (const s of sessions) byDate.get(wakeDay(s))?.sleep.push(s);
+    const logged = d => d.meals.size > 0 || d.sleep.length > 0;
+    const latest = days.filter(logged).pop();
+    if (!latest) return null;
+    const label = d => fmtDate(d.date, { weekday:'long', day:'numeric', month:'long' });
+    const body = el('div', { class:'familyDayBody', role:'status', 'aria-live':'polite', 'aria-atomic':'true' });
+    const period = r => {
+      const start = sleepStamp(r), finish = sleepStamp(r, true);
+      const stamp = start.slice(0, 10), sameDay = stamp === finish.slice(0, 10);
+      const date = sameDay ? '' : fmtDate(stamp, { day:'numeric', month:'short' }) + ' · ';
+      return el('li', { title:sleepRange(r) }, date + start.slice(11, 16) + ' → ' + finish.slice(11, 16));
+    };
+    const pick = day => {
+      buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(days[i] === day)));
+      const rows = [...MEALS, ''].filter(m => day.meals.has(m));
+      const title = el('time', { class:'familyDayTitle', datetime:day.date }, label(day));
+      if (!logged(day)) { body.replaceChildren(title, el('p', {}, L.empty)); return; }
+      const minutes = day.sleep.reduce((sum, r) => sum + sleepMinutes(r), 0);
+      body.replaceChildren(title, el('div', {},
+        rows.length > 0 && el('ul', { class:'familyDayMeals' }, rows.map(m =>
+          el('li', {}, el('strong', {}, t().meals[m] || t().mealOther),
+            el('span', {}, [...day.meals.get(m)].map(id => fname(F.byId.get(id))).join(', '))))),
+        day.newFoods.length > 0 && el('div', { class:'familyDayNew' },
+          el('b', {}, t().weekNewTitle), el('span', {}, day.newFoods.join(', '))),
+        day.sleep.length > 0 && el('div', { class:'familyDaySleep' },
+          el('strong', {}, icon('rest', 17), t().sleep.total, el('span', {}, sleepLength(minutes))),
+          el('ul', {}, day.sleep.map(period)),
+          day.sleep.some(r => sleepStamp(r).slice(0, 10) !== day.date) && el('p', {}, t().sleep.hint))
+      ));
+    };
+    const act = fn => guard(() => {
+      if (healthPaused() || (sessions.length && !sleepAllowed())) { closeSheet(); return; }
+      fn();
+    });
+    const buttons = days.map(d => el('button', {
+      type:'button', class:'familyDay' + (logged(d) ? ' hasLogs' : ''), 'data-day':d.date,
+      'aria-label':label(d) + ' · ' + (logged(d) ? L.logged : L.empty), onclick:act(() => pick(d))
+    }, el('span', {}, fmtDate(d.date, { weekday:'short' }).replace(/\.$/, '').slice(0, 3)),
+    el('b', {}, String(Number(d.date.slice(8))))));
+    const details = el('div', { id:'family-daily', class:'familyDaily', hidden:true },
+      el('div', { role:'group', class:'familyDayStrip', 'aria-label':L.title }, buttons),
+      el('span', { class:'familyDayKey' }, L.legend), body);
+    const toggle = el('button', {
+      type:'button', class:'familyDayOpen', 'aria-expanded':'false', 'aria-controls':details.id,
+      onclick:act(() => {
+        if (details.hidden && !body.childElementCount) pick(latest);
+        details.hidden = !details.hidden;
+        toggle.setAttribute('aria-expanded', String(!details.hidden));
+        if (!details.hidden) toggle.scrollIntoView({ block:'start' });
+      })
+    }, icon('calendar', 18), L.title, el('span', { 'aria-hidden':'true' }));
+    return el('div', { class:'familyDayPanel' }, toggle, details);
+  };
+
+  const familyBabyWeek = end => {
+    const L = t().familyRecap;
+    if (healthPaused()) return healthNotice();
+    const w = weekSummary(end), inside = d => d >= w.from && d <= end;
+    const meals = new Set(state.log.filter(e => inside(e.date) && MEALS.includes(e.meal)).map(e => e.date + '/' + e.meal));
+    const now = Date.now();
+    const sessions = sleepAllowed() ? state.baby.sleep.filter(r => r.end <= now && inside(wakeDay(r)))
+      .sort((a, b) => a.start - b.start) : [];
+    const nights = sessions.map(wakeDay).sort();
+    const metrics = [
+      [w.days, L.foodDays], [meals.size, L.meals], [w.newFoods.length, t().weekNew(w.newFoods.length)]
+    ];
+    const first = w.newFoods.length ? tasteTrail().filter(f => inside(f.first.date)) : [];
+    return el('section', { class:'familyBaby' },
+      el('h3', {}, sleepLabel()),
+      w.days ? el('dl', { class:'familyMetrics' }, metrics.map(([n, label]) =>
+        el('div', {}, el('dt', {}, label), el('dd', {}, String(n))))) : el('p', {}, L.empty),
+      w.marcos.length > 0 && el('p', { class:'familyMilestones' }, w.marcos.map(m => t().marcoTitle(m)).join(' · ')),
+      first.length > 0 && el('details', { class:'familyFirst' }, el('summary', {}, t().weekNewTitle),
+        el('ul', {}, first.map(x => el('li', {}, el('span', {}, fname(x.food)),
+          el('time', { datetime:x.first.date }, fmtDate(x.first.date, { day:'numeric', month:'short' })))))),
+      nights.length > 0 && el('button', { class:'familySleep', type:'button', onclick:sleepGuard()(() => openSleep(nights[nights.length - 1])) },
+        icon('rest', 18), el('span', {}, String(nights.length) + ' ' + (nights.length === 1 ? L.oneSleep : L.sleeps)),
+        el('span', { 'aria-hidden':'true' }, '›')),
+      familyDays(end, first, sessions));
+  };
+
+  const familyCare = () => {
+    const L = t().familyRecap;
+    const response = el('p', { class:'familyPrompt', role:'status', 'aria-live':'polite' });
+    const guard = sleepGuard();
+    const choices = L.pauses.map(([title, text]) => el('button', {
+      type:'button', class:'familyChoice', 'aria-pressed':'false', onclick:guard(e => {
+        const chosen = e.currentTarget.getAttribute('aria-pressed') === 'true' ? null : e.currentTarget;
+        choices.forEach(btn => btn.setAttribute('aria-pressed', String(btn === chosen)));
+        response.textContent = chosen ? text : '';
+      })
+    }, title));
+    return el('section', { class:'familyCare' },
+      el('h3', {}, L.care), el('p', {}, L.hint),
+      el('div', { class:'familyChoices' }, choices), response);
+  };
+
+  const openFamilyRecap = () => {
+    if (!sleepCurrent()) { toast(t().localChanged); return; }
+    const L = t().familyRecap, today = todayIso(), guard = sleepGuard();
+    const dates = el('p', { class:'familyDates', role:'status', 'aria-live':'polite', 'aria-atomic':'true' });
+    const content = el('div', { class:'familyContent' });
+    const periods = [L.previous, L.current].map((label, index) => el('button', {
+      type:'button', class:'familyPeriod', onclick:guard(() => show(index))
+    }, label));
+    const show = index => {
+      const end = sleepShift(today, index ? 0 : -7);
+      periods.forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === index)));
+      dates.textContent = weekRange({ from:sleepShift(end, -6), end });
+      content.replaceChildren(familyBabyWeek(end), familyCare());
+    };
+    show(1);
+    const panel = el('div', { class:'familyRecap' }, el('div', { class:'familyPeriods' }, periods), dates, content);
+    openSheet(sheetHead('', L.title), panel);
+    const clear = () => {
+      if (panel.isConnected) panel.querySelector('.familyCare')?.replaceWith(familyCare());
+    };
+    const hide = () => { if (document.hidden) clear(); };
+    const changed = e => {
+      if (!panel.isConnected || (e.key && ![KEY, ACC_KEY, ME_KEY, healthKey(state.current)].includes(e.key))) return;
+      panel.remove();
+      closeSheet();
+    };
+    window.addEventListener('storage', changed);
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', clear);
+    sheet.addEventListener('close', () => {
+      window.removeEventListener('storage', changed);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', clear);
+      panel.remove();
+    }, { once:true });
   };
 
   const viewProgress = () => {
@@ -5484,7 +15263,8 @@
     // Alimentos cuja última vez foi "não gostou" e que não deram reação.
     const latest = new Map();
     for (const e of [...state.log].sort((a, b) => a.date.localeCompare(b.date))) latest.set(e.food, e);
-    const retry = [...latest.values()].filter(e => e.like === -1 && !state.log.some(x => x.food === e.food && x.reaction)).map(e => F.byId.get(e.food));
+    const { fits } = recipeFits();
+    const retry = [...latest.values()].filter(e => e.like === -1 && fits(e.food)).map(e => F.byId.get(e.food));
 
     return [
       el('div', { class: 'card scard' },
@@ -5499,8 +15279,10 @@
         tried.size > 0 && el('div', { class: 'btnrow', style: 'margin-top:14px' }, storyBtn(() => storyCanvas({ kicker: t().storyKicker, big: tried.size, line: t().storyLine(tried.size),
           when: fmtDate(todayIso(), { day: 'numeric', month: 'long', year: 'numeric' }) }), `petit-nuvem-story-${tried.size}.jpg`, 'ghost')),
         tried.size > 0 && storyNote()),
+      familyRecapButton(),
       el('div', { class: 'stats' }, [[state.log.length, t().statLogs], [streak, t().statStreak], [days.size, t().statDays]].map(([n, label]) =>
         el('div', { class: 'card stat' }, el('b', {}, String(n)), el('span', {}, label(n))))),
+      discoveryCard(),
       state.log.length > 0 && el('button', { class: 'ghost', onclick: () => openWeek(todayIso()) }, t().weekLast),
       el('button', { class: 'ghost', onclick: () => { tab = 'path'; render(); window.scrollTo(0, 0); } }, t().pathTitle),
       el('button', { class: 'ghost withtag', onclick: gate('report', () => { tab = 'report'; render(); window.scrollTo(0, 0); }) }, t().reportOpen, gtag('report')),
@@ -5515,6 +15297,7 @@
         return el('div', { class: hits.length ? 'done' : '' }, t().allergenName[a],
           el('small', {}, hits.length ? `${t().lastOffered(short(last))} · ${hits.length}×` : t().pending));
       })), el('p', { class: 'fine', style: 'margin-top:12px' }, t().allergenKeep),
+        sources(['allergy', 'sns']),
         el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { tab = 'allergens'; render(); window.scrollTo(0, 0); } }, t().algOpen))),
       retry.length ? el('div', { class: 'card' }, el('h2', {}, t().retryTitle),
         el('div', { class: 'pills' }, retry.map(x => el('button', { class: 'chip', onclick: () => openFoodDetail(x) }, fname(x)))),
@@ -5526,10 +15309,10 @@
   };
 
   const viewSettings = () => {
-    const file = el('input', { type: 'file', accept: '.zip,.json,application/zip,application/json', hidden: true, onchange: async e => {
-      const f = e.target.files[0]; if (!f) return;
-      try { const n = await importBackup(f); render(); toast(n ? t().importMedia(n) : t().importOk); }
-      catch { toast(t().importFail); }
+    const file = el('input', { type: 'file', accept: '.zip,.json,.petitnuvem,application/zip,application/json,application/octet-stream', hidden: true, onchange: e => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (f) importBackup(f);
     } });
     return [
       el('div', { class: 'card' }, el('h2', {}, t().babies),
@@ -5538,7 +15321,8 @@
           onchange: e => { state.baby.name = e.target.value.trim(); save(); render(); } })),
         el('label', { class: 'field' }, t().birthDate, el('input', { type: 'date', value: state.baby.birth, max: todayIso(),
           onchange: e => { state.baby.birth = e.target.value; rstage = null; save(); } })),
-        el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: openProfile }, t().profOpen)),
+        el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: openProfile }, t().profOpen), sleepButton(todayIso())),
+        el('div',{class:'btnrow'},sleepBtn(t().sleep.memory,'ghost familySettings',() => openFamilyMemory())),
         el('div', { class: 'btnrow' },
           state.babies.length < 6 && el('button', { class: 'ghost withtag', onclick: premium(openAddBaby) }, t().addBaby, ptag()),
           state.babies.length > 1 && el('button', { class: 'danger', onclick: openRemoveBaby }, t().removeBaby))),
@@ -5547,21 +15331,15 @@
         el('div', { class: 'btnrow' },
           el('button', { class: 'ghost', onclick: doBackup }, t().exportData),
           el('button', { class: 'ghost', onclick: () => file.click() }, t().importData), file),
-        el('div', { class: 'btnrow' }, el('button', { class: 'danger', onclick: () => openSheet(
-          sheetHead('', t().clearData), el('p', { style: 'margin-top:10px' }, t().confirmClear),
-          el('div', { class: 'btnrow' },
-            el('button', { class: 'ghost', onclick: closeSheet }, t().cancel),
-            el('button', { class: 'danger', onclick: () => { state.babies.forEach(b => b.journal.forEach(dropMedia)); state = clean({ lang: state.lang, onboarded: true }); save(); aiForget(); lsSet(AI_KEY, null); lsSet(ME_KEY, null); closeSheet(); render(); } }, t().clearData))
-        ) }, t().clearData))),
-      nuvemOn() && el('div', { class: 'card links nvsettings' }, el('h2', { class: 'cdsettingsh' }, t().nvCdSettings),
+        el('div', { class: 'btnrow' }, el('button', { class: 'danger', onclick: () => removeHere() }, t().clearData))),
+      cadernoOn() && el('div', { class: 'card links nvsettings' }, el('h2', { class: 'cdsettingsh' }, t().nvCdSettings),
         el('button', { class: 'rowlink cdopen', onclick: () => openCaderno() }, icon('journal', 22),
           el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, t().nvCdTitle), el('span', { class: 'muted' }, t().nvCdLead)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))),
       el('div', { class: 'card' }, el('h2', { onclick: nuvemTap }, t().aboutTitle),
         el('p', { class: 'muted' }, t().aboutText),
         el('p', { class: 'muted', style: 'margin-top:6px' }, CFG.content && CFG.content.reviewedBy ? t().aboutReviewed(CFG.content.reviewedBy, CFG.content.reviewedOn ? fmtDate(CFG.content.reviewedOn, { day: 'numeric', month: 'long', year: 'numeric' }) : '') : t().aboutNotReviewed),
-        el('p', { class: 'muted', style: 'margin-top:6px' }, t().aboutSources(sourcesText())),
-        // Atribuição pedida nos termos da xAI (27/10/2026) para criações do Grok.
-        el('p', { class: 'fine', style: 'margin-top:6px' }, t().aboutArt)),
+        sources(Object.keys(sourceIndex), true),
+        artCredit()),
       el('div', { class: 'card' }, el('h2', {}, t().installTitle),
         isStandalone() ? el('p', { class: 'muted' }, t().installDone) : [
           el('p', { class: 'muted' }, t().installText),
@@ -5569,13 +15347,18 @@
             ? el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: () => { const e = installEvt; installEvt = null; e.prompt(); } }, t().installBtn))
             : isIos() ? el('ol', { class: 'installsteps' }, ...t().installIosSteps.map(x => el('li', {}, x))) : el('p', { class: 'fine', style: 'margin-top:6px' }, t().installAndroid)
         ]),
-      musCard(),
-      consentCard(),
-      (window.DiaryLegal || {})[state.lang] ? el('div', { class: 'card' }, el('h2', {}, t().legalTitle), legalLinks()) : null,
+      el('button', { class: 'rowlink islandGuide', 'aria-haspopup': 'dialog', onclick: firstVisit },
+        icon('compass', 22), el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, t().firstVisit.title)), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
+      restCard(), musCard(),
+      (window.DiaryLegal || {})[state.lang] ? el('div', { class: 'card' }, el('h2', {}, t().legalTitle), legalLinks(),
+        window.DiaryLegal[state.lang].support && el('button', { type: 'button', class: 'supportOpen', 'aria-haspopup': 'dialog', onclick: () => openLegal('support') },
+          el('span', {}, window.DiaryLegal[state.lang].support.title), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
+        window.DiaryCredits && el('button', { type: 'button', class: 'creditOpen', 'aria-haspopup': 'dialog', onclick: openCredits },
+          el('span', {}, t().credits.title), el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))) : null,
       el('div', { class: 'card links' }, inviteRow('definicoes')),
       accountCard(),
       SUB.enabled && el('div', { class: 'card' }, el('h2', {}, t().subscription),
-        el('p', { class: 'muted' }, !SUB.enforce ? t().subTest : entitled ? t().subActive : t().subFree),
+        el('p', { class: 'muted' }, !SUB.enforce ? t().subTest : hasPaidAccess() ? t().subActive : t().subFree),
         el('div', { class: 'btnrow' }, el('button', { class: 'ghost', onclick: openPaywall }, t().subSee))),
       el('p', { class: 'fine' }, t().disclaimer)
     ];
@@ -5584,7 +15367,6 @@
   const langSelect = () => el('select', { 'aria-label': t().language, onchange: e => { state.lang = e.target.value; save(); render(); } },
     CFG.languages.map(l => el('option', { value: l, selected: l === state.lang }, I18N[l].langName)));
 
-  let reportNotes = false;
   const viewReport = () => {
     const d = iso => fmtDate(iso, { day: 'numeric', month: 'short', year: 'numeric' });
     const byFood = new Map();
@@ -5595,14 +15377,31 @@
     const tried = [...byFood].map(([id, r]) => ({ food: F.byId.get(id), ...r })).sort((a, b) => a.first.localeCompare(b.first));
     const reactions = state.log.filter(e => e.reaction).sort((a, b) => a.date.localeCompare(b.date));
     const age = ageMonths();
-    // Notas do calendário e do diário do bebé: só entram se os pais o pedirem.
-    const notes = reportNotes ? [
-      ...Object.entries(state.baby.notes).map(([date, text]) => ({ date, text })),
-      ...state.baby.journal.filter(e => e.book !== 'parents' && e.text).map(e => ({ date: e.date, text: (e.title ? e.title + ' ' : '') + e.text }))
-    ].sort((a, b) => a.date.localeCompare(b.date)) : [];
     const table = (head, rows) => el('div', { class: 'scroll' }, el('table', {},
       el('thead', {}, el('tr', {}, head.map(([h, c]) => el('th', { class: c || '', scope: 'col' }, h)))),
       el('tbody', {}, rows.map(r => el('tr', {}, r.map((v, i) => el('td', { class: head[i][1] || '' }, v)))))));
+    // Cada abertura começa sem texto livre, mesmo para o mesmo bebé. As notas
+    // dos pais ficam sempre fora do relatório e da versão para imprimir.
+    const baby = state.baby, reactionTable = el('div'), notes = el('div', { hidden: true, class: 'card' });
+    const toggle = (label, show) => el('label', { class: 'check noprint' },
+      el('input', { type: 'checkbox', autocomplete: 'off', onchange: e => {
+        if (state.baby === baby && e.target.isConnected) show(e.target.checked);
+      } }), label);
+    const showReactions = include => reactionTable.replaceChildren(table(
+      [[t().reportDateCol], [t().reportFood], ...(include ? [[t().reportNoteCol]] : [])],
+      reactions.map(e => [d(e.date), fname(F.byId.get(e.food)), ...(include ? [e.note || '–'] : [])])));
+    if (reactions.length) showReactions(false);
+    const showNotes = include => {
+      notes.replaceChildren(); notes.hidden = !include;
+      if (!include) return;
+      const rows = [
+        ...Object.entries(baby.notes).map(([date, text]) => ({ date, text })),
+        ...baby.journal.filter(e => e.book !== 'parents' && e.text).map(e => ({ date: e.date, text: (e.title ? e.title + ' ' : '') + e.text }))
+      ].sort((a, b) => a.date.localeCompare(b.date));
+      notes.append(el('h2', {}, t().reportNotes), rows.length
+        ? table([[t().reportDateCol], [t().reportNoteCol]], rows.map(n => [d(n.date), n.text]))
+        : el('p', { class: 'muted' }, t().reportNotesNone));
+    };
     return [el('div', { class: 'report', style: 'display:flex;flex-direction:column;gap:14px' },
       el('button', { class: 'ghost noprint', style: 'align-self:flex-start', onclick: () => { tab = 'progress'; render(); } }, '‹ ' + t().reportBack),
       el('div', {},
@@ -5610,6 +15409,7 @@
         el('p', { class: 'muted' }, [state.baby.name, age !== null && t().reportAge(t().ageMonths(age)), t().reportDate(d(todayIso()))].filter(Boolean).join(' · '))),
       el('div', { class: 'card' }, el('h2', {}, `${tried.length} / ${F.foods.length} ${t().foodsTried}`),
         el('p', { class: 'muted' }, F.categories.map(c => `${t().cat[c]} ${tried.filter(x => x.food.cat === c).length}`).join(' · '))),
+      discoveryCard(true),
       el('div', { class: 'card' }, el('h2', {}, t().allergensTitle), table(
         [[t().reportAllergen], [t().reportFood], [t().reportFirst, 'n']],
         F.allergens.map(a => {
@@ -5617,27 +15417,73 @@
           return [t().allergenName[a], hits.length ? hits.map(x => fname(x.food)).join(', ') : '–', hits.length ? d(hits[0].first) : t().pending];
         }))),
       el('div', { class: 'card' }, el('h2', {}, t().reactionsTitle), reactions.length
-        ? table([[t().reportDateCol], [t().reportFood], [t().reportNoteCol]], reactions.map(e => [d(e.date), fname(F.byId.get(e.food)), e.note || '–']))
+        ? [reactionTable, reactions.some(r => r.note) && toggle(t().reportReactionNotes, showReactions)]
         : el('p', { class: 'muted' }, t().noReactions)),
       el('div', { class: 'card' }, el('h2', {}, t().reportFoods), tried.length
         ? table([[t().reportFood], [t().reportFirst], [t().reportTimes, 'n']], tried.map(x => [fname(x.food), d(x.first), String(x.n)]))
         : el('p', { class: 'muted' }, t().reportNone)),
-      el('label', { class: 'check noprint' }, el('input', { type: 'checkbox', checked: reportNotes, onchange: e => { reportNotes = e.target.checked; render(); } }), t().reportNotesToggle),
-      reportNotes && el('div', { class: 'card' }, el('h2', {}, t().reportNotes), notes.length
-        ? table([[t().reportDateCol], [t().reportNoteCol]], notes.map(n => [d(n.date), n.text]))
-        : el('p', { class: 'muted' }, t().reportNotesNone)),
+      toggle(t().reportNotesToggle, showNotes), notes,
       el('p', { class: 'fine' }, t().disclaimer),
       el('button', { class: 'primary noprint', onclick: () => window.print() }, t().reportPrint))];
   };
 
   // Boas-vindas em passos curtos: uma pergunta por ecrã.
   let obStep = 0, obNews = false, obTimer = 0;
+  // A identificação nova vive só nesta página e só para o perfil que a introduziu.
+  let obDraft = null;
+  let obFast = false; // Escolha transitória, sem guardar no perfil.
+  addEventListener('pagehide', () => {
+    if (state.onboarded) return;
+    clearTimeout(obTimer);
+    obStep = 0;
+    obFast = false;
+    obDraft = null;
+  });
+  addEventListener('pageshow', event => { if (event.persisted && !state.onboarded) render(); });
   const viewWelcome = () => {
     // O passo da conta só existe se a conta estiver ligada em config.js.
     const OB_STEPS = accOn() ? 9 : 8, accStep = accOn() && obStep === 7;
     clearTimeout(obTimer);
-    const go = n => { obStep = Math.max(0, Math.min(OB_STEPS - 1, obStep + n)); save(); render(); window.scrollTo(0, 0); };
-    const bar = el('div', { class: 'obbar', role: 'img', 'aria-label': t().stepOf(obStep + 1, OB_STEPS) }, Array.from({ length: OB_STEPS }, (_, i) => el('i', { class: i < obStep ? 'done' : i === obStep ? 'now' : '' })));
+    const baby = state.baby, P = t().privacyV2;
+    if (obDraft?.baby !== baby) obDraft = null;
+    // Versões anteriores podiam ter guardado estes campos antes de terminar.
+    // Não mostrar, apagar ou substituir em silêncio os dados de um diário anterior.
+    if (!obDraft && (baby.name || baby.birth)) {
+      const resume = () => { obDraft = { baby, name: baby.name, birth: baby.birth }; render(); };
+      const discard = () => {
+        if (state.baby !== baby || !window.confirm(P.discardConfirm)) return;
+        const { name, birth } = baby;
+        Object.assign(baby, { name: '', birth: '' });
+        if (!save({ sync: false, verify: true })) { Object.assign(baby, { name, birth }); return; }
+        obStep = 0;
+        render();
+      };
+      return [el('div', { class: 'welcome' }, el('h1', {}, t().obTitle), el('p', { class: 'lead' }, P.unfinished),
+        el('div', { class: 'btnrow' }, el('button', { id: 'ob-resume', class: 'primary', onclick: resume }, P.resume)),
+        el('button', { id: 'ob-discard', class: 'danger', onclick: discard }, P.discard), legalLinks())];
+    }
+    const Q = t().entryWays;
+    // Os dois caminhos usam os mesmos passos de segurança, conta e confirmação final.
+    const basics = [0, 2, 3, 6, ...(accOn() ? [7] : []), OB_STEPS - 1];
+    const steps = obFast ? basics : Array.from({ length: OB_STEPS }, (_, i) => i);
+    const index = steps.indexOf(obStep);
+    const go = n => {
+      if (obFast) n = (basics[basics.indexOf(obStep) + Math.sign(n)] ?? obStep) - obStep;
+      obStep = Math.max(0, Math.min(OB_STEPS - 1, obStep + n));
+      if (!obStep) { obDraft = null; obFast = false; }
+      save(); render(); window.scrollTo(0, 0);
+      const heading = document.querySelector('#view .welcome h1');
+      if (heading && obStep !== 5) {
+        heading.tabIndex = -1;
+        if (obStep) heading.setAttribute('aria-describedby', 'ob-progress');
+        heading.focus({ preventScroll: true });
+      }
+    };
+    const bar = el('div', { class: 'obMeter' },
+      obStep > 0 && el('div', { class: 'obCaption', id: 'ob-progress' },
+        el('span', {}, t().stepOf(index + 1, steps.length)), obFast && el('b', {}, Q.quick)),
+      el('div', { class: 'obbar', ...(obStep ? { 'aria-hidden': 'true' } : { role: 'img', 'aria-label': t().stepOf(1, steps.length) }) },
+        steps.map((step, i) => el('i', { class: i < index ? 'done' : i === index ? 'now' : '' }))));
     const nav = (nextLabel, onNext, disabled) => el('div', { class: 'obnav' },
       obStep > 0 ? el('button', { class: 'ghost', onclick: () => go(obStep === 6 ? -2 : -1) }, t().back) : null,
       el('button', { class: 'primary', disabled: !!disabled, onclick: onNext || (() => go(1)) }, nextLabel || t().next));
@@ -5646,8 +15492,12 @@
     let body;
     if (obStep === 0) body = [
       el('img', { class: 'obart', src: 'img/diario.jpg', alt: '', width: 960, height: 640 }),
-      el('h1', {}, t().obTitle), el('p', { class: 'lead' }, t().obLead),
+      el('h1', {}, t().obTitle), el('p', { class: 'lead' }, obDraft ? t().obLead : Q.lead),
+      el('p', { class: 'fine' }, t().privacyV2.welcome), legalLinks(),
       nav(t().obYes),
+      !obDraft && el('button', { type: 'button', class: 'ghost obQuick',
+        onclick: () => { obFast = true; go(1); } }, el('b', {}, Q.quick), el('span', {}, Q.hint)),
+      el('button', { type: 'button', class: 'linkish welcomeExample', 'aria-haspopup': 'dialog', onclick: () => openMealDemo(true) }, t().firstSteps.demo, ' ›'),
       el('ul', { class: 'points' }, t().obPoints.map(x => el('li', {}, icon('check', 16), el('span', {}, x))))];
     else if (obStep === 1) body = [
       host('idle'), el('h1', {}, t().obQ1), el('p', { class: 'lead' }, t().obQ1Hint),
@@ -5668,34 +15518,40 @@
       nav(t().next, null, !state.baby.method)];
     else if (obStep === 4) body = [
       host('care'), el('h1', {}, t().obQ3), el('p', { class: 'lead' }, t().obQ3Hint),
+      legalLinks(),
       el('div', { class: 'card' },
-        el('label', { class: 'field' }, t().babyName, el('input', { type: 'text', maxLength: 40, value: state.baby.name, autocomplete: 'off',
-          oninput: e => { state.baby.name = e.target.value.trim(); save(); } })),
-        el('label', { class: 'field' }, t().birthDate, el('input', { type: 'date', value: state.baby.birth, max: todayIso(),
-          onchange: e => { state.baby.birth = e.target.value; save(); } }))),
-      nav()];
+        el('label', { class: 'field' }, t().babyName, el('input', { type: 'text', maxLength: 40, value: obDraft?.name || '', autocomplete: 'off',
+          id: 'baby-alias' })),
+        el('label', { class: 'field' }, t().birthDate, el('input', { type: 'date', value: obDraft?.birth || '', max: todayIso(), autocomplete: 'off',
+          id: 'baby-birth' }))),
+      nav(null, () => {
+        const input = $('baby-birth');
+        if (!input.reportValidity()) return;
+        obDraft = { baby, name: $('baby-alias').value.trim(), birth: input.value };
+        go(1);
+      })];
     else if (obStep === 5) {
       // Pausa curta "a criar o plano": avança sozinha para o plano pronto.
       obTimer = setTimeout(() => { if (!state.onboarded && obStep === 5) go(1); }, 2600);
       body = [el('div', { class: 'obmake', role: 'status' },
         host('think', 'big'),
-        el('h1', {}, t().obMaking(state.baby.name)),
+        el('h1', {}, t().obMaking(obDraft?.name || '')),
         el('ul', { class: 'points' }, t().obMakingSteps.map((x, i) => el('li', { style: `animation-delay:${i * .7}s` }, icon('check', 16), el('span', {}, x)))))];
     }
+    else if (obStep === 6 && healthPaused()) body = [el('p', { class: 'lead' }, P.hold), nav()];
     else if (obStep === 6) {
-      // Plano pronto: a 1.ª semana do percurso guiado e o primeiro alergénio.
-      const P = buildPath(), w1 = P.weeks[0] || [];
-      const wa = P.weeks.findIndex(w => w.some(x => x.allergen)), fa = wa < 0 ? null : P.weeks[wa].find(x => x.allergen);
+      const age = monthsSince(obDraft?.birth || '');
+      const show = age != null && age >= 6 && !baby.premature && state.started !== false;
       body = [
-        host('happy'), el('h1', {}, t().obPlanTitle(state.baby.name)), el('p', { class: 'lead' }, t().obPlanLead(w1.length)),
-        el('div', { class: 'card' }, el('ol', { class: 'obplan' }, w1.map(x => el('li', {}, fname(x)))),
-          fa && el('p', { class: 'info', style: 'margin-top:12px' }, t().obPlanAlg(wa + 1, t().allergenName[fa.allergen]))),
-        el('p', { class: 'fine' }, t().obPlanFine),
-        nav(t().obPlanCta)];
+        host('happy'), el('h1', {}, t().safety.browse),
+        el('p', { class: 'lead' }, !show ? t().safety.preview : t().safety.plan),
+        el('div', { class: 'card obplan' }, el('p', {}, t().pathNote),
+          show && el('ul', { class: 'ing' }, (buildPath().weeks[0] || []).map(x => el('li', {}, fname(x))))),
+        sources(['sns', 'ready']), nav()];
     }
     else if (accStep) body = signedIn() ? [
       el('h1', {}, t().accStepTitle), el('p', { class: 'lead' }, t().accAs(acc.email || '')),
-      entitled && el('p', { class: 'lead' }, t().accPremiumOn),
+      hasPaidAccess() && el('p', { class: 'lead' }, t().accPremiumOn),
       nav()] : [
       el('h1', {}, t().accStepTitle), el('p', { class: 'lead' }, t().accStepLead),
       el('div', { class: 'card' }, newsBox(obNews, e => { obNews = e.target.checked; })),
@@ -5704,23 +15560,142 @@
       // A conta nunca é obrigatória.
       el('button', { class: 'linkish', style: 'align-self:center', onclick: () => { state.inviteAt = Date.now(); go(1); } }, t().accSkip)];
     else {
-      const start = nav(t().obStart, () => { state.onboarded = true; if (!state.since) state.since = todayIso(); obStep = 0; save(); render(); window.scrollTo(0, 0); }, true);
+      // A escolha vive apenas neste ecrã. Não é uma preferência, nem uma autorização.
+      const L = t().firstDestination;
+      const options = [['today', 'today', t().tabToday],
+        state.started === true && !healthPaused() ? ['meal', 'plus', L.meal] : ['foods', 'foods', t().tabFoods],
+        ...(hasRecipes() ? [['recipes', 'recipes', t().tabRecipes]] : []),
+        ['sleep', 'rest', t().sleep.short]];
+      const destination = el('fieldset', { class: 'obDestination' },
+        el('legend', {}, L.ask),
+        el('div', { class: 'obDestinations' }, options.map(([key, picture, label]) =>
+          el('label', {}, el('input', { type: 'radio', name: 'first-destination', value: key, checked: key === 'today', autocomplete: 'off' }),
+            el('span', {}, icon(picture, 19), label)))));
+      const accept = el('input', { type: 'checkbox', autocomplete: 'off',
+        onchange: () => { start.querySelector('.primary').disabled = !accept.checked; } });
+      const start = nav(t().obStart, () => {
+        if (!accept.isConnected || !accept.checked || state.baby !== baby || state.onboarded) return;
+        const target = destination.querySelector('input:checked')?.value;
+        const { name, birth } = baby, since = state.since;
+        if (obDraft?.baby === baby) Object.assign(baby, { name: obDraft.name, birth: obDraft.birth });
+        state.onboarded = true;
+        if (!state.since) state.since = todayIso();
+        if (!save({ verify: true })) {
+          Object.assign(baby, { name, birth });
+          Object.assign(state, { onboarded: false, since });
+          return;
+        }
+        obDraft = null;
+        obFast = false;
+        obStep = 0;
+        day = todayIso();
+        tab = target === 'recipes' && hasRecipes() ? 'recipes' : target === 'foods' ? 'foods' : 'today';
+        render(); window.scrollTo(0, 0);
+        if (!sheetShown()) {
+          $('view').focus({ preventScroll: true });
+          if (target === 'sleep') openSleep(day);
+          if (target === 'meal' && state.started === true && !healthPaused()) openMealPick(day);
+        }
+      }, true);
       body = [
-        host('idle'), el('h1', {}, t().obQ4),
+        el('div', { class: 'obConfirmTitle' }, host('idle'), el('h1', {}, t().obQ4)),
         el('div', { class: 'card' }, el('p', { class: 'muted' }, t().disclaimer),
-          el('label', { class: 'check' }, el('input', { type: 'checkbox', onchange: e => { start.querySelector('.primary').disabled = !e.target.checked; } }), t().obAccept)),
-        el('p', { class: 'fine' }, t().obPrivacy), legalLinks(), start];
+          el('label', { class: 'check' }, accept, t().obAccept)),
+        el('p', { class: 'fine' }, t().obPrivacy), legalLinks(), destination, start,
+        (obDraft?.name || obDraft?.birth) && el('button', { class: 'linkish', id: 'ob-omit', onclick: () => {
+          obDraft = { baby, name: '', birth: '' };
+          obStep = 4;
+          render(); window.scrollTo(0, 0);
+        } }, P.omit)];
     }
-    return [el('div', { class: 'welcome', style: 'display:flex;flex-direction:column' }, bar, body)];
+    return [el('div', { class: obStep ? 'welcome obRoute' : 'welcome obIntro', style: 'display:flex;flex-direction:column' }, bar, body)];
   };
 
   // Cartão "Para começar" no ecrã Hoje, feito a partir das respostas das boas-vindas.
+  // A demonstração só usa dados fixos. Nunca colocar o exemplo no diário ou no campo de escrita.
+  const writeMeal = () => {
+    if (!nuvemOn() || state.started === false) return;
+    if (sheet.open) sheet.close();
+    if (zone) zoneDrop();
+    nvOpen({ go: true, writeMeal: true });
+  };
+  const openMealDemo = (welcome = false) => {
+    const L = t().firstSteps;
+    const row = (meal, ids) => {
+      const foods = ids.map(id => F.byId.get(id));
+      return el('div', { class: 'exampleMeal' },
+        el('span', { class: 'examplePair' }, foods.map(f => foodArt(f, 'mini'))),
+        el('span', {}, el('b', {}, t().meals[meal]), el('span', {}, foods.map(fname).join(' · '))));
+    };
+    const result = el('div', { class: 'exampleMeals', hidden: true, tabIndex: -1 },
+      row('lunch', ['strawberry', 'carrot']), row('snack', ['banana', 'pear']),
+      el('p', { class: 'muted' }, L.confirm));
+    const show = el('button', { type: 'button', class: 'ghost seeSplit', onclick: () => {
+      result.hidden = false; show.hidden = true; result.focus();
+    } }, L.split);
+    openSheet(sheetHead('', L.demo), el('section', { class: 'quickDemo' },
+      el('div', { class: 'exampleQuote' }, el('span', { class: 'eyebrow' }, L.example), el('p', {}, '«' + L.phrase + '»')),
+      show, result, el('p', { class: 'fine' }, L.quiet),
+      !welcome && nuvemOn() && el('button', { class: 'primary writeMeal', onclick: writeMeal }, L.write),
+      !welcome && el('button', { class: nuvemOn() ? 'ghost' : 'primary', onclick: () => openPicker(todayIso()) }, L.manual),
+      el('button', { class: welcome ? 'primary' : 'linkish', onclick: welcome ? closeSheet : firstVisit }, t().back)));
+  };
+  const startingChoices = visit => {
+    const L = t().firstSteps;
+    // Só a preferência por organizar refeições afeta a ordem. Sem usar reações, conversas ou perfis clínicos.
+    const options = [];
+    if (state.started !== false) options.push(['meal', L.meal, 'cesto', () => openMealDemo()]);
+    if (hasRecipes() && TABS.some(x => x[0] === 'recipes')) {
+      options.push(['week', L.week, 'flores', () => {
+        if (weekLocked()) return openWeekSample('plan');
+        rseg = 'plan'; visit('recipes')();
+      }]);
+    }
+    if (!options.length) return null;
+    if (state.goals.includes('meals')) options.reverse();
+    return el('div', { class: 'startChoice', role: 'group', 'aria-label': L.question },
+      el('p', {}, L.question),
+      options.map(([key, text, art, fn]) => el('button', { type: 'button', 'data-start': key, onclick: fn },
+        isleImg(art), el('span', {}, text))));
+  };
+  // Um atalho facultativo para retomar o dia, sempre depois de questões de segurança.
+  const resumeDay = entries => {
+    if (!entries.length || state.started === false) return null;
+    const L = t().firstSteps;
+    const done = MEALS.filter(m => entries.some(e => e.meal === m)).map(m => t().meals[m]);
+    if (!done.length) return null;
+    return el('div', { class: 'card resumeDay' }, el('h2', {}, L.recent), el('p', { class: 'muted' }, done.join(' · ')),
+      el('button', { type: 'button', class: 'startlink', onclick: () => openLive('day') }, L.review, icon('journal', 20)),
+      nuvemOn() && el('button', { type: 'button', class: 'startlink writeMeal', onclick: writeMeal }, L.write, icon('note', 20)));
+  };
+  const firstVisit = () => {
+    const L = t().firstVisit;
+    // Usar os mesmos destinos da gaveta e fechar a folha antes de mudar de vista.
+    const visit = (target, action) => () => {
+      if (sheet.open) sheet.close();
+      tab = target; day = todayIso(); render(); window.scrollTo(0, 0);
+      if (target === 'today') wsGo('min', true);
+      action?.();
+    };
+    const link = (picture, label, lead, go) => el('button', { type: 'button', class: 'rowlink firstLink', onclick: go },
+      picture, el('span', { class: 'rtxt' }, el('span', { class: 'rname' }, label), el('span', { class: 'muted' }, lead)),
+      el('span', { class: 'chev', 'aria-hidden': 'true' }, '›'));
+    openSheet(sheetHead('', L.title), el('div', { class: 'firstVisit' },
+      el('div', { class: 'firstLead' }, el('img', { alt: '', src: ISLE.MAP.mini }), el('p', {}, L.lead)),
+      startingChoices(visit),
+      link(isleImg('borboleta'), t().walkStart, L.explore, visit('today', startExplore)),
+      state.started !== false && link(isleImg('cesto'), t().add, L.add, visit('today', () => zoneOpen('horta') || openAdd())),
+      link(isleImg('coelhinho'), t().journalTitle, L.diary, visit('journal')),
+      link(isleImg('flores'), t().tabProgress, L.progress, visit('progress')),
+      el('div', { class: 'firstQuiet' }, icon('rest', 21), el('span', {}, L.quiet))));
+  };
   const startCard = () => {
     if (state.hideStart || state.log.length >= 3) return null;
     const guides = (window.DiaryGuides || {})[state.lang] || [], guide = id => guides.find(g => g.id === id);
     const goTab = id => () => { tab = id; render(); window.scrollTo(0, 0); };
     const links = [], add = (label, fn) => { if (label && !links.some(x => x[0] === label)) links.push([label, fn]); };
     const g = state.goals.length ? state.goals : ['browse'];
+    add(t().firstVisit.title, firstVisit);
     if (state.started === false && guide('ready')) add(guide('ready').title, () => openGuide(guide('ready')));
     if (g.includes('safe')) { if (guide('gagging')) add(guide('gagging').title, () => openGuide(guide('gagging'))); if (guide('textures')) add(guide('textures').title, () => openGuide(guide('textures'))); }
     if (g.includes('allergens')) add(t().algTitle, goTab('allergens'));
@@ -5731,12 +15706,12 @@
     if (!state.baby.avoid.length && !state.baby.diet && !state.baby.eczema && !state.baby.premature) add(t().startProfile, openProfile);
     return el('div', { class: 'card startcard' },
       el('div', { class: 'alghead' }, el('h2', {}, t().startTitle), el('button', { class: 'linkish', onclick: () => { state.hideStart = true; save(); render(); } }, t().startHide)),
-      el('div', { class: 'startlinks' }, links.slice(0, 5).map(([label, fn]) => el('button', { class: 'startlink', onclick: fn }, el('span', {}, label), el('span', { 'aria-hidden': 'true' }, '›')))));
+      el('div', { class: 'startlinks' }, links.slice(0, 6).map(([label, fn]) => el('button', { class: 'startlink', onclick: fn }, el('span', {}, label), el('span', { 'aria-hidden': 'true' }, '›')))));
   };
 
   // Cartão no Hoje para quem usa a app sem conta: a partir do dia seguinte ao primeiro registo, no máximo de 14 em 14 dias.
   const syncCard = () => {
-    if (!accOn() || signedIn() || !state.onboarded || !recordCount() || Date.now() - state.syncAsk < 14 * 864e5) return null;
+    if (!allowUploads || !accOn() || signedIn() || !state.onboarded || !recordCount() || Date.now() - state.syncAsk < 14 * 864e5) return null;
     const first = firstRecord();
     if (!first || first >= parse(todayIso()).getTime()) return null;
     return el('div', { class: 'card synccard' }, el('h2', {}, t().syncCardTitle), el('p', { class: 'muted' }, t().syncCardLead),
@@ -5749,25 +15724,34 @@
   const TAB_LABEL = { today: 'tabToday', progress: 'tabProgress' };
   // Perfil do bebé (opcional).
   const openProfile = () => {
-    const b = state.baby, changed = () => { save(); openProfile(); render(); };
+    const b = state.baby, changed = () => { rstage = null; save(); openProfile(); render(); };
     const chip = (label, on, fn) => el('button', { class: 'chip', 'aria-pressed': String(!!on), onclick: () => { fn(); changed(); } }, label);
-    const tick = (label, key, note) => [el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: b[key], onchange: e => { b[key] = e.target.checked; changed(); } }), label),
+    const tick = (label, key, note) => [el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: b[key], onchange: e => { if (e.target.checked && !askHealth()) { e.target.checked = false; return; } b[key] = e.target.checked; changed(); } }), label),
       b[key] && el('p', { class: 'info' }, note)];
     openSheet(sheetHead('', t().profTitle), el('p', { class: 'muted' }, t().profHint),
+      el('label', { class: 'check' }, el('input', { id: 'health-choice', type: 'checkbox', checked: healthAllowed(),
+        onchange: e => {
+          if (b !== state.baby || !setHealthChoice(e.target.checked)) e.target.checked = healthAllowed();
+          else render();
+        } }), t().privacyV2.health),
+      el('p', { class: 'fine' }, t().privacyV2.withdraw),
       el('h3', { class: 'sub' }, t().obQm), el('div', { class: 'chips', style: 'margin-top:8px' }, METHODS.map(m => chip(t().methods[m][0], b.method === m, () => { b.method = b.method === m ? '' : m; }))),
       el('h3', { class: 'sub' }, t().profAvoid), el('p', { class: 'fine' }, t().profAvoidHint),
-      el('div', { class: 'chips', style: 'margin-top:8px' }, F.allergens.map(a => chip(t().allergenName[a], b.avoid.includes(a), () => { b.avoid = b.avoid.includes(a) ? b.avoid.filter(x => x !== a) : [...b.avoid, a]; }))),
+      el('div', { class: 'chips', style: 'margin-top:8px' }, F.allergens.map(a => chip(t().allergenName[a], b.avoid.includes(a), () => { if (!b.avoid.includes(a) && !askHealth()) return; b.avoid = b.avoid.includes(a) ? b.avoid.filter(x => x !== a) : [...b.avoid, a]; }))),
       el('h3', { class: 'sub' }, t().profDiet),
       el('div', { class: 'chips', style: 'margin-top:8px' }, [['', 'none'], ['veg', 'veg'], ['vegan', 'vegan']].map(([v, k]) => chip(t().diets[k], b.diet === v, () => { b.diet = v; }))),
       b.diet === 'vegan' && el('p', { class: 'info' }, t().profVeganNote),
       tick(t().profEczema, 'eczema', t().profEczemaNote),
       tick(t().profPremature, 'premature', t().profPrematureNote),
+      sources(['allergy', 'sns']),
       el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: closeSheet }, t().done || t().close)));
   };
 
   // Plano guiado: semanas com os alimentos a provar.
   let openWeeks = null;
   const viewPath = () => {
+    if (healthPaused()) return [goBack('today'), el('h1', {}, t().pathTitle), healthNotice()];
+    if (!stageKnown()) return [goBack('today'), el('h1', {}, t().pathTitle), ageNotice(), sources(['sns', 'ready'])];
     const P = buildPath();
     if (!openWeeks) openWeeks = new Set([Math.max(0, P.cur)]);
     const section = (key, title, foods, isNow, lock) => {
@@ -5783,7 +15767,7 @@
     };
     return [
       goBack('today'),
-      el('div', { class: 'hello' }, el('h1', {}, t().pathTitle), el('p', { class: 'muted', style: 'margin-top:6px' }, t().pathIntro(PLAN.perWeek))),
+      el('div', { class: 'hello' }, el('h1', {}, t().pathTitle), el('p', { class: 'muted', style: 'margin-top:6px' }, t().safety.plan)),
       el('div', { class: 'card' }, el('div', { class: 'row' }, el('b', {}, P.cur < 0 ? t().pathDone : t().pathWeekN(P.cur + 1)), el('span', { class: 'muted' }, t().pathCount(P.done, P.total))),
         el('div', { class: 'bar' }, el('i', { style: `width:${P.total ? P.done / P.total * 100 : 0}%` })),
         el('p', { class: 'fine', style: 'margin-top:12px' }, t().pathNote),
@@ -5791,6 +15775,7 @@
         state.baby.premature && el('p', { class: 'info' }, t().profPrematureNote),
         P.excluded ? el('p', { class: 'fine', style: 'margin-top:10px' }, t().pathExcluded(P.excluded)) : null,
         el('button', { class: 'linkish', onclick: openProfile }, t().profOpen)),
+      sources(['dgs', 'ready', 'allergy'], true),
       el('div', { class: 'cats' }, P.weeks.map((w, i) => section(i, t().pathWeekN(i + 1), w, i === P.cur, i >= PLAN.freeWeeks && !isPremium())),
         P.late.length ? section('late', t().pathLate, P.late, false, false) : null)
     ];
@@ -5913,9 +15898,15 @@
     if (dock && dock.isConnected) { setMood(dock.firstChild, 'happy', 2400); nvGesture(dock.firstChild, 'hop'); }
   };
   const openMarco = async (m, party) => {
+    const sameFamily = nvScope(), lang = state.lang;
+    // Se a família já abriu a bola acesa, o certificado não volta a abrir à saída.
+    if (!party && zone?.kind === 'arvore' && state.baby.marcos && !state.baby.marcos.includes(m) && triedCount() >= m) {
+      state.baby.marcos.push(m); save();
+    }
     if (party) confetti();
     const c = await certCanvas(m), url = c.toDataURL('image/jpeg', .9);
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)), name = `petit-nuvem-${m}-alimentos.jpg`;
+    if (!sameFamily() || state.lang !== lang) return;
     const file = typeof File === 'function' ? new File([blob], name, { type: 'image/jpeg' }) : null;
     const canShare = !!file && !!navigator.share && !!navigator.canShare && navigator.canShare({ files: [file] });
     const code = RW.codesLive && RW.codes[m], st = rewardStats(), ready = prizeReady(m, st);
@@ -5936,7 +15927,7 @@
         el('p', {}, t().rewardText(RW.percent[m])),
         el('p', { class: 'rcode' }, code),
         el('p', { class: 'fine' }, t().rewardFine(RW.minOrder)),
-        el('div', { class: 'btnrow' }, el('a', { class: 'ghost btnlink', href: `${RW.shop}/discount/${encodeURIComponent(code)}`, target: '_blank', rel: 'noopener' }, t().rewardShop)))
+        el('div', { class: 'btnrow' }, el('a', { class: 'ghost btnlink', href: `${RW.shop}/discount/${encodeURIComponent(code)}`, target: '_blank', rel: 'noopener noreferrer' }, t().rewardShop)))
         : ready ? el('div', { class: 'card reward' },
           el('p', { class: 'eyebrow' }, t().rewardKicker), el('p', {}, t().rewardLogin),
           accOn() ? el('div', { class: 'btnrow' }, el('button', { class: 'primary', onclick: () => accSignIn().catch(() => toast(t().accFail)) }, t().rewardLoginBtn)) : null)
@@ -5946,6 +15937,7 @@
   };
   // Celebra uma vez cada marco novo. Quem já tinha passado marcos antes desta versão não recebe a celebração dos antigos.
   const checkMarcos = () => {
+    if (worldS?.delivery?.hand.bloom) return;
     const b = state.baby, n = triedCount(), reached = CFG.milestones.filter(m => n >= m);
     if (b.marcos === null) { b.marcos = reached; save(); return; }
     const fresh = reached.filter(m => !b.marcos.includes(m));
@@ -5965,7 +15957,8 @@
       'aria-label': dots[id] ? `${t()[key]}, ${t().dotHint}` : null,
       onclick: () => { tab = id; render(); window.scrollTo(0, 0); } }, icon(id), t()[key], dots[id] && el('span', { class: 'tdot', 'aria-hidden': 'true' }))));
   };
-  const render = () => {
+  const render = (options = {}) => {
+    if (roomRedraw()) return;
     const welcome = !state.onboarded;
     TABS = ALL_TABS.filter(x => x[0] !== 'recipes' || hasRecipes());
     if (tab === 'recipes' && !hasRecipes()) tab = 'today';
@@ -5978,18 +15971,115 @@
     drawTabs(current);
     const view = welcome ? viewWelcome : EXTRA[tab] ? EXTRA[tab][0] : TABS.find(x => x[0] === tab)[2];
     const main = $('view'), key = welcome ? 'welcome' : tab;
+    if (main.querySelector('.bookday')) roomReleaseMedia(main);
+    main.classList.toggle('enter', key !== shown);
+    shown = key;
     main.replaceChildren(...view().flat(Infinity).filter(Boolean));
     document.body.classList.toggle('onetela', key === 'today');
     liveSync(key === 'today');
     if ($('isleWorld')) worldBuild(); else worldOff();
-    if (key !== shown) {
-      if (shown && window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: '/' + key, title: key, event: false });
-      shown = key; main.classList.remove('enter'); void main.offsetWidth; main.classList.add('enter');
-    }
-    if (!welcome) checkMarcos();
+    if (!welcome && !options?.deferMarcos) checkMarcos();
     nuvemSync();
-    consentBar();
   };
+  // A Porta das Nuvens. O filme termina na clareira, sem nome, controlos nem dados de exemplo.
+  // O arranque, a conta e o diário continuam independentes da disponibilidade do vídeo.
+  const entrance = () => {
+    if (!publicVisit || CALM || document.hidden || localProblem || sheet.open || navigator.onLine === false ||
+        navigator.connection?.saveData || performance.getEntriesByType?.('navigation')[0]?.type === 'back_forward') return;
+    const key = 'pn-entrada', back = Number(lsGet(BUY_KEY));
+    if (back && Date.now() - back <= 2 * 864e5) return;
+    try { if (sessionStorage.getItem(key)) return; } catch { return; }
+    const short = lsGet(key) === '1', copy = t().entrance;
+    const movie = el('video', { defaultMuted: true, muted: true, playsInline: true, disablePictureInPicture: true, 'aria-hidden': 'true' });
+    if (!movie.canPlayType?.('video/mp4')) return;
+    movie.musWatched = true; // A entrada tem som próprio e começa sempre em silêncio.
+    const skip = el('button', { type: 'button', class: 'entrySkip', autofocus: true }, copy.skip);
+    const sound = el('button', { type: 'button', class: 'entrySound', 'aria-pressed': 'false' }, icon('sound', 19), el('span'));
+    const caption = el('p', { class: 'entryCaption', role: 'status' });
+    const scene = el('dialog', { class: 'entryFilm', 'aria-label': copy.title }, movie, skip, !nightNow() && sound, caption);
+    if (!scene.showModal) return;
+    let started = false, timer, chime, speaking = false, audible = false;
+    const canGreet = () => !short && movie.currentTime < 3.1 && nuvemOn() && NV.canPlay('voice-sample');
+    const label = () => {
+      const text = audible ? copy.mute : canGreet() ? copy.listen : copy.sound;
+      if (sound.lastChild.textContent !== text) sound.lastChild.textContent = text;
+      sound.setAttribute('aria-pressed', String(audible));
+    };
+    const silence = () => {
+      movie.muted = true;
+      if (speaking) { speaking = false; hush(); }
+      if (chime) { chime.pause(); chime.removeAttribute('src'); chime.load(); chime = null; }
+      audible = false; caption.textContent = '';
+    };
+    const seen = () => {
+      lsSet(key, '1');
+      try { sessionStorage.setItem(key, '1'); } catch { /* a entrada é opcional */ }
+    };
+    const finish = () => {
+      if (dismissEntrance !== finish) return;
+      dismissEntrance = null; clearTimeout(timer);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', finish);
+      window.removeEventListener('pn-rest', finish);
+      nvReduced?.removeEventListener?.('change', finish);
+      silence();
+      movie.pause(); movie.removeAttribute('src'); movie.load();
+      if (scene.open) scene.close();
+      scene.remove();
+      window.PNOlhar?.entrada(false);
+      // Se o filme foi interrompido por outra app, a Nuvem espera pelo regresso.
+      if (document.hidden) document.addEventListener('visibilitychange', nuvemSync, { once: true });
+      else queueMicrotask(nuvemSync);
+    };
+    const hide = () => { if (document.hidden) finish(); };
+    const leave = () => { if (!started) seen(); finish(); };
+    sound.onclick = () => {
+      if (audible) { silence(); label(); return; }
+      if (!scene.open || resting || nightNow() || document.hidden) return;
+      audible = true;
+      // Na viagem completa a música segue a imagem mesmo quando o toque chega a meio.
+      // O regresso conserva apenas o sinal breve, sem cortar uma frase musical.
+      if (short) {
+        try {
+          chime = new Audio('audio/porta.mp3');
+          chime.play()?.catch(() => {});
+        } catch { /* o vídeo pode prosseguir em silêncio */ }
+      } else movie.muted = false;
+      if (canGreet()) {
+        speaking = true; caption.textContent = t().nvVoiceSample;
+        const done = () => { speaking = false; };
+        try { playClips(['voice-sample'], done, done); } catch { done(); }
+      }
+      label();
+    };
+    skip.onclick = leave;
+    scene.oncancel = e => { e.preventDefault(); leave(); };
+    scene.onclose = finish;
+    movie.onplaying = () => {
+      if (started || !scene.open) return;
+      started = true; seen(); clearTimeout(timer);
+      timer = setTimeout(finish, short ? 3800 : 8500);
+    };
+    movie.ontimeupdate = label;
+    movie.onended = () => {
+      if (!scene.open) return;
+      scene.classList.add('landing'); clearTimeout(timer); timer = setTimeout(finish, 200);
+    };
+    movie.onerror = finish;
+    dismissEntrance = finish;
+    try {
+      document.body.append(scene); label(); scene.showModal();
+      window.PNOlhar?.entrada(true);
+      document.addEventListener('visibilitychange', hide);
+      window.addEventListener('pagehide', finish);
+      window.addEventListener('pn-rest', finish);
+      nvReduced?.addEventListener?.('change', finish);
+      timer = setTimeout(finish, 1600);
+      movie.src = short ? 'video/porta-curta.mp4' : 'video/porta.mp4';
+      movie.play()?.catch(finish);
+    } catch { finish(); }
+  };
+
   // Marca: tenta a imagem do logótipo; se falhar fica a nuvem com o nome.
   $('brandName').textContent = CFG.brand.name;
   if (CFG.brand.url) $('brandLink').href = CFG.brand.url;
@@ -5999,16 +16089,19 @@
     img.onload = () => document.body.classList.add('haslogo');
     img.src = CFG.brand.logo;
   }
+  if (localProblem) localNotice();
+  expireWishes();
+  withBackupLock(finishMediaRemoval).catch(() => toast(t().clearPending));
+  withBackupLock(retryDrops).catch(() => toast(t().clearPending));
   if (state.onboarded && !state.since) { state.since = todayIso(); save(); } // quem já usava a app: os 7 dias contam a partir de agora
   document.addEventListener('visibilitychange', () => {
     if (!state.onboarded) return;
-    if (document.visibilityState === 'visible') { drawTabs(EXTRA[tab] ? EXTRA[tab][1] : tab); afterBuy(); }
+    if (document.visibilityState === 'visible') { expireWishes(); drawTabs(EXTRA[tab] ? EXTRA[tab][1] : tab); afterBuy(); }
     else appBadge(Object.keys(dotReasons()).filter(id => TABS.some(x => x[0] === id)).length);
   });
+  try { entrance(); } catch { dismissEntrance?.(); }
   render();
-  pixLoad();
   Promise.resolve(accInit()).catch(() => {}).then(backupRemind).then(() => state.onboarded && afterBuy());
   window.addEventListener('pageshow', e => { if (e.persisted && state.onboarded) afterBuy(); });
 
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

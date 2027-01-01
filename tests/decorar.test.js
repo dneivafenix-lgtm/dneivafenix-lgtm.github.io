@@ -217,11 +217,11 @@ module.exports = async ({ browser, base }) => {
   let z = await pinch(q, 20, 140);
   ok(z[0] > 1.6 && z[1] === 1.6, `dois dedos: aproxima, estica um pouco além do máximo e volta a 1,6× (${z})`);
   // Limites: o mapa cobre sempre o ecrã (pode ficar de fora só uma tira de 2% das nuvens da borda).
-  const bound = () => q.evaluate(() => { const b = document.querySelector('#isleWorld .islebox').getBoundingClientRect();
+  const bound = () => q.evaluate(([x0, y0, x1, y1]) => { const b = document.querySelector('#isleWorld .islebox').getBoundingClientRect();
+    const wx = b.left + x0 * b.width <= .5 && b.left + x1 * b.width >= innerWidth - .5;
     return { left: Math.round(b.left), ok: b.left <= .5 && b.right >= innerWidth - .5 && b.top <= .5 && b.bottom >= innerHeight - .5, m: b.width * .02, w: b.width,
-      // O mundo cresceu (ilhas pequenas à volta do mapa, ilha.js > WORLD = [-.8, -.8, 1.8, .98]): a câmara fica dentro dele.
-      wx: b.left <= .8 * b.width + .5 && b.right >= innerWidth - .8 * b.width - .5,
-      world: b.left <= .8 * b.width + .5 && b.right >= innerWidth - .8 * b.width - .5 && b.top <= .8 * b.width + .5 && b.bottom >= innerHeight - .5 }; });
+      // Os limites incluem agora o Pomar e a ponte sul.
+      wx, world: wx && b.top + y0 * b.height <= .5 && b.top + y1 * b.height >= innerHeight - .5 }; }, I.WORLD);
   ok((await bound()).ok, 'o mapa ampliado fica dentro dos limites ' + JSON.stringify(await bound()));
   // Arrastar muito para a direita: estica e volta ao limite.
   const sweep = async up => { await q.mouse.move(40, 400); await q.mouse.down(); for (let i = 1; i <= 8; i++) { await q.mouse.move(40 + i * 40, 400); await q.waitForTimeout(16); } await q.waitForTimeout(150); if (up) { await q.mouse.up(); await q.waitForTimeout(900); } };

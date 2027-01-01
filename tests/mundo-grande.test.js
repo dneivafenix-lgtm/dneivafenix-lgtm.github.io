@@ -6,7 +6,7 @@
 // mostram os botões de ajuda).
 const fs = require('fs');
 const path = require('path');
-const { ROOT, open, state, ok } = require('./lib');
+const { ROOT, open, state, ok, tapMap } = require('./lib');
 
 module.exports = async ({ browser, base }) => {
   // ---------- Sem browser: o mapa e a mudança da ilha antiga ----------
@@ -15,7 +15,8 @@ module.exports = async ({ browser, base }) => {
   const I = global.window.DiaryIsle;
   delete global.window;
   ok([I.MAP.src, I.MAP.big, I.MAP.mini].every(f => /mundo/.test(f) && fs.existsSync(path.join(ROOT, f))), 'o mapa existe em três tamanhos (2048, 4096 e o pequenino de «Mais»)');
-  ok(['horta', 'casa', 'monte'].every(k => I.SIGNS[k] && I.PLACES[k]) && I.PLACES.pomar, 'há placas para a horta, a casinha e o monte, e sítios para tocar (também o pomar)');
+  ok(['horta', 'casa', 'monte'].every(k => I.SIGNS[k] && I.PLACES[k]) && I.PLACES.quinta && !I.PLACES.pomar &&
+    I.SIGNS.pomar && I.ISLANDS.pomar, 'a quinta conserva o seu atalho na ilha principal e o Pomar tem uma ilha com placa própria');
   const inZone = (k, p) => p && I.fits(I.zoneOf(k), p[0], p[1], k, []);
   ok(inZone('flores', I.migrate(.3, .7, 'flores')) && inZone('balao', I.migrate(.3, .05, 'balao')) && inZone('peixe', I.migrate(.77, .56, 'peixe')) && inZone('cenoura', I.migrate(.6, .72, 'cenoura')),
     'mudança da ilha antiga: as flores ficam na relva, o balão no céu, o peixe no lago e a cenoura na terra');
@@ -31,17 +32,17 @@ module.exports = async ({ browser, base }) => {
     if (!flick) await q.waitForTimeout(150);
     await q.mouse.up(); await q.waitForTimeout(1000);
   };
-  // Traz uma coisa do mapa para (x, y) do ecrã, a arrastar a partir de um sítio vazio.
-  const bring = async (q, sel, x = 195, y = 330, from = [200, 330]) => {
-    const b = await q.locator(sel).first().boundingBox();
-    await drag(q, from, [x - (b.x + b.width / 2), y - (b.y + b.height / 2)]);
+  const explore = async q => {
+    await q.locator('.walkStart').click();
+    await q.waitForSelector('body.exploring #isleWorld .isign');
+    await q.waitForTimeout(900);
   };
   const zoneOf = q => q.evaluate(() => document.body.dataset.zone || '');
   const back = async q => { await q.locator('.zback').click(); await q.waitForTimeout(1300); };
   const calmSt = (extra = {}) => { const s = state(extra, 3); s.babies[0].ilhaDeco = { said: 99, seen: {} }; return s; };
 
   // 1. Sem moldura: sem logótipo, idioma, título nem barra da frase; a pílula do bebé à esquerda, o «Decorar» redondo à direita, separadores de vidro.
-  let q = await open(browser, base, { st: calmSt(), wait: 2000 });
+  let q = await open(browser, base, { st: calmSt(), wait: 2000, ctx: { viewport: { width: 390, height: 664 } } });
   const frame = await q.evaluate(() => {
     const r = s => document.querySelector(s).getBoundingClientRect(), pill = r('.wtop .wpill'), deco = r('.wtop .decopill'), h1 = r('.wtop h1');
     return { header: getComputedStyle(document.querySelector('header.top')).display, lang: document.getElementById('langQuick').offsetParent, h1: h1.width * h1.height,
@@ -50,9 +51,9 @@ module.exports = async ({ browser, base }) => {
   });
   ok(frame.header === 'none' && !frame.lang && frame.h1 <= 1 && !frame.sky, 'no «Hoje» não há moldura: sem logótipo, idioma, título à vista nem barra da frase');
   ok(frame.pill && frame.deco && frame.glass, 'a pílula do bebé em cima à esquerda, o «Decorar» redondo à direita e os separadores de vidro');
-  // 2. O mapa maior do que o ecrã (cerca de 40–50% da largura à vista), com a câmara na clareira da nuvem.
+  // 2. O mapa maior do que o ecrã (cerca de 70% da largura à vista a 0,60×), com a câmara na clareira da nuvem.
   let b = await box(q), nv = await nvAt(q);
-  ok(b.W / b.w > .38 && b.W / b.w < .62 && Math.abs(b.w - b.h) < 2, `o mapa é quadrado e só se vê ${Math.round(b.W / b.w * 100)}% da largura`);
+  ok(b.W / b.w > .68 && b.W / b.w < .74 && Math.abs(b.w - b.h) < 2, `o mapa é quadrado e só se vê ${Math.round(b.W / b.w * 100)}% da largura`);
   ok(Math.abs(nv[0] - b.W / 2) < 40 && nv[1] > b.H * .25 && nv[1] < b.H * .75, 'a câmara abre na clareira da nuvem');
   ok(/mundo-2048\.webp/.test(await q.locator('#isleWorld .isleimg').getAttribute('src')) || /mundo-4096\.webp/.test(await q.locator('#isleWorld .isleimg').getAttribute('src')), 'o mapa carrega primeiro o de 2048');
   await q.waitForTimeout(2500);
@@ -93,15 +94,24 @@ module.exports = async ({ browser, base }) => {
   ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.scrollingElement.scrollHeight <= document.scrollingElement.clientHeight), 'a página nunca desliza (só o mapa)');
   await q.reload(); await q.waitForTimeout(2000);
   ok(!(await q.locator('#isleWorld .wsay').count()), 'a frase do dia não volta no mesmo dia');
-  // 6. As placas: legíveis (nunca abaixo de 12 px) e presas ao poste do desenho.
+  // 6. Os sítios continuam acessíveis sem placas. Explorar revela as indicações.
+  const places = await q.locator('#isleWorld .isleplace').evaluateAll(nodes => nodes.map(n => ({
+    k: n.dataset.z, name: n.getAttribute('aria-label'), tab: n.tabIndex, hidden: n.getAttribute('aria-hidden')
+  })));
+  const labels = { horta: 'Horta: adicionar alimentos', casa: 'Casinha: memórias e diário', monte: 'Monte: desabafar' };
+  ok(places.length === 4 && places.every(p => p.tab === 0 && p.hidden !== 'true' && p.name &&
+    (p.k === 'quinta' || p.name.includes(labels[p.k].split(':')[0]))), 'os quatro sítios na ilha têm nome e recebem o foco');
+  await explore(q);
   const signs = await q.evaluate(() => { const B = document.querySelector('#isleWorld .islebox').getBoundingClientRect();
     return [...document.querySelectorAll('#isleWorld .isign')].map(s => { const r = s.getBoundingClientRect(), b = s.querySelector('b'), sp = s.querySelector('.isignb span');
       return { k: s.dataset.z, x: (r.left + r.width / 2 - B.left) / B.width, y: (r.bottom - B.top) / B.height, px: [r.left + r.width / 2 - B.left, r.bottom - B.top], W: B.width,
         f: Math.min(parseFloat(getComputedStyle(b).fontSize), parseFloat(getComputedStyle(sp).fontSize)), txt: s.innerText.replace(/\s+/g, ' ') }; }); });
   ok(signs.length === 3 && signs.every(s => s.f >= 12), 'três placas, com letra de 12 px ou mais ' + signs.map(s => s.k + ':' + s.f).join(' '));
   ok(signs.every(s => Math.hypot(s.px[0] - I.SIGNS[s.k][0] * s.W, s.px[1] - I.SIGNS[s.k][1] * s.W) < 3), 'cada placa fica presa ao seu poste (a menos de 3 px) ' + signs.map(s => `${s.k}:${s.x.toFixed(3)},${s.y.toFixed(3)}`).join(' '));
-  ok(/Horta adicionar alimentos/.test(signs.find(s => s.k === 'horta').txt) && /Casinha memórias e diário/.test(signs.find(s => s.k === 'casa').txt) && /Monte desabafar/.test(signs.find(s => s.k === 'monte').txt),
-    'as placas dizem «Horta / adicionar alimentos», «Casinha / memórias e diário» e «Monte / desabafar»');
+  const full = await q.locator('#isleWorld .isign').evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label')));
+  ok(signs.every(s => full.includes(labels[s.k])), 'o nome acessível de cada placa conserva o subtítulo');
+  ok(signs.every(s => s.txt.trim() === labels[s.k].replace(':', '')),
+    'ao explorar, as placas mostram «Horta / adicionar alimentos», «Casinha / memórias e diário» e «Monte / desabafar»');
   // Afastado ao mínimo, as letras continuam do mesmo tamanho no ecrã (a placa não encolhe).
   const hz = await q.evaluate(async () => {
     const W = document.getElementById('isleWorld'), h = () => document.querySelector('#isleWorld .isign[data-z=horta] b').getBoundingClientRect().height, h0 = h();
@@ -112,20 +122,20 @@ module.exports = async ({ browser, base }) => {
     return [h0, h(), +W.dataset.zoom];
   });
   ok(hz[2] < 1 && hz[1] >= hz[0] - .5, `afastado (×${hz[2]}), a placa não encolhe (${hz[0].toFixed(1)} → ${hz[1].toFixed(1)} px)`);
+  await q.locator('#isleWorld .walkExit').click();
+  ok(await q.locator('.walkStart').evaluate(b => b === document.activeElement), 'ao sair o foco regressa a Explorar');
   await q.reload(); await q.waitForTimeout(1500);
-  // 7. Tocar numa placa ou no próprio sítio abre a zona; o galinheiro e o pomar levam à horta, à quinta.
-  await bring(q, '#isleWorld .isign[data-z=horta]');
-  await q.locator('#isleWorld .isign[data-z=horta]').click(); await q.waitForTimeout(1300);
-  ok(await zoneOf(q) === 'horta', 'a placa «Horta» abre a horta');
+  // 7. Os próprios sítios abrem as zonas, mesmo sem placas.
+  await tapMap(q, 'horta'); await q.waitForTimeout(1300);
+  ok(await zoneOf(q) === 'horta', 'tocar na Horta abre a horta');
   await back(q);
   ok(await zoneOf(q) === '' && /mundo/.test(await q.locator('#isleWorld .isleimg').getAttribute('src')), '«voltar» regressa ao mapa');
-  await bring(q, '#isleWorld .isign[data-z=casa]');
-  await q.locator('#isleWorld .isign[data-z=casa]').click(); await q.waitForTimeout(1300);
-  ok(await zoneOf(q) === 'casa', 'a placa «Casinha» abre a casinha (memórias e diário)');
+  await tapMap(q, 'casa'); await q.waitForTimeout(1300);
+  ok(await zoneOf(q) === 'casa', 'tocar na Casinha abre as memórias e o diário');
   await back(q);
-  await q.locator('#isleWorld .isleplace[data-z=pomar]').dispatchEvent('click'); await q.waitForTimeout(1300);
+  await tapMap(q, 'quinta'); await q.waitForTimeout(1300);
   ok(await zoneOf(q) === 'horta' && await q.evaluate(() => { const f = document.querySelector('.hortafarm'), t = document.querySelector('.zonetray'); return !!f && f.getBoundingClientRect().top < t.getBoundingClientRect().bottom; }),
-    'tocar no pomar ou no galinheiro abre a horta, já na quinta');
+    'tocar no galinheiro abre a Horta, já na quinta');
   await back(q);
   // 8. Tocar no chão: a nuvem vai lá a pé; dois toques aproximam e a nuvem fica onde estava.
   nv = await nvAt(q);
@@ -162,12 +172,11 @@ module.exports = async ({ browser, base }) => {
   q = await open(browser, base, { st: calmSt(), wait: 1500 });
   await q.evaluate(() => { window.__fx = { fish: 0, stone: 0 }; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.classList && n.classList.contains('montefish')) window.__fx.fish++; if (n.classList && n.classList.contains('stonefly')) window.__fx.stone++; }))).observe(document.body, { childList: true, subtree: true }); });
   const w0 = (await box(q)).w;
-  await bring(q, '#isleWorld .isign[data-z=monte]', 195, 300, [200, 450]);
-  await q.locator('#isleWorld .isign[data-z=monte]').click(); await q.waitForTimeout(1600);
+  await tapMap(q, 'monte'); await q.waitForTimeout(1600);
   const mo = await q.evaluate(() => { const B = document.querySelector('#isleWorld .islebox').getBoundingClientRect(), n = document.querySelector('#isleWorld .islenv').getBoundingClientRect();
     return { w: B.width, nv: [(n.left + n.width / 2 - B.left) / B.width, (n.bottom - B.top) / B.height], seen: n.top >= 0 && n.bottom <= document.querySelector('.montepanel').getBoundingClientRect().top + 2,
       mood: (document.querySelector('#isleWorld .islenv [data-mood]') || {}).dataset.mood, dusk: !!document.querySelector('.montedusk'), lead: document.querySelector('.montepanel').innerText }; });
-  ok(await zoneOf(q) === 'monte' && mo.w / w0 > 1.2, `a placa «Monte» abre o monte e a câmara aproxima-se (×${(mo.w / w0).toFixed(2)})`);
+  ok(await zoneOf(q) === 'monte' && mo.w / w0 > 1.2, `tocar no Monte abre o monte e a câmara aproxima-se (×${(mo.w / w0).toFixed(2)})`);
   ok(mo.mood === 'calm' && Math.hypot(mo.nv[0] - I.MONTE.top[0], mo.nv[1] - I.MONTE.top[1]) < .03 && mo.seen, 'a nuvem senta-se no alto do monte, calma, à vista por cima do painel ' + JSON.stringify(mo.nv));
   ok(mo.dusk && /Senta-te aqui comigo\. Podes contar-me o que quiseres\./.test(mo.lead), 'luz de fim de tarde e a nuvem convida: «Senta-te aqui comigo…»');
   ok(await q.locator('.montemic').count() === 1 && await q.locator('.montewrite').count() === 1 && await q.locator('.montebreath').count() === 1, 'falar, escrever e «Respirar um minuto com a nuvem»');
@@ -210,19 +219,21 @@ module.exports = async ({ browser, base }) => {
   });
   const r1 = (await box(q)).l;
   ok(Math.abs(r1 - r0 - 100) < 4, `«reduzir movimento»: o mapa pára onde o dedo o deixou, sem balanço (${Math.round(r1 - r0)} px por 100 px)`);
-  await q.locator('#isleWorld .isign[data-z=monte]').dispatchEvent('click'); await q.waitForTimeout(5000);
+  await q.locator('#isleWorld .isleplace[data-z=monte]').press('Enter'); await q.waitForTimeout(5000);
   await q.locator('.stoneopen').click(); await q.waitForTimeout(500); await q.locator('.stonearea').fill('hoje correu mal'); await q.locator('.stonego').click(); await q.waitForTimeout(400);
   ok(await zoneOf(q) === 'monte' && await q.evaluate(() => window.__fx.fish === 0 && window.__fx.stone === 0) && (await q.locator('.stoneout').innerText()).trim().length > 5, '«reduzir movimento»: sem peixes e sem a pedra a voar');
   ok(!q.errs.length, 'parado: sem erros ' + q.errs.join(' | '));
   await q.context().close();
 
-  // 12. Noutros idiomas: as placas traduzidas; no monte fica a pedra (sem conversa) e a ajuda também aparece. No iPhone SE cabe tudo.
+  // 12. Noutros idiomas: as placas traduzidas; no monte fica a pedra e, em ES, a conversa escrita. A ajuda também aparece. No iPhone SE cabe tudo.
   for (const [lang, crisis, want2] of [['en', 'I want to die', /Garden/], ['es', 'quiero morir', /Huerto/], ['fr', 'je veux mourir', /Potager/]]) {
     q = await open(browser, base, { st: calmSt({ lang }), wait: 1200, ctx: lang === 'fr' ? { viewport: { width: 375, height: 667 } } : {} });
+    await explore(q);
     const tx = await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isign')].map(s => s.innerText).join(' | '));
     ok(want2.test(tx) && !/undefined/.test(tx), `${lang}: placas traduzidas (${tx.replace(/\n/g, ' ')})`);
-    await q.locator('#isleWorld .isign[data-z=monte]').dispatchEvent('click'); await q.waitForTimeout(1500);
-    ok(!(await q.locator('.montetalk').count()) && await q.locator('.stoneopen').count() === 1, `${lang}: no monte, a pedra (a conversa com a nuvem é só em português)`);
+    await q.locator('#isleWorld .walkExit').click();
+    await q.locator('#isleWorld .isleplace[data-z=monte]').press('Enter'); await q.waitForTimeout(1500);
+    ok(!(await q.locator('.montetalk').count()) && await q.locator('.stoneopen').count() === 1 && await q.locator('.nubeEsStart').count() === (lang === 'es' ? 1 : 0), `${lang}: pedra sem microfone, conversa escrita em ES`);
     await q.locator('.stoneopen').click(); await q.waitForTimeout(500); await q.locator('.stonearea').fill(crisis); await q.locator('.stonego').click(); await q.waitForTimeout(400);
     ok(await q.locator('.stoneout .nvcall').count() === 2, `${lang}: palavras de crise mostram os botões de ajuda`);
     const fit = await q.evaluate(() => { const p = document.querySelector('.montepanel').getBoundingClientRect(); return p.top >= 0 && p.bottom <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth; });
@@ -231,11 +242,17 @@ module.exports = async ({ browser, base }) => {
     await q.context().close();
   }
 
-  // 13a. Ao abrir, nenhuma placa fica cortada na borda do ecrã (as da borda encostam-se e ganham uma setinha para o sítio).
+  // 13a. Em Explorar, nenhuma placa fica cortada na borda do ecrã (as da borda encostam-se e ganham uma setinha para o sítio).
   for (const device of ['iPhone 13', 'iPhone SE']) {
     q = await open(browser, base, { device, st: calmSt(), wait: 1500 });
-    const sg = await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isign')].map(s => { const r = s.firstChild.getBoundingClientRect(); return { k: s.dataset.z, l: Math.round(r.left), r: Math.round(r.right), edge: s.classList.contains('edgeL') || s.classList.contains('edgeR') }; }));
-    ok(sg.length === 3 && sg.every(s => s.l >= 0 && s.r <= q.viewportSize().width) && sg.some(s => s.edge), `${device}: ao abrir, as três placas inteiras no ecrã ${JSON.stringify(sg)}`);
+    await explore(q);
+    const sg = await q.evaluate(() => [...document.querySelectorAll('#isleWorld .isign')].map(s => {
+      const r = s.firstChild.getBoundingClientRect(), post = s.getBoundingClientRect();
+      return { k: s.dataset.z, l: Math.round(r.left), r: Math.round(r.right), shifted: Math.abs(r.left - post.left) > .5,
+        edge: s.classList.contains('edgeL') || s.classList.contains('edgeR') };
+    }));
+    ok(sg.length === 3 && sg.every(s => s.l >= 0 && s.r <= q.viewportSize().width && s.edge === s.shifted),
+      `${device}: em Explorar, as três placas cabem no ecrã e a seta indica os desvios ${JSON.stringify(sg)}`);
     await q.context().close();
   }
 

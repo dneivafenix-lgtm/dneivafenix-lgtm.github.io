@@ -37,6 +37,7 @@ module.exports = async ({ browser, base }) => {
     let r = await say('ao almoço comeu cenoura e gostou');
     ok(/Percebi/.test(r.text) && await p.locator(card + '.up').count() === 1, `${where}: «ao almoço comeu cenoura»: diz o que percebeu, pergunta e sobe o cartão`);
     ok((await saved(p)).babies[0].log.length === before, `${where}: ainda não guardou`);
+    await say('Não teve reação');
     r = await say('sim');
     const log = (await saved(p)).babies[0].log;
     ok(log.length === before + 1 && log[log.length - 1].food === 'carrot' && log[log.length - 1].meal === 'lunch', `${where}: depois do «sim» guarda cenoura ao almoço`);
@@ -105,8 +106,12 @@ module.exports = async ({ browser, base }) => {
     }
     await q.locator('.foryou').click(); await q.waitForTimeout(600);
   };
-  // syncAsk: a mãe já disse «Agora não» ao pedido de conta, que fica à frente da pergunta (ver c4).
-  const c = await open(browser, base, { st: state({ nuvemVoice: true, syncAsk: Date.now() }, 3), init: FAKE_AUDIO + NOON });
+  // Inicializar a decisão uma só vez, sem substituir a resposta ao reabrir o diário.
+  const optedIn = `if (!sessionStorage.getItem('caderno-inicial')) {
+    sessionStorage.setItem('caderno-inicial','1');
+    localStorage.setItem('pn-nuvem-me', JSON.stringify({ choice: { version: 1, at: Date.now(), lang: 'pt' } }));
+  }`;
+  const c = await open(browser, base, { st: state({ nuvemVoice: true, syncAsk: Date.now() }, 3), init: FAKE_AUDIO + NOON + optedIn });
   ok(/^Como estás hoje\?$/.test(await row(c)), '«Para ti hoje» abre com a pergunta da nuvem: «Como estás hoje?»');
   await forYou(c);
   ok(await c.locator('#sheet .nvcheckin .ciopts button').count() === 3, 'na folha, três respostas de um toque');
@@ -115,10 +120,11 @@ module.exports = async ({ browser, base }) => {
   ok(me.checkin === day(0) && me.moods[day(0)] === 'tired' && /mais simples/.test(await c.locator('#sheet .nvcheckin').innerText()), 'um toque em «Cansada»: a nuvem responde e guarda em pn-nuvem-me');
   ok(await c.evaluate(() => window.__aud.includes('checkin-cansada.mp3')), 'a resposta fala com a gravação dela (checkin-cansada.mp3)');
   await c.reload(); await c.waitForTimeout(1500);
+  ok(await c.evaluate(d => JSON.parse(localStorage.getItem('pn-nuvem-me')).checkin === d, day(0)), 'a resposta da família mantém-se ao recarregar');
   ok(!/Como estás/.test(await row(c)) && !(await c.locator('.nvcheckin').count()), 'depois de responder, a pergunta não volta nesse dia');
   ok(!c.errs.length, 'pergunta do dia: sem erros ' + c.errs.join(' | '));
   await c.context().close();
-  const c2 = await open(browser, base, { st: state({ syncAsk: Date.now() }, 3), init: FAKE_AUDIO + NOON + `localStorage.setItem('pn-nuvem-me', JSON.stringify({ checkin: '${day(1)}', days: ['${day(1)}'], moods: { '${day(1)}': 'tired' } }));` });
+  const c2 = await open(browser, base, { st: state({ syncAsk: Date.now() }, 3), init: FAKE_AUDIO + NOON + `localStorage.setItem('pn-nuvem-me', JSON.stringify({ choice:{version:1,at:1,lang:'pt'}, checkin: '${day(1)}', days: ['${day(1)}'], moods: { '${day(1)}': 'tired' } }));` });
   ok(/Ontem estavas cansada\. E hoje\?/.test(await row(c2)), 'no dia seguinte lembra-se: «Ontem estavas cansada. E hoje?»');
   await c2.locator('#isleWorld button.islenv').dispatchEvent('click'); await c2.waitForTimeout(2600);
   ok(/disseste-me que estavas cansada/.test(await c2.locator('.cvsay p').first().innerText()), 'e ao abrir a conversa a nuvem também se lembra');
@@ -126,22 +132,27 @@ module.exports = async ({ browser, base }) => {
   const c3 = await open(browser, base, { st: state({ lang: 'en' }, 3), init: NOON });
   ok(!(await c3.locator('.nvcheckin').count()) && !/today\?|hoje\?/i.test(await row(c3)), 'noutros idiomas não há pergunta (a nuvem só fala português)');
   await c3.context().close();
-  const c4 = await open(browser, base, { st: state({}, 3), init: NOON });
-  ok(/Guarda o diário na tua conta/.test(await row(c4)) && (await c4.locator('.foryou').innerText()).includes('+'),
-    'sem conta: o pedido de conta vem à frente na linha de «Para ti hoje», e a pergunta do dia fica na folha (+N)');
+  const off = await open(browser, base, { st: state({}, 3), init: NOON });
+  ok(!/Como estás hoje/.test(await row(off)), 'sem escolha de memória não pede um estado de espírito');
+  await forYou(off);
+  ok(!await off.locator('#sheet .synccard, #sheet .nvcheckin').count(), 'sem adesão, sem pedido de memória nem de envio do diário');
+  await off.context().close();
+  const c4 = await open(browser, base, { st: state({}, 3), init: NOON + optedIn });
+  ok(/Como estás hoje/.test(await row(c4)), 'a pergunta escolhida pela família aparece sem convite à cópia');
   await forYou(c4);
-  ok(await c4.locator('#sheet .synccard + .nvcheckin').count() === 1, '… logo a seguir ao pedido de conta');
+  ok(!await c4.locator('#sheet .synccard').count() && await c4.locator('#sheet .nvcheckin').count() === 1,
+    'não oferece novos envios para a loja');
   await c4.keyboard.press('Escape'); await c4.waitForTimeout(500);
   ok(await c4.evaluate(() => { const r = document.scrollingElement; return r.scrollHeight <= r.clientHeight; }), 'com a pergunta do dia, o «Hoje» continua numa só tela');
   await c4.context().close();
 
   // A semana contada pela nuvem (em português): a folha abre com a observação dela sobre a mãe.
-  const s1 = await open(browser, base, { st: state({ nuvemVoice: true }, 9), init: FAKE_AUDIO + NOON });
+  const s1 = await open(browser, base, { st: state({ nuvemVoice: true }, 9), init: FAKE_AUDIO + NOON + `localStorage.setItem('pn-nuvem-me',JSON.stringify({choice:{version:1,at:1,lang:'pt'},}));` });
   await s1.locator('.tabs button').nth(3).click(); await s1.waitForTimeout(400);
   await s1.getByRole('button', { name: /últimos 7 dias/ }).click(); await s1.waitForTimeout(900);
   ok(/Esta semana estiveste cá quase todos os dias/.test(await s1.locator('#sheet .weeknv.told').innerText()), 'a nuvem conta a semana: semana com muitos dias de registo');
   await s1.context().close();
-  const s2 = await open(browser, base, { st: state({}, 9), init: FAKE_AUDIO + NOON + `localStorage.setItem('pn-nuvem-me', JSON.stringify({ days: ['${day(2)}'], moods: { '${day(2)}': 'tired' } }));` });
+  const s2 = await open(browser, base, { st: state({}, 9), init: FAKE_AUDIO + NOON + `localStorage.setItem('pn-nuvem-me', JSON.stringify({ choice:{version:1,at:1,lang:'pt'}, days: ['${day(2)}'], moods: { '${day(2)}': 'tired' } }));` });
   await s2.locator('.tabs button').nth(3).click(); await s2.waitForTimeout(400);
   await s2.getByRole('button', { name: /últimos 7 dias/ }).click(); await s2.waitForTimeout(900);
   ok(/dias pesados/.test(await s2.locator('#sheet .weeknv.told').innerText()), 'se a mãe lhe contou que estava cansada, a nuvem reconhece a semana pesada');

@@ -6,7 +6,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
-  '.mp3': 'audio/mpeg', '.woff2': 'font/woff2' };
+  '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.woff2': 'font/woff2' };
 
 // Serve a pasta do repositório como o GitHub Pages (só ficheiros, sem listar pastas).
 const serve = () => new Promise(res => {
@@ -37,22 +37,28 @@ const state = (extra = {}, n = 9) => {
 
 // Abre a app num telemóvel. `st` = estado (null = primeira vez), `init` = código a correr antes da página.
 // A página guarda os erros em `page.errs` (erros de JavaScript e ficheiros que faltam).
-// `consent`: resposta ao aviso da medição dos anúncios ('no' por omissão, para o aviso não tapar a nuvem; null = ainda sem resposta).
+// Escolhas antigas para testar a migração de instalações anteriores.
 // `time`: hora fixa do relógio da página (ex.: a meio da tarde, para a nuvem não estar a dormir).
-const open = async (browser, base, { device = 'iPhone 13', st = state(), init = '', nuvemIntro = false, wait = 1500, ctx: ctxOpts = {}, consent = 'no', path = '', time = null } = {}) => {
+const open = async (browser, base, { device = 'iPhone 13', st = state(), init = '', nuvemIntro = false, entrance = false, wait = 1500, ctx: ctxOpts = {}, health = true, consent = 'no', path = '', time = null } = {}) => {
   const { devices } = require('playwright');
   const ctx = await browser.newContext({ ...devices[device], locale: 'pt-PT', timezoneId: 'Europe/Lisbon', serviceWorkers: 'block', ...ctxOpts });
   await ctx.route(/goatcounter|gc\.zgo\.at/, r => r.abort());
   await ctx.route(/connect\.facebook\.net/, r => r.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.__fbLoaded = (window.__fbLoaded || 0) + 1;' }));
-  await ctx.addInitScript(([s, intro, consent]) => {
+  await ctx.addInitScript(([s, intro, consent, entrance, health]) => {
     if (sessionStorage.getItem('pn-test')) return;
     sessionStorage.setItem('pn-test', '1');
+    // Os restantes cenários começam numa sessão já aberta. A entrada tem ensaios de arranque próprios.
+    if (!entrance) sessionStorage.setItem('pn-entrada', '1');
     localStorage.clear();
     localStorage.setItem('pn-gate-ok', '1');
     if (s) localStorage.setItem('pn-food-diary', JSON.stringify(s));
+    // Perfis já configurados. Os testes de primeira utilização usam health:false.
+    if (health && s?.onboarded) for (const b of s.babies || []) {
+      localStorage.setItem('pn-health-v1-' + b.id, JSON.stringify({ version: 1, at: Date.now(), lang: s.lang }));
+    }
     if (consent) localStorage.setItem('pn-consent', consent);
     if (!intro) { localStorage.setItem('pn-nuvem-intro', '1'); localStorage.setItem('pn-nuvem-peek', '2099-01-01'); }
-  }, [st, nuvemIntro, consent]);
+  }, [st, nuvemIntro, consent, entrance, health]);
   // Os testes contam com o dia (de noite a nuvem dorme, não diz a frase do dia nem passeia). Fora das 8h–20h, a página passa a ver
   // as 14h10 de hoje — a não ser que o próprio teste escolha a hora (`at(h)`, com setHours).
   if (!/setHours\(/.test(init)) await ctx.addInitScript(() => {
@@ -85,4 +91,49 @@ const ok = (cond, msg) => {
   return !!cond;
 };
 
-module.exports = { ROOT, serve, state, open, sheet, saved, ok, result, iso };
+// Na segunda-feira, o primeiro dia da semana já é hoje. Procurar um dia
+// anterior no calendário real, incluindo a viragem de mês.
+const pickPastDay = async page => {
+  const past = page.locator('#sheet .cday:enabled:not(.today)');
+  if (!await past.count()) {
+    await page.locator('#sheet .calweek .caltoday').click();
+    await page.locator('#sheet .calgrid').waitFor();
+    if (!await past.count()) await page.locator('#sheet .calhead button').first().click();
+  }
+  await past.first().click();
+};
+
+// Fora de «Explorar», tocar na própria ilustração. Trazer as ilhas afastadas
+// para o ecrã antes do toque e evitar objetos que respondem por cima do sítio.
+const tapMap = async (page, key) => {
+  const target = page.locator(`#isleWorld :is(.isleplace[data-z="${key}"], .isleisle[data-i="${key}"])`);
+  await target.waitFor({ state: 'visible' });
+  const point = await target.evaluate(async button => {
+    const world = button.closest('#isleWorld');
+    for (let i = 0; i < 6; i++) {
+      const r = button.getBoundingClientRect();
+      const samples = [.5, .28, .72, .12, .88];
+      for (const fx of samples) for (const fy of samples) {
+        const x = Math.round(r.left + fx * r.width), y = Math.round(r.top + fy * r.height);
+        if (x > 12 && x < innerWidth - 12 && y > 12 && y < innerHeight - 12 &&
+            button.contains(document.elementFromPoint(x, y))) return { x, y };
+      }
+      const dx = Math.max(-.8 * innerWidth, Math.min(.8 * innerWidth, innerWidth / 2 - r.left - r.width / 2));
+      const dy = Math.max(-.5 * innerHeight, Math.min(.5 * innerHeight, innerHeight * .42 - r.top - r.height / 2));
+      const move = (type, f) => (type === 'pointerdown' ? world : window).dispatchEvent(new PointerEvent(type, {
+        pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true,
+        clientX: innerWidth / 2 + dx * (f - .5), clientY: innerHeight * .42 + dy * (f - .5)
+      }));
+      move('pointerdown', 0);
+      move('pointermove', .5);
+      move('pointermove', 1);
+      await new Promise(resolve => setTimeout(resolve, 120)); // largar sem balanço
+      move('pointerup', 1);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+  });
+  if (!point) throw Error('Não há uma área livre para tocar em ' + key);
+  await page.touchscreen.tap(point.x, point.y);
+};
+
+module.exports = { ROOT, pickPastDay, serve, state, open, sheet, saved, ok, result, iso, tapMap };

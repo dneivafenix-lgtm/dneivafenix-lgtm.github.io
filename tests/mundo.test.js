@@ -4,7 +4,7 @@
 // tudo parado. A câmara, as placas e o monte: mundo-grande.test.js.
 const fs = require('fs');
 const path = require('path');
-const { ROOT, open, state, sheet, saved, ok } = require('./lib');
+const { ROOT, open, pickPastDay, state, sheet, saved, ok } = require('./lib');
 
 module.exports = async ({ browser, base }) => {
   global.window = {};
@@ -36,7 +36,11 @@ module.exports = async ({ browser, base }) => {
       expanded: (document.querySelector('.whandle') || { getAttribute: () => '' }).getAttribute('aria-expanded'),
       sheetTop: sr ? Math.round(tabs.top - vis) : 0, vis: Math.round(vis), sheetW: sr ? Math.round(sr.width) : 0, sheetX: sr ? Math.round(sr.left + sr.width / 2 - innerWidth / 2) : 0,
       nvBottom: nv ? Math.round(nv.bottom) : 0, nvTop: nv ? Math.round(nv.top) : 0, topBottom: top ? Math.round(top.bottom) : 0, isleW: box ? Math.round(box.width) : 0,
-      isleIn: !!box && box.left <= 0 && box.top <= 0 && box.right >= innerWidth && box.bottom >= innerHeight && box.width >= innerWidth * 1.6,
+      // A ponte pode começar sob a gaveta. A ilha central cobre a parte visível até à barra de separadores.
+      isleIn: !!box && +W.dataset.zoom === .6 && Math.abs(box.width - .6 * r(W.querySelector('.wstage')).width) < 1 &&
+        box.left <= 1 && box.right >= innerWidth - 1 && box.top - .8 * box.height <= 1 &&
+        box.top + .98 * box.height >= tabs.top - 1 && box.top + window.DiaryIsle.WORLD[3] * box.height >= innerHeight - 1 &&
+        Math.abs(box.left + box.width / 2 - innerWidth / 2) < 1,
       head: !!document.querySelector('header.top') && getComputedStyle(document.querySelector('header.top')).display !== 'none',
       mealsInert: !!(document.querySelector('.wmeals') || {}).inert, moreInert: !!(document.querySelector('.wmore') || {}).inert,
       nuvens, talk: !!(W && W.querySelector('button.islenv[aria-label="Falar com a nuvem"]')), skynv: !!document.querySelector('.skynv'),
@@ -60,11 +64,11 @@ module.exports = async ({ browser, base }) => {
     await q.mouse.up(); await q.waitForTimeout(700);
   };
 
-  // 1. O mundo no iPhone 13: o mapa enche o ecrã (é maior do que ele), a nuvem na clareira, entre o topo e a gaveta.
+  // 1. O mundo no iPhone 13: a ilha abre a 0,60×, a nuvem na clareira, entre o topo e a gaveta.
   let q = await open(browser, base, { st: st(MEIO), init: at(11) });
   let v = await look(q);
   ok(v.on && v.fixed && v.sky && v.tall <= 0 && v.wide <= 0 && !v.head, 'iPhone 13: o «Hoje» é o mapa da ilha em ecrã inteiro, sem cabeçalho e sem deslizar ' + JSON.stringify(v));
-  ok(v.isleIn, `iPhone 13: o mapa tapa o ecrã todo e é maior do que ele (${v.isleW} px)`);
+  ok(v.isleIn, `iPhone 13: a ilha abre centrada a 0,60× com o mundo a ocupar o ecrã (${v.isleW} px)`);
   ok(v.nvTop >= v.topBottom - 2 && v.nvBottom < v.sheetTop - 4, `a nuvem mora na clareira, entre o topo e a gaveta (nuvem ${v.nvTop}–${v.nvBottom}, topo ${v.topBottom}, gaveta ${v.sheetTop})`);
   ok(v.nuvens === 1 && v.talk && !v.skynv && v.dock === '0' && !v.peek, 'uma só nuvem (a da ilha): a do topo não existe e a do canto espera ' + JSON.stringify({ n: v.nuvens, dock: v.dock }));
   ok(v.loop === 'on', 'o mundo está vivo (o ciclo da ilha corre)');
@@ -172,16 +176,31 @@ module.exports = async ({ browser, base }) => {
   // 4. Sem alimentos (mãe nova): a ilha vazia com a nuvem e a frase «A ilha cresce com cada alimento novo».
   q = await open(browser, base, { st: st([]) });
   v = await look(q);
-  ok(v.on && v.nuvens === 1 && v.tall <= 0 && !(await q.locator('#isleWorld .islething').count()) && /A ilha cresce/.test(await q.locator('#isleWorld .wempty').innerText()), 'mãe nova: a ilha vazia, com a nuvem e a frase');
+  const guide = q.locator('#isleWorld .wempty');
+  ok(v.on && v.nuvens === 1 && v.tall <= 0 && !(await q.locator('#isleWorld .islething').count()) &&
+    await guide.isVisible() && /A ilha cresce/.test(await guide.getAttribute('aria-label')), 'mãe nova em ecrã pequeno · a ilha vazia, a nuvem e a ajuda com a frase acessível');
+  await q.setViewportSize({ width: 768, height: 1024 });
+  await q.waitForSelector('#isleWorld:not(.compactMap) .wempty');
+  ok(/A ilha cresce/.test(await guide.innerText()), 'num ecrã grande a frase da ilha vazia está à vista');
   await q.context().close();
 
-  // 5. Noutros idiomas: o mesmo mundo; a nuvem mora na ilha mas não conversa (tocar mostra quem é); sem frase do dia.
+  // 5. Em ES a Nube conversa por escrito. EN e FR mantêm a apresentação. Não há frase do dia.
   for (const lang of ['en', 'es', 'fr']) {
     q = await open(browser, base, { st: st(MEIO, { lang }), wait: 900 });
     v = await look(q);
-    ok(v.on && !v.talk && !v.skynv && !(await q.locator('#isleWorld .wsay').count()) && v.nuvens === 1, `${lang}: o mundo, com a nuvem só a morar na ilha e sem frase do dia`);
+    ok(v.on && !v.talk && !v.skynv && !(await q.locator('#isleWorld .wsay').count()) && v.nuvens === 1, `${lang}: o mundo, com uma única nuvem e sem frase do dia`);
     await tap(q, '#isleWorld .islenv'); await q.waitForTimeout(400);
-    ok(!(await q.locator('dialog.nvstage[open]').count()) && !(await q.evaluate(() => document.body.dataset.zone)) && (await look(q)).pop.length > 5 && !/undefined/.test((await look(q)).pop), `${lang}: tocar na nuvem mostra um balão (sem conversa)`);
+    if (lang==='es') {
+      const nube = q.locator('#sheet[open] .nubeEs');
+      await nube.locator('textarea').waitFor();
+      ok(await nube.isVisible() && /Hablar con Nube/.test(await q.locator('#sheet .sheethead').innerText()) &&
+        !/undefined/.test(await nube.innerText()) && !(await q.locator('dialog.nvstage[open],.nubeEs .nvmic').count()) &&
+        !(await q.evaluate(() => document.body.dataset.zone)), 'es: a Nube abre a conversa escrita na ilha, sem voz');
+      await q.locator('#sheet[open] .sheethead .x').first().click();
+      await q.locator('#sheet[open]').waitFor({state:'detached'});
+    } else {
+      ok(!(await q.locator('dialog.nvstage[open]').count()) && !(await q.evaluate(() => document.body.dataset.zone)) && (await look(q)).pop.length > 5 && !/undefined/.test((await look(q)).pop), `${lang}: tocar na nuvem mostra um balão (sem conversa)`);
+    }
     await tap(q, '#isleWorld .islething[data-k=cenoura]'); await q.waitForTimeout(400);
     ok(!/undefined|NaN/.test((await look(q)).pop) && (await look(q)).pop.split('\n').length >= 3, `${lang}: o balão de uma planta tem o grupo, os alimentos e o dia do primeiro`);
     ok(!q.errs.length, `${lang}: sem erros ` + q.errs.join(' | '));
@@ -197,10 +216,22 @@ module.exports = async ({ browser, base }) => {
   }
 
   // 7. Tablets: o mesmo mundo (vê-se mais do mapa) e a gaveta ao centro (no máximo 560 px).
-  for (const [w, h, lang, dark] of [[820, 1180, 'pt'], [1024, 1366, 'en', 1], [1366, 1024, 'pt']]) {
+  for (const [w, h, lang, dark] of [[540, 554, 'pt'], [820, 1180, 'pt'], [1024, 1048, 'pt'], [1024, 1366, 'en', 1], [1366, 1024, 'pt']]) {
     q = await open(browser, base, { st: st(MEIO, { lang }), ctx: { viewport: { width: w, height: h }, ...(dark ? { colorScheme: 'dark' } : {}) } });
     v = await look(q);
     ok(v.on && v.tall <= 0 && v.wide <= 0 && v.isleIn && v.sheetW <= 560 && Math.abs(v.sheetX) <= 1 && v.nuvens === 1 && v.nvBottom < v.sheetTop, `${w}×${h}, ${lang}: o mapa enche o ecrã (${v.isleW} px), gaveta ao centro (${v.sheetW} px), uma só nuvem, sem deslizar`);
+    const pomar = q.locator('#isleWorld .isignx[data-z=pomar]');
+    ok(!await pomar.isVisible() && await q.locator('.walkStart').isVisible(), `${w}×${h}, ${lang}: a vista inicial mostra Explorar sem a placa do Pomar`);
+    await q.locator('.walkStart').click();
+    await q.waitForTimeout(900);
+    const south = await q.evaluate(() => {
+      const board = document.querySelector('#isleWorld .isignx[data-z=pomar]'), r = board.firstChild.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.bottom <= document.querySelector('#isleWorld .walkBar').getBoundingClientRect().top &&
+        board.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+    ok(south, `${w}×${h}, ${lang}: em Explorar, a placa do Pomar aceita o toque acima dos comandos`);
+    await q.locator('#isleWorld .walkExit').click();
+    ok(!await pomar.isVisible(), `${w}×${h}, ${lang}: a placa volta a desaparecer ao sair`);
     ok(!q.errs.length, `${w}×${h}: sem erros ` + q.errs.join(' | '));
     await q.context().close();
   }
@@ -229,7 +260,7 @@ module.exports = async ({ browser, base }) => {
   q = await open(browser, base, { st: st(MEIO) });
   await q.locator('.whandle').click(); await q.waitForTimeout(500);
   await q.locator('.wmore .tnav').first().click(); await q.waitForTimeout(500);
-  await q.locator('#sheet .cday').first().click(); await q.waitForTimeout(600);
+  await pickPastDay(q); await q.waitForTimeout(600);
   ok(await q.evaluate(() => !document.getElementById('isleWorld') && !document.body.classList.contains('onworld') && !!document.querySelector('.sky.past') && !!document.querySelector('main .fab')), 'outro dia: o ecrã de antes, sem o mundo');
   ok(!(await sheet(q)) && !q.errs.length, 'outro dia: sem erros ' + q.errs.join(' | '));
   await q.context().close();
