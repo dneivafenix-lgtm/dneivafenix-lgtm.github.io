@@ -72,6 +72,12 @@ module.exports = async ({ browser, base }) => {
   ok(/Alergénio em observação/.test(r.card) && /Ovo: houve alguma reação/.test(r.card), '«o ovo correu bem»: cartão do alergénio');
   ok(!(await find('t-egg')).checked, '… ainda não guardou');
   await shot(p, '1-alergenio-correu-bem');
+  await p.evaluate(()=>localStorage.removeItem('pn-health-v1-b1'));
+  let declined=false;
+  p.once('dialog', d=>{ declined=true; return d.dismiss(); });
+  await say('sim');
+  ok(declined && !(await find('t-egg')).checked, 'um «sim» na conversa não substitui a autorização separada');
+  p.once('dialog', d=>d.accept());
   r = await say('sim');
   let egg = await find('t-egg');
   ok(egg.checked && !egg.reaction && /correu bem/.test(r.text) && r.acts.includes('Desfazer'), 'depois do «sim»: sem reação, e «Desfazer» no balão');

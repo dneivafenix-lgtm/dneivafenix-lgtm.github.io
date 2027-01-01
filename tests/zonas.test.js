@@ -5,7 +5,7 @@
 // Viagem: 700 ms nas 3 primeiras visitas de cada zona, depois 300 ms; só transform e opacity; com «reduzir movimento» não há viagem.
 const fs = require('fs');
 const path = require('path');
-const { ROOT, open, state, sheet, saved, ok } = require('./lib');
+const { ROOT, open, state, sheet, saved, ok, tapMap } = require('./lib');
 
 module.exports = async ({ browser, base }) => {
   global.window = {};
@@ -142,7 +142,7 @@ module.exports = async ({ browser, base }) => {
   ok((await visits(q)).horta === 3 && (await look(q)).trip === '700', '3.ª visita à horta: ainda a viagem calma');
   await q.locator('.zback').click(); await q.waitForTimeout(80);
   v = await look(q);
-  ok(v.zone === 'horta' && /700ms/.test(v.stageTr) && /scale\(1(\.0+)?\)/.test(v.stageT), '«‹ Ilha» volta com a mesma viagem (para onde estava a câmara do mundo)');
+  ok(v.zone === 'horta' && /700ms/.test(v.stageTr) && v.k === .6, '«‹ Ilha» volta com a mesma viagem (para onde estava a câmara do mundo)');
   await q.waitForTimeout(900);
   ok(!(await look(q)).zone, 'e chega à ilha');
   await q.locator('.wadd').click(); await q.waitForTimeout(80);
@@ -158,17 +158,29 @@ module.exports = async ({ browser, base }) => {
   v = await look(q);
   ok(v.zone === 'horta' && v.stageTr === 'none' && v.k > 1.1 && await q.evaluate(() => getComputedStyle(document.querySelector('.zonetray')).opacity === '1') && !(await sheet(q)), 'um toque a meio da viagem salta logo para o fim ' + JSON.stringify({ tr: v.stageTr, k: v.k }));
   await q.locator('.zback').click(); await q.waitForTimeout(900);
-  // Pelo mapa: a horta (o próprio sítio), a placa de madeira e «Ir à horta» no balão de um grupo.
-  await tap(q, '#isleWorld .isleplace[data-z=horta]'); await q.waitForTimeout(900);
+  // Pelo mapa, testar a horta por toque e por teclado e «Ir à horta» no balão de um grupo.
+  await tapMap(q, 'horta'); await q.waitForTimeout(900);
   ok((await look(q)).zone === 'horta', 'tocar na horta do mapa leva à horta');
   await q.locator('.zback').click(); await q.waitForTimeout(900);
-  await tap(q, '#isleWorld .isign[data-z=horta]'); await q.waitForTimeout(900);
-  ok((await look(q)).zone === 'horta', 'a placa «Horta» leva à horta');
+  await q.locator('#isleWorld .isleplace[data-z=horta]').press('Enter'); await q.waitForTimeout(900);
+  ok((await look(q)).zone === 'horta', 'a Horta também abre por teclado com as placas recolhidas');
   await q.locator('.zback').click(); await q.waitForTimeout(900);
   await tap(q, '#isleWorld .islething[data-k=banana]'); await q.waitForTimeout(400);
+  ok(/Ir ao Pomar dos Sabores/.test(await q.locator('.wpop').innerText()), 'o balão da banana leva ao Pomar');
+  await q.locator('.wpop .wpopgo').click();
+  await q.locator('.inside[data-place=pomar] .insideCrop.near[data-food=banana]').waitFor({ timeout: 10000 });
+  // A placa é realçada ao partir. O botão passa de «Parar» a «Banana» só ao chegar.
+  await q.locator('.insideAction').filter({ hasText: 'Banana' }).waitFor({ timeout: 10000 });
+  ok(!(await sheet(q)) && await q.locator('.insideCrop.near[data-food=banana]').evaluate(n => {
+    const r = n.getBoundingClientRect();
+    return n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }),
+    'a Nuvem vai à bananeira e espera pela família antes de abrir a ficha');
+  await q.locator('.zback:visible').click(); await q.waitForTimeout(900);
+  await tap(q, '#isleWorld .islething[data-k=cenoura]'); await q.waitForTimeout(400);
   ok(/Ir à horta/.test(await q.locator('.wpop').innerText()), 'o balão de um grupo tem «Ir à horta»');
   await q.locator('.wpop .wpopgo').click(); await q.waitForTimeout(1100);
-  ok((await look(q)).zone === 'horta' && /Banana/.test(await sheet(q)), '«Ir à horta» leva à horta e abre esse grupo');
+  ok((await look(q)).zone === 'horta' && /Cenoura/.test(await sheet(q)), '«Ir à horta» leva à horta e abre esse grupo');
   await q.evaluate(() => document.getElementById('sheet').close()); await q.waitForTimeout(200);
   await q.locator('.zback').click(); await q.waitForTimeout(900);
   ok(!q.errs.length, 'horta: sem erros ' + q.errs.join(' | '));
@@ -192,13 +204,30 @@ module.exports = async ({ browser, base }) => {
   ok(casa.hint === 'Os teus dias', 'nas primeiras visitas, «Os teus dias» junto à estante');
   // Arrastar para o lado move a câmara (só transform), presa nas pontas; um gesto rápido continua um bocadinho (balanço).
   const camX = () => q.evaluate(() => -parseFloat(/translate3d\((-?[\d.]+)px/.exec(document.querySelector('.casapan').style.transform)[1]));
-  const drag = async (x, dx, n = 10, ms = 16, hold = 0) => { await q.mouse.move(x, 280); await q.mouse.down(); for (let i = 1; i <= n; i++) { await q.mouse.move(x + dx * i / n, 280 + i); await q.waitForTimeout(ms); } if (hold) await q.waitForTimeout(hold); await q.mouse.up(); };
+  const drag = async (x, dx, n = 10, ms = 16, hold = 0, measure = false) => {
+    if (measure) await q.evaluate(() => {
+      // A posição de referência é a do pointerdown, antes de a estante receber o foco.
+      document.querySelector('.casaview').addEventListener('pointerdown', () => {
+        window.__panAtContact = -parseFloat(/translate3d\((-?[\d.]+)px/.exec(document.querySelector('.casapan').style.transform)[1]);
+      }, { capture: true, once: true });
+    });
+    await q.mouse.move(x, 280);
+    await q.mouse.down();
+    const start = measure ? await q.evaluate(() => window.__panAtContact) : null;
+    for (let i = 1; i <= n; i++) {
+      await q.mouse.move(x + dx * i / n, 280 + i);
+      await q.waitForTimeout(ms);
+    }
+    if (hold) await q.waitForTimeout(hold);
+    await q.mouse.up();
+    return start;
+  };
   const c0 = await camX();
   await drag(340, -100, 4, 8); const c2 = await camX(); await q.waitForTimeout(500); const c3 = await camX();
   ok(c2 > c0 + 80 && c3 > c2 + 5, `um gesto rápido continua um bocadinho depois de largar (${c0.toFixed(0)} → ${c2.toFixed(0)} → ${c3.toFixed(0)})`);
-  await drag(200, 100, 10, 30, 150); await q.waitForTimeout(300);
+  const slowStart = await drag(200, 100, 10, 30, 150, true); await q.waitForTimeout(300);
   const c1 = await camX();
-  ok(Math.abs(c3 - c1 - 100) < 3, `um arrastar devagar move a câmara o mesmo que o dedo (${c3.toFixed(0)} → ${c1.toFixed(0)})`);
+  ok(Math.abs(slowStart - c1 - 100) < 3, `um arrastar devagar move a câmara o mesmo que o dedo (${slowStart.toFixed(1)} → ${c1.toFixed(1)}, balanço entre gestos: ${(slowStart - c3).toFixed(1)})`);
   await drag(360, -600, 6, 10); await drag(360, -600, 6, 10); await q.waitForTimeout(900);
   const shelfBox = await q.evaluate(() => { const r = document.querySelector('.casashelf').getBoundingClientRect(), rr = document.querySelector('.casaroomimg').getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width, h: r.height, room: rr.right }; });
   ok(Math.abs(shelfBox.room - 390) < 1.5 && shelfBox.l >= 0 && shelfBox.r <= 390 && shelfBox.w >= 100 && shelfBox.h >= 100, 'presa na ponta direita; a estante dos cadernos fica à vista, com uma área de toque grande ' + JSON.stringify(shelfBox));
@@ -234,8 +263,14 @@ module.exports = async ({ browser, base }) => {
   ok((await look(q)).zone === 'casa' && !(await q.locator('.casasay').count()), 'o botão «Diário» leva à casinha (2.ª visita: a nuvem já não explica)');
   ok(await q.locator('.casashelf').getAttribute('aria-label') === 'Ver todas as páginas', 'a estante diz o que faz a quem usa leitor de ecrã');
   await q.locator('.casashelf').focus(); await q.waitForTimeout(100);
+  const previous = await q.evaluateHandle(() => ({ map: document.getElementById('isleWorld'), room: document.querySelector('.casa'), cam: document.querySelector('.casapan').style.transform }));
   await q.keyboard.press('Enter'); await q.waitForTimeout(600);
-  ok(!(await look(q)).zone && await q.evaluate(() => !document.getElementById('isleWorld')) && /careta ao provar/.test(await q.locator('main').innerText()), 'a estante dos cadernos (também pelo teclado) abre o diário, com o que se escreveu');
+  ok((await look(q)).zone === 'casa' && await q.evaluate(p => p.map === document.getElementById('isleWorld') && p.room === document.querySelector('.casa') && p.room.inert, previous) &&
+    /careta ao provar/.test(await q.locator('main .roompages').innerText()), 'a estante dos cadernos (também pelo teclado) abre o diário com o que se escreveu, mantendo a sala e o mapa');
+  await q.keyboard.press('Escape');
+  ok(await q.evaluate(p => p.map.isConnected && p.room.isConnected && !p.room.inert && p.cam === p.room.querySelector('.casapan').style.transform && document.activeElement === p.room.querySelector('.casashelf'), previous),
+    'Esc volta à mesma estante, com o foco e o enquadramento do quarto');
+  await previous.dispose();
   ok(!q.errs.length, 'casinha: sem erros ' + q.errs.join(' | '));
   await q.context().close();
 
@@ -249,7 +284,7 @@ module.exports = async ({ browser, base }) => {
   await q.locator('.zplant[data-g=cenoura]').click(); await q.waitForTimeout(150);
   await q.locator('#sheet .pickrow').first().click(); await q.locator('#sheet .zsave').click(); await q.waitForTimeout(400);
   ok((await saved(q)).babies[0].log.some(e => e.date === today() && e.food === 'carrot') && !(await look(q)).zone, '«reduzir movimento»: escolher e guardar funciona e volta à ilha');
-  await tap(q, '#isleWorld .isign[data-z=casa]'); await q.waitForTimeout(250);
+  await tapMap(q, 'casa'); await q.waitForTimeout(250);
   await q.locator('.casaarea').pressSequentially('Olá', { delay: 10 });
   ok(await q.evaluate(() => document.querySelector('.casa').getAnimations({ subtree: true }).length === 0), '«reduzir movimento»: a nuvem da casinha fica quieta (nem respira, nem abana)');
   await q.evaluate(() => document.querySelector('.casa').scrollTo(0, 0));

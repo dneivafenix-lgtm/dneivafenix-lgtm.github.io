@@ -22,7 +22,7 @@ const FAKE = `
     if (this.__t) { clearTimeout(this.__t); this.__t = 0; this.dispatchEvent(new Event('pause')); }
   };
   class FakeSR { start() { setTimeout(() => { if (this.onend) this.onend(); }, 1500); } stop() {} abort() {} }
-  window.SpeechRecognition = window.webkitSpeechRecognition = FakeSR;`;
+  window.SpeechRecognition = window.webkitSpeechRecognition = FakeSR; FakeSR.prototype.processLocally = false;`;
 const at = h => `(() => { const T = new Date(); T.setHours(${h}, 10, 0, 0); const T0 = T.getTime(), D0 = Date.now(), RD = Date; window.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [T0 + (RD.now() - D0)])); } static now() { return T0 + (RD.now() - D0); } }; })();`;
 const ON = `localStorage.setItem('pn-musica', '1');`;
 

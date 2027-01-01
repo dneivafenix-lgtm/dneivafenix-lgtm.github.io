@@ -1,7 +1,7 @@
 // Visual 2.0: o «Hoje» é o mapa do mundo em ecrã inteiro, sem moldura (só a pílula do bebé, o «Decorar» redondo, a gaveta fechada numa
 // pega e o «+» redondo), com a frase do dia num balão da nuvem, a Gilda Display e o modo escuro. «Hoje» numa só tela (sem deslizar) e
 // nenhuma fila a deslizar de lado em toda a app. (O mundo e a gaveta em pormenor: mundo.test.js e mundo-grande.test.js.)
-const { open, state, sheet, ok } = require('./lib');
+const { open, pickPastDay, state, sheet, ok } = require('./lib');
 
 module.exports = async ({ browser, base }) => {
   // Português: o mapa sem moldura, a frase do dia num balão da nuvem; a nuvem do canto espera.
@@ -28,7 +28,8 @@ module.exports = async ({ browser, base }) => {
   for (const lang of ['en', 'es', 'fr']) {
     const q = await open(browser, base, { st: state({ lang }, 3), ctx: { colorScheme: 'dark' } });
     const r = await q.evaluate(() => ({ add: !!document.querySelector('.wadd'), nv: !!document.querySelector('.skynv, .skysay, .wsay, button.islenv[aria-label="Falar com a nuvem"]'),
-      txt: document.querySelector('.wtop').innerText + document.querySelector('.wsheet').innerText + [...document.querySelectorAll('.isign')].map(x => x.innerText).join(),
+      txt: document.querySelector('.wtop').innerText + document.querySelector('.wsheet').innerText +
+        [...document.querySelectorAll('#isleWorld :is(.isleplace, .isleisle, .isign, .isignx)')].map(x => x.textContent + x.getAttribute('aria-label')).join(),
       ink: getComputedStyle(document.querySelector('.wpill .muted, .wpill .babypick')).color, wide: document.documentElement.scrollWidth > innerWidth }));
     ok(r.add && !r.nv && !/undefined/.test(r.txt) && !r.wide, `${lang}: o mundo sem a nuvem a conversar, sem «undefined» e sem deslizar para o lado`);
     ok(/rgb\(2[0-9]{2}, 2[0-9]{2}, 2[0-9]{2}\)/.test(r.ink), `${lang}: no modo escuro a pílula do bebé fica clara`);
@@ -66,7 +67,7 @@ module.exports = async ({ browser, base }) => {
     const st = withToday({ lang, syncAsk: Date.now() }, n); // syncAsk: sem o pedido de conta, que vem à frente da pergunta do dia
     if (n) st.babies.push(Object.assign(JSON.parse(JSON.stringify(st.babies[0])), { id: 'b2', name: 'Maria Leonor' }));
     // Em português: sem registos há a pergunta do dia (com a lembrança de ontem, que é a mais comprida); com registos, já respondida.
-    const me = n ? { checkin: today } : { checkin: yesterday, days: [yesterday], moods: { [yesterday]: 'sad' } };
+    const me = n ? { choice:{version:1,at:1,lang:'pt'}, checkin: today } : { choice:{version:1,at:1,lang:'pt'}, checkin: yesterday, days: [yesterday], moods: { [yesterday]: 'sad' } };
     const q = await open(browser, base, { st, wait: 700, init: NOON + `localStorage.setItem('pn-nuvem-me', '${JSON.stringify(me)}');`, ctx: { viewport: { width: w, height: h } } });
     // No mundo a pergunta do dia é o primeiro cartão de «Para ti hoje» quando não há pedido de conta (a linha da gaveta mostra-a), nunca no ecrã por cima do mapa.
     if (lang === 'pt') ok(await q.evaluate(() => /E hoje\?/.test((document.querySelector('.foryou .rname') || {}).textContent || '')) === !n,
@@ -87,8 +88,11 @@ module.exports = async ({ browser, base }) => {
   await drawer(o, 'max');
   await o.locator('.tnav').first().click(); await o.waitForTimeout(500);
   ok(await o.locator('#sheet .cday').count() >= 7 && /Ver o mês/.test(await sheet(o)), 'o calendário abre numa folha, com «Ver o mês»');
-  ok(await o.evaluate(() => getComputedStyle(document.getElementById('sheet')).animationTimingFunction.replace(/\s/g, '') === 'cubic-bezier(0.32,0.72,0,1)'), 'a folha abre com a curva cubic-bezier(.32,.72,0,1)');
-  await o.locator('#sheet .cday').first().click(); await o.waitForTimeout(500);
+  ok(await o.evaluate(() => {
+    const css = getComputedStyle(document.getElementById('sheet'));
+    return css.animationTimingFunction.replace(/\s/g, '') === 'cubic-bezier(0.22,1,0.36,1)' && css.animationDuration === '0.25s';
+  }), 'a folha abre em 250 ms com a curva suave cubic-bezier(.22,1,.36,1)');
+  await pickPastDay(o); await o.waitForTimeout(500);
   ok(!(await o.evaluate(() => document.getElementById('sheet').open)) && await o.locator('.sky.past').count() === 1 && await o.locator('main .fab').count() === 1, 'escolher um dia fecha a folha e mostra esse dia');
   await o.locator('.sky.past .glance button').click(); await o.waitForTimeout(400);
   ok(await o.locator('#isleWorld').count() === 1 && await o.locator('.wadd').count() === 1, '«‹ Hoje» volta ao dia de hoje (o mundo)');
